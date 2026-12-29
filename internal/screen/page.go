@@ -1,0 +1,457 @@
+package screen
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"monsdvm/internal/model"
+)
+
+// Colors of the web interface's dark theme (internal/web/static/app.css).
+const (
+	colBG      color = 0x0a0f16
+	colCard    color = 0x111824
+	colSurface color = 0x172131
+	colBorder  color = 0x253347
+	colStrong  color = 0x354965
+	colText    color = 0xe6eef8
+	colMuted   color = 0x8ea1b8
+	colDim     color = 0x66788f
+	colAccent  color = 0x22d3ee
+	colGreen   color = 0x34d399
+	colAmber   color = 0xfbbf24
+	colRed     color = 0xf87171
+)
+
+// View is everything the screen shows.
+type View struct {
+	Status model.FullStatus
+	Footer string // how to reach the dashboard, or how to set up Wi-Fi
+}
+
+// page draws the home page. Each part is redrawn only when its content
+// changed, because filling a whole screen is slow on a Pi Zero.
+type page struct {
+	c                   *canvas
+	regular, bold, mono *font
+	u                   float64 // size of one layout unit in pixels
+	drawn               map[string]string
+	started             [2]slotClock
+}
+
+type slotClock struct {
+	call  string
+	since time.Time
+}
+
+func newPage(w, h int) *page {
+	u := math.Min(float64(w)/1000, float64(h)/720)
+	return &page{
+		c: newCanvas(w, h), u: math.Max(u, 0.75), drawn: map[string]string{},
+		regular: mustFont(regularTTF), bold: mustFont(boldTTF), mono: mustFont(monoTTF),
+	}
+}
+
+func (p *page) px(v float64) int { return int(math.Round(v * p.u)) }
+
+// part redraws an area if key differs from what was last drawn there.
+func (p *page) part(changed *[]rect, name, key string, r rect, draw func(rect)) {
+	key = fmt.Sprint(r, key)
+	if p.drawn[name] == key {
+		return
+	}
+	p.drawn[name] = key
+	p.c.fill(r, colBG)
+	draw(r)
+	*changed = append(*changed, p.c.clip(r))
+}
+
+// draw updates the picture and returns the areas that changed.
+func (p *page) draw(v View, now time.Time) []rect {
+	st := v.Status
+	var changed []rect
+
+	var slots []int
+	switch {
+	case st.Modem.Duplex:
+		slots = []int{0, 1}
+	case st.Modem.Slot1 && !st.Modem.Slot2:
+		slots = []int{0}
+	default:
+		slots = []int{1}
+	}
+	layout := fmt.Sprint(slots)
+	if p.drawn["layout"] != layout {
+		p.drawn = map[string]string{"layout": layout}
+		p.c.fill(rect{0, 0, p.c.w, p.c.h}, colBG)
+		changed = append(changed, rect{0, 0, p.c.w, p.c.h})
+	}
+
+	gap := p.px(10)
+	head := rect{0, 0, p.c.w, p.px(58)}
+	sys, mod := st.System, st.Modem
+	p.part(&changed, "header", fmt.Sprint(sys.Callsign, sys.DMRId, mod.Duplex, mod.ColorCode, mod.RXFreqHz, mod.TXFreqHz, mod.Connected), head,
+		func(r rect) { p.header(r, st) })
+
+	left, width := p.px(20), p.c.w-2*p.px(20)
+	y := head.h + gap
+	cardH := p.px(142)
+	if len(slots) == 1 {
+		cardH = p.px(176)
+	}
+	for _, i := range slots {
+		s := st.Slots[i]
+		var secs int
+		if s.Active {
+			secs = p.duration(i, s, now)
+		}
+		s.DurationSec = 0
+		r := rect{left, y, width, cardH}
+		p.part(&changed, fmt.Sprint("slot", i), fmt.Sprintf("%+v %d", s, secs), r, func(r rect) { p.slot(r, i+1, s, secs) })
+		y += cardH + gap
+	}
+
+	footH := p.px(30)
+	table := rect{left, y, width, p.c.h - footH - y}
+	var key strings.Builder
+	rows := st.LastHeard
+	if len(rows) > 10 {
+		rows = rows[:10]
+	}
+	for _, e := range rows {
+		fmt.Fprintf(&key, "%d %v %s %s %s %s %s %v %.1f;", e.ID, e.Active, e.SrcCallsign, e.SrcName, e.TalkerAlias, e.DstName, e.Timestamp, e.RSSIdBm, e.DurationSec)
+	}
+	p.part(&changed, "heard", key.String(), table, func(r rect) { p.heard(r, rows) })
+
+	p.part(&changed, "footer", v.Footer, rect{0, p.c.h - footH, p.c.w, footH}, func(r rect) {
+		size := p.px(15)
+		s := fit(p.regular, size, v.Footer, r.w-2*left)
+		p.c.text(p.regular, size, (r.w-p.regular.width(s, size))/2, r.y+p.px(20), s, colMuted)
+	})
+	return changed
+}
+
+// duration counts the seconds of a call on this machine's own clock, which
+// keeps running evenly when the Pi corrects its time after booting.
+func (p *page) duration(i int, s model.SlotActivity, now time.Time) int {
+	call := fmt.Sprint(s.SrcID, s.DstID, s.StartedAt.UnixNano())
+	if c := &p.started[i]; c.call != call {
+		c.call = call
+		c.since = now.Add(-time.Duration(s.DurationSec * float64(time.Second)))
+	}
+	return max(0, int(now.Sub(p.started[i].since).Seconds()))
+}
+
+func (p *page) pill(x, mid int, s string, fg, bg color) int {
+	size := p.px(12)
+	w, h := p.bold.width(s, size)+p.px(18), p.px(22)
+	p.c.box(rect{x, mid - h/2, w, h}, h/2, max(1, p.px(1)), bg, mix(bg, fg, 0.4))
+	p.c.text(p.bold, size, x+p.px(9), mid+p.px(4.4), s, fg)
+	return x + w + p.px(8)
+}
+
+func mhz(hz uint32) string { return fmt.Sprintf("%.4f", float64(hz)/1e6) }
+
+func (p *page) header(r rect, st model.FullStatus) {
+	c := p.c
+	c.fill(r, colCard)
+	c.fill(rect{r.x, r.y + r.h - 1, r.w, 1}, colBorder)
+	x, mid := p.px(20), r.h/2
+	icon := rect{x, mid - p.px(19), p.px(38), p.px(38)}
+	c.box(icon, p.px(8), max(1, p.px(1)), mix(colCard, colAccent, 0.14), mix(colCard, colAccent, 0.45))
+	p.tower(icon)
+	x += icon.w + p.px(12)
+
+	call := st.System.Callsign
+	if call == "" {
+		call = "N0CALL"
+	}
+	end := c.text(p.mono, p.px(21), x, p.px(26), call, colText) + p.px(12)
+	mode := "DMR SIMPLEX"
+	if st.Modem.Duplex {
+		mode = "DMR DUPLEX"
+	}
+	end = p.pill(end, p.px(19), mode, colAccent, mix(colCard, colAccent, 0.14))
+	p.pill(end, p.px(19), fmt.Sprintf("CC %d", st.Modem.ColorCode), colMuted, colSurface)
+	c.text(p.mono, p.px(13), x, p.px(46),
+		fmt.Sprintf("ID %d  ·  RX %s / TX %s MHz", st.System.DMRId, mhz(st.Modem.RXFreqHz), mhz(st.Modem.TXFreqHz)), colMuted)
+
+	state, col := "MODEM READY", colGreen
+	if !st.Modem.Connected {
+		state, col = "MODEM OFFLINE", colRed
+	}
+	w := p.bold.width(state, p.px(12)) + p.px(18)
+	p.pill(r.w-p.px(20)-w, mid, state, col, mix(colCard, col, 0.16))
+}
+
+// tower draws the radio tower of the web interface's logo.
+func (p *page) tower(r rect) {
+	k := float32(r.w) * 0.58 / 24
+	off := float32(r.w) * 0.21
+	pt := func(x, y float32) point { return point{off + x*k, off + y*k, true} }
+	arc := func(cx, cy, rad, from, to float64) []point {
+		var out []point
+		for i := 0; i <= 12; i++ {
+			a := (from + (to-from)*float64(i)/12) * math.Pi / 180
+			out = append(out, pt(float32(cx+rad*math.Cos(a)), float32(cy+rad*math.Sin(a))))
+		}
+		return out
+	}
+	p.c.stroke(r, 1.9*k, colAccent,
+		arc(12, 9, 7.8, 145, 215), arc(12, 9, 4.2, 145, 215),
+		arc(12, 9, 7.8, -35, 35), arc(12, 9, 4.2, -35, 35),
+		[]point{pt(12, 10.4), pt(8.2, 21.5)}, []point{pt(12, 10.4), pt(15.8, 21.5)},
+		[]point{pt(9.6, 17.5), pt(14.4, 17.5)}, []point{pt(6.8, 21.5), pt(17.2, 21.5)},
+		arc(12, 9, 0.8, 0, 360))
+}
+
+func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
+	c := p.c
+	edge, fill, state := colStrong, colCard, "LISTENING"
+	switch {
+	case s.Active && s.Direction == model.DirRF:
+		edge, state = colGreen, "RF RX"
+	case s.Active:
+		edge, state = colAmber, "NET TX"
+	}
+	if s.Active {
+		fill = mix(colCard, edge, 0.10)
+	}
+	rad := p.px(10)
+	c.round(r, rad, edge)
+	c.box(rect{r.x + p.px(4), r.y, r.w - p.px(4), r.h}, rad, max(1, p.px(1)), fill, colBorder)
+
+	x, right := r.x+p.px(22), r.x+r.w-p.px(20)
+	line := float64(r.h) / p.u
+	top := r.y + p.px(line*0.155)
+	label := fmt.Sprintf("TIMESLOT %d", num)
+	c.text(p.mono, p.px(14), x, top+p.px(5), label, colMuted)
+	pillFG, pillBG := colMuted, colSurface
+	if s.Active {
+		pillFG, pillBG = edge, mix(fill, edge, 0.16)
+	}
+	p.pill(x+p.mono.width(label, p.px(14))+p.px(12), top, state, pillFG, pillBG)
+	if s.Active && s.Network != "" {
+		n := fit(p.bold, p.px(12), strings.ReplaceAll(s.Network, "_", " "), r.w/3)
+		p.pill(right-p.bold.width(n, p.px(12))-p.px(18), top, n, colMuted, colSurface)
+	}
+
+	call, name, target, kind, callCol := "Idle", "Waiting for RF or network traffic", "—", "Standby", colDim
+	dur := "00:00"
+	ber, loss, rssi := "—", "—", "—"
+	if s.Active {
+		callCol = colText
+		call = s.SrcCallsign
+		if call == "" {
+			call = fmt.Sprint(s.SrcID)
+		}
+		var parts []string
+		for _, v := range []string{s.SrcName, s.TalkerAlias} {
+			if v != "" && (len(parts) == 0 || parts[0] != v) {
+				parts = append(parts, v)
+			}
+		}
+		if len(parts) == 0 {
+			parts = append(parts, fmt.Sprintf("ID %d", s.SrcID))
+		}
+		name = strings.Join(parts, "  ·  ")
+		target, kind = fmt.Sprintf("TG %d", s.DstID), s.DstName
+		if s.FLCO == "Private" {
+			target = fmt.Sprintf("PC %d", s.DstID)
+		}
+		if kind == "" {
+			kind = s.FLCO + " call"
+		}
+		dur = fmt.Sprintf("%02d:%02d", secs/60, secs%60)
+		ber, loss = fmt.Sprintf("%.1f%%", s.BER), fmt.Sprintf("%.1f%%", s.Loss)
+		if s.RSSI != 0 {
+			rssi = fmt.Sprintf("%d dBm", s.RSSI)
+		}
+	}
+	big := p.px(line * 0.25)
+	base := r.y + p.px(line*0.475)
+	half := r.w / 2
+	callX := c.text(p.mono, big, x, base, fit(p.mono, big, call, half), callCol)
+	if s.Active && s.SrcCountry != "" {
+		c.text(p.bold, p.px(15), callX+p.px(10), base, strings.ToUpper(s.SrcCountry), colDim)
+	}
+	mid := p.px(line * 0.19)
+	target = fit(p.mono, mid, target, half-p.px(60))
+	c.textRight(p.mono, mid, right, base, target, colAccent)
+	sub := base + p.px(line*0.145)
+	c.text(p.regular, p.px(16), x, sub, fit(p.regular, p.px(16), name, half), colMuted)
+	c.textRight(p.regular, p.px(16), right, sub, fit(p.regular, p.px(16), kind, half-p.px(60)), colMuted)
+
+	c.fill(rect{x, r.y + p.px(line*0.69), right - x, 1}, colBorder)
+	vals := [4][2]string{{"BER", ber}, {"LOSS", loss}, {"RSSI", rssi}, {"DURATION", dur}}
+	for i, v := range vals {
+		vx := x + (right-x)*i/4
+		by := r.y + p.px(line*0.87)
+		end := c.text(p.bold, p.px(12), vx, by, v[0], colDim)
+		c.text(p.mono, p.px(17), end+p.px(10), by, v[1], colText)
+	}
+}
+
+type column struct {
+	title string
+	width float64 // in multiples of the text size; flex columns share the rest
+	flex  float64
+	right bool
+}
+
+func (p *page) heard(r rect, rows []model.LastHeardEntry) {
+	c := p.c
+	c.box(r, p.px(10), max(1, p.px(1)), colCard, colBorder)
+	x, right := r.x+p.px(20), r.x+r.w-p.px(20)
+	c.text(p.bold, p.px(16), x, r.y+p.px(24), "Last 10 Heard", colText)
+
+	headY := r.y + p.px(34)
+	room := r.y + r.h - p.px(6) - headY
+	rowH := min(max(room/11, p.px(23)), p.px(33))
+	fits := max(0, room/rowH-1)
+	size := rowH * 6 / 10
+
+	zone, _ := time.Now().Zone()
+	cols := []column{
+		{title: "TIME " + zone, width: 6.2}, {title: "TS", width: 2.4}, {title: "DIR", width: 3.6},
+		{title: "CALLSIGN", width: 8.6}, {title: "NAME / ALIAS", flex: 1}, {title: "TARGET", flex: 1.3},
+		{title: "NETWORK", width: 9}, {title: "DUR", width: 4.4, right: true},
+		{title: "LOSS", width: 4.2, right: true}, {title: "BER", width: 4.2, right: true},
+		{title: "RSSI", width: 5.8, right: true},
+	}
+	// Small displays drop the technical columns first.
+	fixed := func() (w float64) {
+		for _, col := range cols {
+			w += col.width
+		}
+		return w
+	}
+	for _, drop := range []string{"RSSI", "BER", "LOSS", "NETWORK", "DUR"} {
+		if float64(right-x)/float64(size)-fixed() >= 20 {
+			break
+		}
+		for i := range cols {
+			if cols[i].title == drop {
+				cols = append(cols[:i:i], cols[i+1:]...)
+				break
+			}
+		}
+	}
+	rest := float64(right-x) - fixed()*float64(size)
+
+	c.fill(rect{r.x + 1, headY, r.w - 2, rowH}, colSurface)
+	each := func(fn func(col column, x, w int)) {
+		pos := float64(x)
+		for _, col := range cols {
+			w := col.width*float64(size) + rest*col.flex/2.3
+			fn(col, int(pos), int(w)-size/2)
+			pos += w
+		}
+	}
+	baseline := rowH*2/3 + 1
+	each(func(col column, x, w int) {
+		small := size * 8 / 10
+		if col.right {
+			c.textRight(p.bold, small, x+w, headY+baseline, col.title, colDim)
+		} else {
+			c.text(p.bold, small, x, headY+baseline, fit(p.bold, small, col.title, w+size/3), colDim)
+		}
+	})
+	if len(rows) == 0 {
+		s := "No transmissions recorded yet."
+		c.text(p.regular, size, (p.c.w-p.regular.width(s, size))/2, headY+2*rowH+baseline, s, colDim)
+		return
+	}
+	for i, e := range rows[:min(len(rows), fits)] {
+		y := headY + rowH*(i+1)
+		if e.Active {
+			c.fill(rect{r.x + 1, y, r.w - 2, rowH}, mix(colCard, colAccent, 0.10))
+		}
+		if i > 0 {
+			c.fill(rect{x, y, right - x, 1}, colBorder)
+		}
+		by := y + baseline
+		each(func(col column, x, w int) { p.cell(col, x, w, by, size, e) })
+	}
+}
+
+func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
+	c := p.c
+	put := func(f *font, s string, fg color) {
+		s = fit(f, size, s, w)
+		if col.right {
+			c.textRight(f, size, x+w, y, s, fg)
+		} else {
+			c.text(f, size, x, y, s, fg)
+		}
+	}
+	dirCol := colAmber
+	if e.Direction == model.DirRF {
+		dirCol = colGreen
+	}
+	switch strings.Fields(col.title)[0] {
+	case "TIME":
+		put(p.regular, e.Timestamp.Local().Format("15:04:05"), colMuted)
+	case "TS":
+		put(p.regular, fmt.Sprint(e.Slot), colText)
+	case "DIR":
+		put(p.bold, string(e.Direction), dirCol)
+	case "CALLSIGN":
+		s := e.SrcCallsign
+		if s == "" {
+			s = fmt.Sprint(e.SrcID)
+		}
+		end := c.text(p.mono, size, x, y, fit(p.mono, size, s, w), colText)
+		if e.SrcCountry != "" && end+size*2 <= x+w {
+			c.text(p.bold, size*3/4, end+size/2, y, strings.ToUpper(e.SrcCountry), colDim)
+		}
+	case "NAME":
+		s := e.SrcName
+		if s == "" {
+			s = e.TalkerAlias
+		}
+		if s == "" {
+			s = "—"
+		}
+		put(p.regular, s, colText)
+	case "TARGET":
+		s := fmt.Sprintf("TG %d", e.DstID)
+		if e.FLCO == "Private" {
+			s = fmt.Sprintf("PC %d", e.DstID)
+		}
+		end := c.text(p.bold, size, x, y, fit(p.bold, size, s, w), colAccent) + size/2
+		if e.DstName != "" && end < x+w {
+			c.text(p.regular, size, end, y, fit(p.regular, size, e.DstName, x+w-end), colMuted)
+		}
+	case "NETWORK":
+		s := strings.ReplaceAll(e.Network, "_", " ")
+		if s == "" {
+			s = "Local RF"
+		}
+		put(p.regular, s, colMuted)
+	case "DUR":
+		if e.Active {
+			put(p.bold, "LIVE", dirCol)
+		} else {
+			put(p.regular, fmt.Sprintf("%.1fs", e.DurationSec), colText)
+		}
+	case "LOSS":
+		put(p.regular, fmt.Sprintf("%.1f%%", e.LossPercent), colText)
+	case "BER":
+		fg := colGreen
+		if e.BERPercent > 3 {
+			fg = colRed
+		} else if e.BERPercent > 1 {
+			fg = colAmber
+		}
+		put(p.regular, fmt.Sprintf("%.1f%%", e.BERPercent), fg)
+	case "RSSI":
+		s := "—"
+		if e.RSSIdBm != 0 {
+			s = fmt.Sprintf("%d dBm", e.RSSIdBm)
+		}
+		put(p.regular, s, colText)
+	}
+}

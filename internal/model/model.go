@@ -170,6 +170,7 @@ type SystemStatus struct {
 	DMRIdCount  int     `json:"dmr_id_count"`
 	OLEDEnabled bool    `json:"oled_enabled"`
 	OLEDType    int     `json:"oled_type"`
+	Screen      string  `json:"screen,omitempty"` // state of the monitor output
 	FSMode      string  `json:"fs_mode,omitempty"`
 	FSReadOnly  bool    `json:"fs_read_only"`
 }

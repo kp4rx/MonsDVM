@@ -66,6 +66,7 @@ Full text: [`LICENSES/GPL-2.0.txt`](LICENSES/GPL-2.0.txt).
 | Component | Licence |
 |---|---|
 | Go standard library and runtime, © The Go Authors, <https://go.dev> | BSD-3-Clause, [`LICENSES/Go-BSD-3-Clause.txt`](LICENSES/Go-BSD-3-Clause.txt) |
+| [Go fonts](https://go.dev/blog/go-fonts) (`internal/screen/fonts`), © 2016 Bigelow & Holmes Inc. | BSD-3-Clause, [`LICENSES/Go-Fonts-BSD-3-Clause.txt`](LICENSES/Go-Fonts-BSD-3-Clause.txt) |
 
 The web interface uses no third-party JavaScript, CSS, fonts or images.
 
@@ -82,6 +83,8 @@ source was not recorded. It is not a copy of Adafruit GFX's `glcdfont.c`: 54 of 
 - **MMDVM** by Jonathan Naylor, G4KLX: <https://github.com/g4klx/MMDVM>. Modem serial protocol.
 - **MMDVM_HS** by Andy Uribe, CA6JAU, and contributors: <https://github.com/juribeparada/MMDVM_HS>.
   Hotspot firmware behaviour and the `stm32flash` GPIO sequence. MonsDVM does not include firmware.
+- **Linux DRM/KMS** user interface (`include/uapi/drm/drm_mode.h`): structure layouts and ioctl numbers
+  for the HDMI monitor output. The Go code was written for MonsDVM.
 - **ETSI TS 102 361**: DMR air interface standard.
 
 WPSD was compared on 2026-12-29: WebCode (`9e54b3e`), Scripts (`feb2598`) and Helpers (`5c118ed`). The

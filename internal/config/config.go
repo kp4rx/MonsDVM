@@ -19,6 +19,7 @@ type Config struct {
 	Modem    ModemConfig     `json:"modem"`
 	DMR      DMRConfig       `json:"dmr"`
 	OLED     OLEDConfig      `json:"oled"`
+	Screen   ScreenConfig    `json:"screen"`
 	Networks []NetworkConfig `json:"networks"`
 	Web      WebConfig       `json:"web"`
 	WiFi     WiFiConfig      `json:"wifi"`
@@ -86,6 +87,11 @@ type DMRConfig struct {
 	DMRIdReloadHrs int    `json:"dmr_id_reload_hrs"`
 	RFTimeout      int    `json:"rf_timeout"`
 	NetTimeout     int    `json:"net_timeout"`
+}
+
+// ScreenConfig controls the home page shown on a monitor (HDMI).
+type ScreenConfig struct {
+	Enable bool `json:"enable"`
 }
 
 type OLEDConfig struct {
@@ -285,6 +291,7 @@ func DefaultConfig() *Config {
 			Rotate:          true,
 			LogoScreensaver: true,
 		},
+		Screen: ScreenConfig{Enable: true}, // idle until a monitor is connected
 		Networks: []NetworkConfig{
 			{
 				Name:     "BrandMeister",

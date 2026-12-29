@@ -13,3 +13,7 @@ dtoverlay=miniuart-bt
 # Minimize GPU memory on headless Pi Zero W (512MB total RAM)
 gpu_mem=16
 temp_limit=75
+
+# Graphics driver for the home page on an HDMI monitor. Works with or without
+# one connected. Memory for the picture is shared with the system when unused.
+dtoverlay=vc4-kms-v3d,cma-64,noaudio

@@ -414,6 +414,8 @@
     const oledName = sys.oled_type === 6 ? '128×64 SH1106 1.3"' : '128×64 SSD1306 0.96"';
     $("oled-model").textContent = sys.oled_enabled === false ? `${oledName} (virtual)` : oledName;
 
+    $("screen-state").textContent = sys.screen ? `Now: ${sys.screen}` : "";
+
     const fsBadge = $("fs-badge");
     if (fsBadge) {
       if (sys.fs_read_only === true) {
@@ -1179,6 +1181,7 @@
     $("cfg-oled-scroll").checked = Boolean(o.scroll);
     $("cfg-oled-logo").checked = Boolean(o.logo_screensaver);
 
+    $("cfg-screen-enable").checked = !!(cfg.screen && cfg.screen.enable);
     $("cfg-web-addr").value = w.listen_addr || ":8080";
     $("cfg-web-pass").value = "";
     $("cfg-web-bmkey").value = w.brandmeister_api_key || "";
@@ -1406,6 +1409,7 @@
         rotate: $("cfg-oled-rotate").checked,
         logo_screensaver: $("cfg-oled-logo").checked,
       },
+      screen: { ...(base.screen || {}), enable: $("cfg-screen-enable").checked },
       networks,
       web: {
         ...(base.web || {}),

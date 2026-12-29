@@ -1,0 +1,124 @@
+package screen
+
+import (
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"monsdvm/internal/model"
+)
+
+func sampleView(duplex bool) View {
+	now := time.Date(2026, 1, 2, 20, 15, 30, 0, time.UTC)
+	st := model.FullStatus{
+		System: model.SystemStatus{Callsign: "W1AW", DMRId: 3101234},
+		Modem:  model.ModemStatus{Connected: true, Duplex: duplex, Slot2: true, ColorCode: 1, RXFreqHz: 439_450_000, TXFreqHz: 434_450_000},
+	}
+	st.Slots[1] = model.SlotActivity{Slot: 2, Active: true, Direction: model.DirNet, SrcID: 2621234, SrcCallsign: "DL1ÄBC",
+		SrcName: "Jürgen Weiß", SrcCountry: "DE", DstID: 91, DstName: "World-wide", FLCO: "Group", Network: "BrandMeister", TalkerAlias: "DL1ABC Jürgen Köln", BER: 0.4, StartedAt: now, DurationSec: 12}
+	names := []string{"José Núñez", "Иван", "山田太郎", "A very long operator name that cannot possibly fit in the column", ""}
+	for i := 0; i < 12; i++ {
+		st.LastHeard = append(st.LastHeard, model.LastHeardEntry{ID: uint64(100 - i), Timestamp: now.Add(-time.Duration(i) * time.Minute), Slot: uint8(i%2 + 1),
+			Direction: []model.CallDirection{model.DirNet, model.DirRF}[i%2], SrcID: 3100000 + uint32(i), SrcCallsign: fmt.Sprintf("KD9XY%c", 'A'+i),
+			SrcCountry: "US", SrcName: names[i%len(names)], DstID: 3100 + uint32(i), DstName: "USA - Nationwide", FLCO: "Group", Network: "TGIF_Network",
+			DurationSec: 4.2, BERPercent: float64(i) / 2, RSSIdBm: -47 * (i % 2), Active: i == 0})
+	}
+	return View{Status: st, Footer: "Dashboard: http://192.0.2.10"}
+}
+
+// Set SCREEN_PNG to a folder to look at the result.
+func TestDrawAtCommonSizes(t *testing.T) {
+	for _, s := range [][2]int{{1280, 720}, {1920, 1080}, {1024, 768}, {1024, 600}, {800, 480}, {640, 480}, {480, 320}, {480, 800}, {320, 240}, {64, 48}} {
+		for _, duplex := range []bool{true, false} {
+			p := newPage(s[0], s[1])
+			if len(p.draw(sampleView(duplex), time.Now())) == 0 {
+				t.Errorf("%v: nothing drawn", s)
+			}
+			p.draw(View{}, time.Now()) // the state right after booting
+			p.drawn = map[string]string{}
+			p.draw(sampleView(duplex), time.Now())
+			if dir := os.Getenv("SCREEN_PNG"); dir != "" {
+				img := image.NewRGBA(image.Rect(0, 0, s[0], s[1]))
+				for i, c := range p.c.pix {
+					copy(img.Pix[4*i:], []uint8{uint8(c >> 16), uint8(c >> 8), uint8(c), 255})
+				}
+				f, err := os.Create(filepath.Join(dir, fmt.Sprintf("s%dx%d-%v.png", s[0], s[1], duplex)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				png.Encode(f, img)
+				f.Close()
+			}
+		}
+	}
+}
+
+func TestOnlyChangedPartsAreRedrawn(t *testing.T) {
+	p, now := newPage(1280, 720), time.Now()
+	v := sampleView(true)
+	p.draw(v, now)
+	if r := p.draw(v, now); len(r) != 0 {
+		t.Errorf("unchanged view redrew %v", r)
+	}
+	if r := p.draw(v, now.Add(time.Second)); len(r) != 1 || r[0].h > 200 {
+		t.Errorf("a running call redrew %v, want only its card", r)
+	}
+	v.Status.Modem.Connected = false
+	if r := p.draw(v, now.Add(time.Second)); len(r) != 1 || r[0].y != 0 {
+		t.Errorf("modem loss redrew %v, want only the header", r)
+	}
+}
+
+func TestEveryGlyphRenders(t *testing.T) {
+	for _, d := range [][]byte{regularTTF, boldTTF, monoTTF} {
+		f := mustFont(d)
+		for r := rune(32); r < 0x3000; r++ {
+			f.glyph(r, 17)
+		}
+	}
+}
+
+func TestRasterCoverage(t *testing.T) {
+	r := newRaster(10, 4)
+	r.contour([]point{{1.5, 1, true}, {8, 1, true}, {8, 3, true}, {1.5, 3, true}}, 0, 0)
+	want := []uint8{0, 128, 255, 255, 255, 255, 255, 255, 0, 0}
+	for y := 0; y < 4; y++ {
+		for x, w := range want {
+			if y == 0 || y == 3 {
+				w = 0
+			}
+			if got := r.mask()[y*10+x]; got != w {
+				t.Errorf("coverage at %d,%d = %d, want %d", x, y, got, w)
+			}
+		}
+	}
+	// A shallow diagonal covers exactly half of the box.
+	r = newRaster(10, 2)
+	r.contour([]point{{0, 0, true}, {10, 2, true}, {0, 2, true}}, 0, 0)
+	sum := 0
+	for _, m := range r.mask() {
+		sum += int(m)
+	}
+	if sum < 2540 || sum > 2560 {
+		t.Errorf("triangle covers %d, want about 2550", sum)
+	}
+}
+
+func BenchmarkFullPage(b *testing.B) {
+	p := newPage(1280, 720)
+	for i := 0; i < b.N; i++ {
+		p.drawn = map[string]string{}
+		p.draw(sampleView(true), time.Now())
+	}
+}
+
+func BenchmarkCallTimer(b *testing.B) {
+	p, now := newPage(1280, 720), time.Now()
+	for i := 0; i < b.N; i++ {
+		p.draw(sampleView(true), now.Add(time.Duration(i)*time.Second))
+	}
+}

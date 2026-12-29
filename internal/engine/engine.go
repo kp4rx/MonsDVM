@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -24,6 +25,7 @@ import (
 	"monsdvm/internal/network"
 	"monsdvm/internal/persist"
 	"monsdvm/internal/rssi"
+	"monsdvm/internal/screen"
 	"monsdvm/internal/sysinfo"
 	"monsdvm/internal/tgif"
 	"monsdvm/internal/tglist"
@@ -63,6 +65,8 @@ type Engine struct {
 	tgLists    *tglist.Manager
 	wifiMgr    *wifi.Manager
 	wifiAP     *wifi.APController
+	screen     *screen.Screen
+	screenOnce sync.Once
 	started    bool
 
 	// lifeMu serializes start, stop and restart. While portHeld is set, the
@@ -94,12 +98,23 @@ func New(cfg *config.Config, opts Options) *Engine {
 	if opts.Version == "" {
 		opts.Version = "dev"
 	}
-	return &Engine{
+	e := &Engine{
 		cfg:     cfg,
 		opts:    opts,
 		bus:     model.NewEventBus(),
 		logRing: make([]model.LogEntry, 0, maxLogRing),
 	}
+	e.screen = &screen.Screen{
+		Bus:  e.bus,
+		View: e.screenView,
+		Enabled: func() bool {
+			e.mu.RLock()
+			defer e.mu.RUnlock()
+			return e.cfg.Screen.Enable
+		},
+		Logf: func(level, format string, args ...any) { e.logf(level, "screen", format, args...) },
+	}
+	return e
 }
 
 // logRank orders log levels. Call activity (RF, NET) counts as info.
@@ -149,6 +164,10 @@ func (e *Engine) Start(parentCtx context.Context) error {
 	defer e.lifeMu.Unlock()
 	if e.portHeld {
 		return ErrModemBusy
+	}
+	if !e.opts.MockModem {
+		// Started once: the picture stays up while the engine restarts.
+		e.screenOnce.Do(func() { go e.screen.Run(parentCtx) })
 	}
 	return e.start(parentCtx)
 }
@@ -684,6 +703,7 @@ func (e *Engine) Status() model.FullStatus {
 			DMRIdCount:  dmrCount,
 			OLEDEnabled: cfg.OLED.Enable,
 			OLEDType:    cfg.OLED.Type,
+			Screen:      e.screen.State(),
 			FSMode:      string(fsSt.Mode),
 			FSReadOnly:  fsSt.ReadOnly,
 		},
@@ -899,4 +919,19 @@ func (e *Engine) SystemPower(action string) error {
 		}
 	}()
 	return nil
+}
+
+// screenView supplies the monitor with the home page's data.
+func (e *Engine) screenView() screen.View {
+	st := e.Status()
+	v := screen.View{Status: st, Footer: "No network connection"}
+	if ap := e.WiFiAPStatus(); ap.Active {
+		v.Footer = fmt.Sprintf("Wi-Fi setup: join the network %s, then open %s", ap.Config.SSID, ap.PortalURL)
+	} else if st.System.IPAddress != "" && !strings.HasPrefix(st.System.IPAddress, "127.") {
+		v.Footer = "Dashboard: http://" + st.System.IPAddress
+		if _, port, err := net.SplitHostPort(e.Config().Web.ListenAddr); err == nil && port != "80" {
+			v.Footer += ":" + port
+		}
+	}
+	return v
 }
