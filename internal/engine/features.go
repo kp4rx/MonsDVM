@@ -79,15 +79,10 @@ func (e *Engine) initFeatureManagersLocked(cfg *config.Config) {
 }
 
 func wifiAPConfigFromConfig(wc config.WiFiConfig) wifi.APConfig {
-	pw := wc.APPassword
-	// Legacy config files without any AP fields default to WPA2 default passphrase.
-	if wc.APSSID == "" && wc.APPassword == "" && wc.APIP == "" && wc.APChannel == 0 {
-		pw = wifi.DefaultAPPassword
-	}
 	return wifi.NormalizeAPConfig(wifi.APConfig{
 		Enabled:          wc.EffectiveAPEnable(),
 		SSID:             wc.APSSID,
-		Password:         pw,
+		Password:         wc.APPassword,
 		Channel:          wc.APChannel,
 		IP:               wc.APIP,
 		TimeoutSec:       wc.APTimeoutSec,

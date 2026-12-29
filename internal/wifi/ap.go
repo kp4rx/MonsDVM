@@ -15,7 +15,6 @@ import (
 
 const (
 	DefaultAPSSID       = "MonsDVM-Setup"
-	DefaultAPPassword   = "monsdvm1"
 	DefaultAPChannel    = 6
 	DefaultAPIP         = "192.168.50.1"
 	DefaultAPTimeoutSec = 60

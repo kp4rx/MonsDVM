@@ -196,7 +196,7 @@ type WiFiConfig struct {
 	ConfPath           string `json:"conf_path,omitempty"`             // default "/etc/wpa_supplicant/wpa_supplicant.conf"
 	APEnable           *bool  `json:"ap_enable,omitempty"`             // nil or true = Auto-AP fallback enabled when Wi-Fi unreachable
 	APSSID             string `json:"ap_ssid,omitempty"`               // default "MonsDVM-Setup"
-	APPassword         string `json:"ap_password"`                     // default "monsdvm1" (8..63 chars for WPA2, "" for open)
+	APPassword         string `json:"ap_password"`                     // "" = open network (default); 8..63 chars for WPA2
 	APChannel          int    `json:"ap_channel,omitempty"`            // default 6 (1..11)
 	APIP               string `json:"ap_ip,omitempty"`                 // default "192.168.50.1" (/24)
 	APTimeoutSec       int    `json:"ap_timeout_sec,omitempty"`        // default 60s before falling back to AP
@@ -320,7 +320,6 @@ func DefaultConfig() *Config {
 			ConfPath:           "/etc/wpa_supplicant/wpa_supplicant.conf",
 			APEnable:           BoolPtr(true),
 			APSSID:             "MonsDVM-Setup",
-			APPassword:         "monsdvm1",
 			APChannel:          6,
 			APIP:               "192.168.50.1",
 			APTimeoutSec:       60,

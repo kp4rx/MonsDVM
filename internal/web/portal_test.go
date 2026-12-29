@@ -50,7 +50,7 @@ func (m *mockAPBackend) WiFiPortalConnect(ctx context.Context, req wifi.AddNetwo
 
 func TestCaptivePortalAndAPEndpoints(t *testing.T) {
 	base := newFullMockBackend()
-	apCfg := wifi.NormalizeAPConfig(wifi.APConfig{Enabled: true, Password: wifi.DefaultAPPassword})
+	apCfg := wifi.NormalizeAPConfig(wifi.APConfig{Enabled: true, Password: "portal-password"})
 	mb := &mockAPBackend{
 		fullMockBackend: base,
 		apStatus: wifi.APStatus{

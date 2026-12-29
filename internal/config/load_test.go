@@ -65,9 +65,11 @@ func TestLoadNetworksAbsentOrEmpty(t *testing.T) {
 	}
 }
 
-func TestOpenSetupAPSurvivesReload(t *testing.T) {
+func TestSetupAPIsOpenByDefault(t *testing.T) {
 	c := DefaultConfig()
-	c.WiFi.APPassword = ""
+	if c.WiFi.APPassword != "" {
+		t.Fatalf("default setup AP has password %q", c.WiFi.APPassword)
+	}
 	p := filepath.Join(t.TempDir(), "c.json")
 	if err := SaveJSON(p, c); err != nil {
 		t.Fatal(err)
@@ -79,7 +81,7 @@ func TestOpenSetupAPSurvivesReload(t *testing.T) {
 	if got.WiFi.APPassword != "" {
 		t.Errorf("open AP came back with password %q", got.WiFi.APPassword)
 	}
-	if loadString(t, `{}`).WiFi.APPassword == "" {
-		t.Error("a config without AP settings must keep the default password")
+	if got := loadString(t, `{"wifi":{"ap_password":"my-password"}}`).WiFi.APPassword; got != "my-password" {
+		t.Errorf("chosen password lost: %q", got)
 	}
 }
