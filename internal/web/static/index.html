@@ -78,7 +78,7 @@
   <nav class="tabbar" aria-label="Dashboard sections">
     <div class="tablist" role="tablist">
       <button type="button" class="tab" role="tab" id="tab-dashboard" aria-selected="true" aria-controls="panel-dashboard" tabindex="0" data-tab="dashboard">Dashboard</button>
-      <button type="button" class="tab" role="tab" id="tab-talkgroups" aria-selected="false" aria-controls="panel-talkgroups" tabindex="-1" data-tab="talkgroups">Talkgroups</button>
+      <button type="button" class="tab" role="tab" id="tab-selfcare" aria-selected="false" aria-controls="panel-selfcare" tabindex="-1" data-tab="selfcare">Self-Care</button>
       <button type="button" class="tab" role="tab" id="tab-settings" aria-selected="false" aria-controls="panel-settings" tabindex="-1" data-tab="settings">Settings</button>
       <button type="button" class="tab" role="tab" id="tab-system" aria-selected="false" aria-controls="panel-system" tabindex="-1" data-tab="system">System</button>
     </div>
@@ -233,7 +233,7 @@
     </section>
 
     <!-- ==================== SELF-CARE ==================== -->
-    <section id="panel-talkgroups" role="tabpanel" aria-labelledby="tab-talkgroups" class="tabpanel" hidden>
+    <section id="panel-selfcare" role="tabpanel" aria-labelledby="tab-selfcare" class="tabpanel" hidden>
       <div class="selfcare-grid">
         <!-- BrandMeister API v2 Self-Care Card -->
         <article class="card selfcare-card">
@@ -249,7 +249,7 @@
           </div>
 
           <div class="alert-banner alert-warn" id="bm-key-notice" hidden>
-            Read-only mode: configure your BrandMeister API v2 Key in the Configuration tab to link or drop talkgroups.
+            Read-only mode: configure your BrandMeister API v2 Key in Settings → Networks to link or drop talkgroups.
           </div>
 
           <form id="bm-link-form" class="inline-action-form">
@@ -711,7 +711,7 @@
               <label class="field span-2">
                 <span>BrandMeister API key</span>
                 <input type="password" id="cfg-web-bmkey" autocomplete="off" placeholder="Set key for BM Self-Care (preserved as ********)">
-                <small class="hint">Needed to manage static talkgroups on the Talkgroups page</small>
+                <small class="hint">Needed to manage static talkgroups on the Self-Care page</small>
               </label>
             </div>
           </fieldset>

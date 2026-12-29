@@ -114,7 +114,6 @@
   };
   // Addresses used by earlier versions.
   const OLD_LOCATIONS = {
-    selfcare: "talkgroups",
     wifi: "settings/wifi",
     config: "settings/station",
     flasher: "system/firmware",
@@ -155,7 +154,7 @@
     const hash = sections ? `#${tab}/${section}` : `#${tab}`;
     if (updateHash && window.location.hash !== hash) history.replaceState(null, "", hash);
 
-    if (tab === "talkgroups") {
+    if (tab === "selfcare") {
       loadBMProfile();
       loadTGIFSession();
     }
@@ -2964,7 +2963,7 @@
     selfcareRefreshTimers = [];
     for (const ms of delaysMs) {
       selfcareRefreshTimers.push(setTimeout(() => {
-        if (state.activeTab === "talkgroups") {
+        if (state.activeTab === "selfcare") {
           loadBMProfile(true);
           loadTGIFSession(true);
         }
@@ -2975,7 +2974,7 @@
   function startSelfCareTicker() {
     let pollCounter = 0;
     setInterval(() => {
-      if (state.activeTab !== "talkgroups" || document.hidden) return;
+      if (state.activeTab !== "selfcare" || document.hidden) return;
       const nowSec = Math.floor(Date.now() / 1000);
       let anyExpired = false;
       document.querySelectorAll("#bm-dynamic-tbody td[data-timeout-epoch]").forEach((td) => {
@@ -3010,7 +3009,7 @@
     es.onopen = () => {
       state.sseRetryMs = 1000;
       setSSEBadge("live", "LIVE");
-      if (sseHasConnectedOnce && state.activeTab === "talkgroups") {
+      if (sseHasConnectedOnce && state.activeTab === "selfcare") {
         loadBMProfile(true);
         loadTGIFSession(true);
       }
@@ -3038,7 +3037,7 @@
         upsertLastHeard(entry);
         // Auto-refresh Self-Care after a completed RF transmission (fast check at
         // 1.5s + follow-up at 6s for BM API lag) or after a BM 4000 reply.
-        if (entry && !entry.active && state.activeTab === "talkgroups") {
+        if (entry && !entry.active && state.activeTab === "selfcare") {
           const isRF = entry.direction === "RF";
           const isUnlinkAck = entry.direction === "NET" && entry.src_id === 4000;
           if (isUnlinkAck) {
