@@ -1,0 +1,1225 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>MonsDVM — DMR Duplex Hotspot</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <script>if (location.pathname === "/") document.body.classList.add("simple-home");</script>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <a href="/" class="brand-mark" aria-label="MonsDVM Home" title="MonsDVM Home">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5.6 4.6a8.5 8.5 0 0 0 0 8.8"/>
+          <path d="M8.5 6.8a4.8 4.8 0 0 0 0 4.4"/>
+          <path d="M18.4 4.6a8.5 8.5 0 0 1 0 8.8"/>
+          <path d="M15.5 6.8a4.8 4.8 0 0 1 0 4.4"/>
+          <circle cx="12" cy="9" r="1.5" fill="currentColor" stroke="none"/>
+          <path d="M12 10.4L8.2 21.5"/>
+          <path d="M12 10.4L15.8 21.5"/>
+          <path d="M9.6 17.5h4.8"/>
+          <path d="M10.6 14.3h2.8"/>
+          <path d="M6.8 21.5h10.4"/>
+        </svg>
+      </a>
+      <div class="station-id">
+        <div class="station-row">
+          <span class="station-callsign mono" id="hdr-callsign">N0CALL</span>
+          <span class="pill pill-mode" id="hdr-mode">DMR DUPLEX</span>
+          <span class="pill pill-cc mono" id="hdr-cc">CC 1</span>
+        </div>
+        <div class="station-sub mono">
+          <span>ID <strong id="hdr-dmrid">—</strong></span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span id="hdr-freqs">RX — / TX — MHz</span>
+        </div>
+      </div>
+    </div>
+
+    <dl class="telemetry-strip mono" aria-label="Hotspot telemetry">
+      <div class="telem-item">
+        <dt>Modem</dt>
+        <dd id="hdr-modem" title="Modem status"><span class="dot dot-muted" id="hdr-modem-dot"></span><span id="hdr-modem-text">Checking</span></dd>
+      </div>
+      <div class="telem-item">
+        <dt>IP</dt>
+        <dd id="hdr-ip">—</dd>
+      </div>
+      <div class="telem-item">
+        <dt>CPU</dt>
+        <dd id="hdr-temp">—</dd>
+      </div>
+      <div class="telem-item" title="MonsDVM process RSS vs total system RAM">
+        <dt>RAM</dt>
+        <dd id="hdr-ram">—</dd>
+      </div>
+      <div class="telem-item">
+        <dt>Uptime</dt>
+        <dd id="hdr-uptime">—</dd>
+      </div>
+    </dl>
+
+    <div class="topbar-controls">
+      <span class="fs-pill mono" id="fs-badge" data-ro="false" title="Filesystem mode">RW</span>
+      <div class="sse-pill" id="sse-badge" role="status" aria-live="polite" title="Server-Sent Events connection">
+        <span class="sse-dot"></span>
+        <span id="sse-text">CONNECTING</span>
+      </div>
+      <button type="button" class="btn-icon" id="theme-toggle" aria-label="Switch color theme" title="Toggle theme (Dark / Light / Auto)">
+        <span id="theme-icon" aria-hidden="true">☾</span>
+        <span class="theme-label" id="theme-label">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="tabbar" aria-label="Dashboard sections">
+    <div class="tablist" role="tablist">
+      <button type="button" class="tab" role="tab" id="tab-dashboard" aria-selected="true" aria-controls="panel-dashboard" tabindex="0" data-tab="dashboard">
+        Live Dashboard
+      </button>
+      <button type="button" class="tab" role="tab" id="tab-selfcare" aria-selected="false" aria-controls="panel-selfcare" tabindex="-1" data-tab="selfcare">
+        Self-Care
+      </button>
+      <button type="button" class="tab" role="tab" id="tab-wifi" aria-selected="false" aria-controls="panel-wifi" tabindex="-1" data-tab="wifi">
+        Wi-Fi
+      </button>
+      <button type="button" class="tab" role="tab" id="tab-flasher" aria-selected="false" aria-controls="panel-flasher" tabindex="-1" data-tab="flasher">
+        Flasher
+      </button>
+      <button type="button" class="tab" role="tab" id="tab-config" aria-selected="false" aria-controls="panel-config" tabindex="-1" data-tab="config">
+        Configuration
+      </button>
+      <button type="button" class="tab" role="tab" id="tab-logs" aria-selected="false" aria-controls="panel-logs" tabindex="-1" data-tab="logs">
+        Logs &amp; Admin
+      </button>
+    </div>
+    <div class="tabbar-meta mono" id="hdr-version">MonsDVM</div>
+  </nav>
+
+  <main class="main-wrap">
+    <!-- ==================== LIVE DASHBOARD ==================== -->
+    <section id="panel-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" class="tabpanel">
+      <!-- Slot 1 & Slot 2 Live Cards -->
+      <div class="slots-grid">
+        <article class="card slot-card" id="slot-card-1" data-state="idle">
+          <div class="slot-header">
+            <div class="slot-title-group">
+              <span class="slot-label mono">TIMESLOT 1</span>
+              <span class="slot-state-badge" id="slot1-state">LISTENING</span>
+            </div>
+            <span class="net-badge mono" id="slot1-network" hidden></span>
+          </div>
+          <div class="slot-main">
+            <div class="slot-caller">
+              <div class="slot-callsign mono" id="slot1-callsign">Idle</div>
+              <div class="slot-name" id="slot1-name">Waiting for RF or network traffic</div>
+            </div>
+            <div class="slot-target">
+              <div class="slot-tg mono" id="slot1-target">—</div>
+              <div class="slot-flco" id="slot1-flco">Standby</div>
+            </div>
+          </div>
+          <div class="slot-alias mono" id="slot1-alias">&nbsp;</div>
+          <dl class="slot-metrics mono">
+            <div><dt>BER</dt><dd id="slot1-ber">—</dd></div>
+            <div><dt>Loss</dt><dd id="slot1-loss">—</dd></div>
+            <div><dt>RSSI</dt><dd id="slot1-rssi">—</dd></div>
+            <div><dt>Duration</dt><dd id="slot1-dur">00:00.0</dd></div>
+          </dl>
+        </article>
+
+        <article class="card slot-card" id="slot-card-2" data-state="idle">
+          <div class="slot-header">
+            <div class="slot-title-group">
+              <span class="slot-label mono">TIMESLOT 2</span>
+              <span class="slot-state-badge" id="slot2-state">LISTENING</span>
+            </div>
+            <span class="net-badge mono" id="slot2-network" hidden></span>
+          </div>
+          <div class="slot-main">
+            <div class="slot-caller">
+              <div class="slot-callsign mono" id="slot2-callsign">Idle</div>
+              <div class="slot-name" id="slot2-name">Waiting for RF or network traffic</div>
+            </div>
+            <div class="slot-target">
+              <div class="slot-tg mono" id="slot2-target">—</div>
+              <div class="slot-flco" id="slot2-flco">Standby</div>
+            </div>
+          </div>
+          <div class="slot-alias mono" id="slot2-alias">&nbsp;</div>
+          <dl class="slot-metrics mono">
+            <div><dt>BER</dt><dd id="slot2-ber">—</dd></div>
+            <div><dt>Loss</dt><dd id="slot2-loss">—</dd></div>
+            <div><dt>RSSI</dt><dd id="slot2-rssi">—</dd></div>
+            <div><dt>Duration</dt><dd id="slot2-dur">00:00.0</dd></div>
+          </dl>
+        </article>
+      </div>
+
+      <!-- Virtual OLED + DMR Networks -->
+      <div class="mid-grid">
+        <article class="card oled-card">
+          <div class="card-header">
+            <div>
+              <h2>Virtual OLED Mirror</h2>
+              <span class="card-sub mono" id="oled-model">128×64 SSD1306</span>
+            </div>
+            <div class="oled-toolbar">
+              <div class="seg-group" role="group" aria-label="OLED display scale">
+                <button type="button" class="seg-btn active" data-oled-scale="2">2×</button>
+                <button type="button" class="seg-btn" data-oled-scale="3">3×</button>
+              </div>
+              <select id="oled-phosphor" class="select-compact" aria-label="OLED phosphor color">
+                <option value="cyan" selected>Cyan</option>
+                <option value="white">White</option>
+                <option value="amber">Amber</option>
+              </select>
+            </div>
+          </div>
+          <div class="oled-stage">
+            <div class="oled-bezel" data-phosphor="cyan" id="oled-bezel">
+              <canvas id="oled-canvas" width="128" height="64" class="oled-canvas scale-2" role="img" aria-label="Live hardware OLED 128x64 mirror"></canvas>
+            </div>
+          </div>
+        </article>
+
+        <article class="card networks-card">
+          <div class="card-header">
+            <div>
+              <h2>DMR Networks</h2>
+              <span class="card-sub" id="networks-summary">No networks configured</span>
+            </div>
+            <span class="card-sub mono" id="dmrid-count-badge">DMR IDs: —</span>
+          </div>
+          <div class="networks-list" id="networks-list">
+            <div class="empty-state">Loading DMR network connections…</div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Last Heard Table -->
+      <article class="card lh-card">
+        <div class="card-header lh-header">
+          <div class="lh-title-row">
+            <h2 id="lh-heading">Last Heard</h2>
+            <span class="count-pill mono" id="lh-count">0</span>
+          </div>
+          <div class="lh-controls">
+            <div class="seg-group" role="group" aria-label="Filter last heard by direction">
+              <button type="button" class="seg-btn active" data-lh-filter="ALL">All</button>
+              <button type="button" class="seg-btn" data-lh-filter="RF">RF Local</button>
+              <button type="button" class="seg-btn" data-lh-filter="NET">Network</button>
+            </div>
+            <input type="search" id="lh-search" class="input-compact" placeholder="Filter callsign, TG, net…" aria-label="Filter last heard entries">
+          </div>
+        </div>
+        <div class="table-scroll" tabindex="0" aria-label="Last heard DMR transmissions">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">Slot</th>
+                <th scope="col">Dir</th>
+                <th scope="col">Callsign</th>
+                <th scope="col">Name / Alias</th>
+                <th scope="col">Target</th>
+                <th scope="col">Network</th>
+                <th scope="col" class="num">Dur</th>
+                <th scope="col" class="num">Loss</th>
+                <th scope="col" class="num">BER</th>
+                <th scope="col" class="num">RSSI</th>
+              </tr>
+            </thead>
+            <tbody id="lh-tbody">
+              <tr><td colspan="11" class="empty-cell">No transmissions recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- Simple Home link to Full Dashboard (shown only on /) -->
+      <div class="simple-home-footer">
+        <a href="/dashboard" class="btn btn-primary simple-dash-link">Open Dashboard →</a>
+      </div>
+    </section>
+
+    <!-- ==================== SELF-CARE ==================== -->
+    <section id="panel-selfcare" role="tabpanel" aria-labelledby="tab-selfcare" class="tabpanel" hidden>
+      <div class="selfcare-grid">
+        <!-- BrandMeister API v2 Self-Care Card -->
+        <article class="card selfcare-card">
+          <div class="card-header">
+            <div>
+              <div class="title-pill-row">
+                <h2>BrandMeister Self-Care</h2>
+                <span class="state-pill state-pending" id="bm-key-badge">Checking…</span>
+              </div>
+              <span class="card-sub mono">DMR ID: <strong id="bm-dmrid">—</strong></span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-bm-refresh">Refresh</button>
+          </div>
+
+          <div class="alert-banner alert-warn" id="bm-key-notice" hidden>
+            Read-only mode: configure your BrandMeister API v2 Key in the Configuration tab to link or drop talkgroups.
+          </div>
+
+          <form id="bm-link-form" class="inline-action-form">
+            <label class="field compact-field">
+              <span>Timeslot</span>
+              <select id="bm-slot" class="mono">
+                <option value="1">TS1</option>
+                <option value="2" selected>TS2</option>
+              </select>
+            </label>
+            <label class="field compact-field grow-field">
+              <span>Talkgroup</span>
+              <input type="number" id="bm-tg" class="mono" min="1" max="16777215" placeholder="e.g. 3100" required>
+            </label>
+            <div class="inline-form-btns">
+              <button type="submit" class="btn btn-primary btn-sm" id="btn-bm-link-static">Link Static</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-bm-save-fav">Save Favorite &amp; Link</button>
+            </div>
+          </form>
+
+          <div class="quick-actions-bar" role="group" aria-label="BrandMeister quick actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-bm-drop-dyn-1">Drop Dynamic TS1</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-bm-drop-dyn-2">Drop Dynamic TS2</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-bm-drop-dyn-0">Drop Dynamic All</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-bm-drop-qso-1">Drop QSO TS1</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-bm-drop-qso-2">Drop QSO TS2</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-bm-link-favs">Link All Favorites</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-bm-drop-all-static">Drop All Static</button>
+          </div>
+
+          <!-- Active Static Subscriptions -->
+          <div class="sub-block">
+            <div class="sub-block-head">
+              <h3>Active Static Subscriptions</h3>
+              <span class="count-pill mono" id="bm-static-count">0</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Slot</th>
+                    <th scope="col">TG</th>
+                    <th scope="col">Name</th>
+                    <th scope="col" class="num">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="bm-static-tbody">
+                  <tr><td colspan="4" class="empty-cell">No static talkgroups linked.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Active Dynamic Subscriptions -->
+          <div class="sub-block">
+            <div class="sub-block-head">
+              <h3>Active Dynamic Subscriptions</h3>
+              <span class="count-pill mono" id="bm-dynamic-count">0</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Slot</th>
+                    <th scope="col">TG</th>
+                    <th scope="col">Name</th>
+                    <th scope="col" class="num">Timeout</th>
+                  </tr>
+                </thead>
+                <tbody id="bm-dynamic-tbody">
+                  <tr><td colspan="4" class="empty-cell">No active dynamic talkgroups.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Favorite Talkgroups -->
+          <div class="sub-block">
+            <div class="sub-block-head">
+              <h3>Favorite Talkgroups</h3>
+              <span class="count-pill mono" id="bm-fav-count">0</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Slot</th>
+                    <th scope="col">TG</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" class="num">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="bm-fav-tbody">
+                  <tr><td colspan="5" class="empty-cell">No favorite talkgroups saved yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </article>
+
+        <!-- TGIF Self-Care Card -->
+        <article class="card selfcare-card">
+          <div class="card-header">
+            <div>
+              <div class="title-pill-row">
+                <h2>TGIF Network Self-Care</h2>
+                <span class="state-pill state-disabled" id="tgif-status-badge">—</span>
+              </div>
+              <span class="card-sub mono">DMR ID: <strong id="tgif-dmrid">—</strong></span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-tgif-refresh">Refresh</button>
+          </div>
+
+          <div class="tgif-slots-grid">
+            <div class="tgif-slot-box">
+              <div class="tgif-slot-head">
+                <span class="slot-label mono">TIMESLOT 1</span>
+                <button type="button" class="btn btn-secondary btn-sm mono" id="btn-tgif-unlink-1">Unlink TS1 (4000)</button>
+              </div>
+              <div class="tgif-slot-tg mono" id="tgif-ts1-tg">—</div>
+              <div class="tgif-slot-name" id="tgif-ts1-name">Not linked</div>
+            </div>
+
+            <div class="tgif-slot-box">
+              <div class="tgif-slot-head">
+                <span class="slot-label mono">TIMESLOT 2</span>
+                <button type="button" class="btn btn-secondary btn-sm mono" id="btn-tgif-unlink-2">Unlink TS2 (4000)</button>
+              </div>
+              <div class="tgif-slot-tg mono" id="tgif-ts2-tg">—</div>
+              <div class="tgif-slot-name" id="tgif-ts2-name">Not linked</div>
+            </div>
+          </div>
+
+          <form id="tgif-link-form" class="inline-action-form">
+            <label class="field compact-field">
+              <span>Timeslot</span>
+              <select id="tgif-slot" class="mono">
+                <option value="1">TS1</option>
+                <option value="2" selected>TS2</option>
+              </select>
+            </label>
+            <label class="field compact-field grow-field">
+              <span>TGIF Talkgroup</span>
+              <input type="number" id="tgif-tg" class="mono" min="1" max="16777215" placeholder="e.g. 31665" required>
+            </label>
+            <div class="inline-form-btns">
+              <button type="submit" class="btn btn-primary btn-sm" id="btn-tgif-link">Link TG</button>
+            </div>
+          </form>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== WI-FI MANAGER ==================== -->
+    <section id="panel-wifi" role="tabpanel" aria-labelledby="tab-wifi" class="tabpanel" hidden>
+      <div class="wifi-top-grid">
+        <!-- Connection Status Card -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <div class="title-pill-row">
+                <h2>Wi-Fi Connection Status</h2>
+                <span class="pill pill-cc mono" id="wifi-iface-badge">wlan0</span>
+                <span class="state-pill state-disabled" id="wifi-state-badge">CHECKING</span>
+              </div>
+              <span class="card-sub">Live wireless link telemetry and regulatory domain</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-wifi-refresh">Refresh</button>
+          </div>
+
+          <dl class="kv-grid mono">
+            <div class="kv-item">
+              <dt>Connected SSID</dt>
+              <dd id="wifi-ssid">—</dd>
+            </div>
+            <div class="kv-item">
+              <dt>IP Address</dt>
+              <dd id="wifi-ip">—</dd>
+            </div>
+            <div class="kv-item">
+              <dt>Frequency / Channel</dt>
+              <dd id="wifi-freq">—</dd>
+            </div>
+            <div class="kv-item">
+              <dt>BSSID</dt>
+              <dd id="wifi-bssid">—</dd>
+            </div>
+          </dl>
+
+          <div class="signal-row">
+            <span class="signal-label">Signal Strength</span>
+            <div class="signal-meter-wrap">
+              <div class="signal-meter" id="wifi-signal-bar" role="progressbar" aria-label="Wi-Fi signal strength" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="signal-meter-fill" id="wifi-signal-fill" style="width: 0%"></div>
+              </div>
+              <span class="mono signal-val" id="wifi-signal-text">—</span>
+            </div>
+          </div>
+
+          <form id="wifi-country-form" class="inline-action-form country-form">
+            <label class="field compact-field grow-field">
+              <span>Regulatory Country (ISO 3166-1)</span>
+              <select id="wifi-country" class="mono">
+                <option value="US">US — United States</option>
+                <option value="CA">CA — Canada</option>
+                <option value="GB">GB — United Kingdom</option>
+                <option value="DE">DE — Germany</option>
+                <option value="FR">FR — France</option>
+                <option value="AU">AU — Australia</option>
+                <option value="NZ">NZ — New Zealand</option>
+                <option value="JP">JP — Japan</option>
+                <option value="IT">IT — Italy</option>
+                <option value="ES">ES — Spain</option>
+                <option value="NL">NL — Netherlands</option>
+                <option value="SE">SE — Sweden</option>
+                <option value="NO">NO — Norway</option>
+                <option value="FI">FI — Finland</option>
+                <option value="CH">CH — Switzerland</option>
+                <option value="AT">AT — Austria</option>
+                <option value="BE">BE — Belgium</option>
+                <option value="PL">PL — Poland</option>
+                <option value="BR">BR — Brazil</option>
+                <option value="MX">MX — Mexico</option>
+                <option value="ZA">ZA — South Africa</option>
+                <option value="KR">KR — South Korea</option>
+                <option value="SG">SG — Singapore</option>
+                <option value="00">00 — World Default</option>
+              </select>
+            </label>
+            <div class="inline-form-btns">
+              <button type="submit" class="btn btn-secondary btn-sm" id="btn-wifi-country">Save Country</button>
+            </div>
+          </form>
+        </article>
+
+        <!-- Add / Update Network Card -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Add / Update Wi-Fi Network</h2>
+              <span class="card-sub">Saved to <code class="mono">wpa_supplicant.conf</code> and committed on RO systems</span>
+            </div>
+          </div>
+
+          <form id="wifi-add-form" class="wifi-add-form">
+            <div class="form-grid">
+              <label class="field span-2">
+                <span>SSID</span>
+                <input type="text" id="wifi-add-ssid" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="Select from scan or enter SSID">
+              </label>
+              <label class="field span-2">
+                <span>Password / PSK (optional for open networks)</span>
+                <input type="password" id="wifi-add-psk" autocomplete="new-password" placeholder="Leave blank for OPEN network">
+              </label>
+              <label class="field">
+                <span>Priority</span>
+                <input type="number" id="wifi-add-priority" class="mono" value="0" min="0" max="1000">
+              </label>
+              <div class="field check-align">
+                <label class="check-field">
+                  <input type="checkbox" id="wifi-add-hidden">
+                  <span>Hidden SSID (<code class="mono">scan_ssid=1</code>)</span>
+                </label>
+              </div>
+            </div>
+            <div class="form-submit-row">
+              <button type="submit" class="btn btn-primary" id="btn-wifi-save">Save &amp; Connect</button>
+            </div>
+          </form>
+        </article>
+      </div>
+
+      <!-- Setup Captive Portal (Auto-AP Fallback) Card -->
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <div class="title-pill-row">
+              <h2>Setup Captive Portal (Auto-AP Fallback)</h2>
+              <span class="state-pill state-disabled" id="ap-state-badge">STANDBY</span>
+            </div>
+            <span class="card-sub">Automatically creates a SoftAP + Captive Portal (<code class="mono" id="ap-portal-url">http://192.168.50.1/portal</code>) when no Wi-Fi network is reachable</span>
+          </div>
+          <div class="inline-form-btns">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-ap-refresh">Refresh</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-ap-start">Start Setup AP Now</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-ap-stop" hidden>Stop AP &amp; Reconnect</button>
+          </div>
+        </div>
+
+        <form id="wifi-ap-form">
+          <div class="check-row" style="margin-bottom: 12px;">
+            <label class="check-field">
+              <input type="checkbox" id="ap-enabled" checked>
+              <span>Enable Automatic Captive Portal Fallback when Wi-Fi is unreachable</span>
+            </label>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>Portal AP SSID</span>
+              <input type="text" id="ap-ssid" maxlength="32" required autocomplete="off" placeholder="MonsDVM-Setup">
+            </label>
+            <label class="field">
+              <span>AP Password (WPA2, 8–63 chars, or blank for Open)</span>
+              <input type="text" id="ap-password" maxlength="63" autocomplete="off" placeholder="monsdvm1 (blank = open)">
+            </label>
+            <label class="field">
+              <span>2.4 GHz Channel</span>
+              <select id="ap-channel" class="mono">
+                <option value="1">1 (2412 MHz)</option>
+                <option value="2">2 (2417 MHz)</option>
+                <option value="3">3 (2422 MHz)</option>
+                <option value="4">4 (2427 MHz)</option>
+                <option value="5">5 (2432 MHz)</option>
+                <option value="6" selected>6 (2437 MHz)</option>
+                <option value="7">7 (2442 MHz)</option>
+                <option value="8">8 (2447 MHz)</option>
+                <option value="9">9 (2452 MHz)</option>
+                <option value="10">10 (2457 MHz)</option>
+                <option value="11">11 (2462 MHz)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Portal IP Address (/24)</span>
+              <input type="text" id="ap-ip" class="mono" required placeholder="192.168.50.1">
+            </label>
+            <label class="field">
+              <span>Fallback Wait Timeout (sec)</span>
+              <input type="number" id="ap-timeout" class="mono" min="15" max="3600" value="60">
+            </label>
+            <label class="field">
+              <span>Retry Client Wi-Fi Interval (sec, 0 = off)</span>
+              <input type="number" id="ap-retry" class="mono" min="0" max="86400" value="0">
+            </label>
+          </div>
+
+          <div class="form-submit-row">
+            <button type="submit" class="btn btn-primary" id="btn-ap-save">Save Portal Settings</button>
+            <span class="mono" id="ap-meta" style="color: var(--text-muted); font-size: 0.8rem;"></span>
+          </div>
+        </form>
+      </article>
+
+      <!-- Nearby Networks Scan Card -->
+      <article class="card">
+        <div class="card-header">
+          <div class="lh-title-row">
+            <h2>Nearby Networks</h2>
+            <span class="count-pill mono" id="wifi-scan-count">0</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-wifi-scan">Scan Wi-Fi</button>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table compact-table">
+            <thead>
+              <tr>
+                <th scope="col">SSID</th>
+                <th scope="col">Security</th>
+                <th scope="col">Channel / Freq</th>
+                <th scope="col">Signal</th>
+                <th scope="col" class="num">Action</th>
+              </tr>
+            </thead>
+            <tbody id="wifi-scan-tbody">
+              <tr><td colspan="5" class="empty-cell">Click “Scan Wi-Fi” to discover nearby access points.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- Saved Networks Card -->
+      <article class="card">
+        <div class="card-header">
+          <div class="lh-title-row">
+            <h2>Saved Networks</h2>
+            <span class="count-pill mono" id="wifi-saved-count">0</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-wifi-saved-refresh">Refresh</button>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table compact-table">
+            <thead>
+              <tr>
+                <th scope="col">SSID</th>
+                <th scope="col">Security</th>
+                <th scope="col" class="num">Priority</th>
+                <th scope="col" class="num">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="wifi-saved-tbody">
+              <tr><td colspan="4" class="empty-cell">No saved Wi-Fi networks found.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- ==================== STM32 FIRMWARE FLASHER ==================== -->
+    <section id="panel-flasher" role="tabpanel" aria-labelledby="tab-flasher" class="tabpanel" hidden>
+      <div class="flasher-grid">
+        <!-- Upload & Options Card -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <div class="title-pill-row">
+                <h2>STM32 Modem Firmware Flasher</h2>
+                <span class="state-pill state-disabled" id="flash-avail-badge">Checking…</span>
+              </div>
+              <span class="card-sub mono" id="flash-tool-path">stm32flash: checking…</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-flash-refresh">Refresh</button>
+          </div>
+
+          <div class="alert-banner alert-warn" role="alert">
+            <strong>Safety Notice:</strong> Engine &amp; RF will pause during flashing and restart automatically when finished. Do not disconnect power while flashing is in progress.
+          </div>
+
+          <form id="flash-form">
+            <div class="form-grid">
+              <label class="field span-2">
+                <span>Target UART Port</span>
+                <input type="text" id="flash-port" class="mono" value="/dev/ttyAMA0" placeholder="/dev/ttyAMA0" required>
+              </label>
+              <label class="field">
+                <span>BOOT0 GPIO Pin (BCM)</span>
+                <input type="number" id="flash-boot0" class="mono" value="20" min="1" max="53">
+              </label>
+              <label class="field">
+                <span>NRST / Reset GPIO Pin (BCM)</span>
+                <input type="number" id="flash-reset" class="mono" value="21" min="1" max="53">
+              </label>
+            </div>
+
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="flash-autoswap" checked> <span>Auto-Swap Polarity</span></label>
+              <label class="check-field"><input type="checkbox" id="flash-verify" checked> <span>Verify Flash (-v)</span></label>
+              <label class="check-field"><input type="checkbox" id="flash-unlock"> <span>Unlock Write-Protect (-k)</span></label>
+              <label class="check-field"><input type="checkbox" id="flash-skipvec"> <span>Skip Vector Check</span></label>
+            </div>
+
+            <div class="file-picker-box">
+              <label class="field">
+                <span>Firmware Image (<code class="mono">.bin</code> or <code class="mono">.hex</code>)</span>
+                <input type="file" id="flash-file" accept=".bin,.hex">
+              </label>
+              <div class="file-meta mono" id="flash-file-info">No firmware file selected</div>
+            </div>
+
+            <div class="form-submit-row">
+              <button type="submit" class="btn btn-warn" id="btn-flash-start">Flash Firmware</button>
+            </div>
+          </form>
+        </article>
+
+        <!-- Live Progress Panel -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Live Flash Progress</h2>
+              <span class="card-sub">Real-time SSE telemetry from <code class="mono">stm32flash</code></span>
+            </div>
+            <span class="state-pill state-disabled mono" id="flash-stage-badge">IDLE</span>
+          </div>
+
+          <ol class="flash-stepper mono" id="flash-stepper" aria-label="Flashing stages">
+            <li data-flash-stage="entering_bootloader">Bootloader</li>
+            <li data-flash-stage="erasing">Erasing</li>
+            <li data-flash-stage="writing">Writing</li>
+            <li data-flash-stage="verifying">Verifying</li>
+            <li data-flash-stage="rebooting">Rebooting</li>
+            <li data-flash-stage="done">Done</li>
+          </ol>
+
+          <div class="flash-progress-wrap">
+            <div class="flash-progress-bar" id="flash-progress-bar" role="progressbar" aria-label="Firmware flash progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="flash-progress-fill" id="flash-progress-fill" style="width: 0%"></div>
+            </div>
+            <span class="mono flash-progress-pct" id="flash-progress-pct">0%</span>
+          </div>
+
+          <dl class="kv-grid mono">
+            <div class="kv-item">
+              <dt>STM32 Chip</dt>
+              <dd id="flash-chip-name">—</dd>
+            </div>
+            <div class="kv-item">
+              <dt>Chip ID</dt>
+              <dd id="flash-chip-id">—</dd>
+            </div>
+            <div class="kv-item">
+              <dt>Bootloader Version</dt>
+              <dd id="flash-bl-ver">—</dd>
+            </div>
+            <div class="kv-item">
+              <dt>Transferred</dt>
+              <dd id="flash-bytes">—</dd>
+            </div>
+          </dl>
+
+          <div class="flash-status-msg mono" id="flash-message" role="status" aria-live="polite">Ready to flash modem firmware.</div>
+          <div class="alert-banner alert-danger" id="flash-error" role="alert" hidden></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== CONFIGURATION ==================== -->
+    <section id="panel-config" role="tabpanel" aria-labelledby="tab-config" class="tabpanel" hidden>
+      <form id="config-form" novalidate>
+        <div class="config-bar card">
+          <div>
+            <h2>Hotspot Configuration</h2>
+            <p class="card-sub">Changes are validated, written atomically, and hot-reloaded by MonsDVM.</p>
+          </div>
+          <div class="config-bar-actions">
+            <span class="save-feedback" id="cfg-feedback" role="status" aria-live="polite"></span>
+            <button type="button" class="btn btn-secondary" id="cfg-reload-btn">Reload</button>
+            <button type="submit" class="btn btn-primary" id="cfg-save-btn">Save &amp; Apply</button>
+          </div>
+        </div>
+
+        <div class="config-grid">
+          <!-- Hardware & LCD Selector (Pi-Star / WPSD style) -->
+          <fieldset class="card cfg-section cfg-span-full" id="cfg-hardware-section">
+            <legend>Radio / Modem Hardware &amp; Associated LCD</legend>
+            <div class="hw-selector-grid">
+              <label class="field">
+                <span>Radio / Modem Type</span>
+                <select id="cfg-hardware-select"></select>
+              </label>
+              <label class="field">
+                <span class="hw-disp-label">LCD / OLED Display <em class="pill pill-mode mono" id="hw-display-mode-badge">Board Default</em></span>
+                <select id="cfg-display-select"></select>
+              </label>
+            </div>
+            <div class="hw-spec-strip mono" id="hw-spec-strip" aria-live="polite">
+              <span class="pill pill-mode" id="hw-spec-mode">—</span>
+              <span id="hw-spec-port">Port: —</span>
+              <span id="hw-spec-baud">Baud: —</span>
+              <span id="hw-spec-tcxo">TCXO: —</span>
+              <span id="hw-spec-flash">Flash: —</span>
+            </div>
+            <p class="card-sub hw-spec-desc" id="hw-spec-desc">Select your MMDVM board to load its port, baud rate, duplex/simplex mode, inversions, flasher GPIO pins, and default LCD.</p>
+            <div class="hw-actions-row">
+              <label class="check-field">
+                <input type="checkbox" id="cfg-hw-keep-offsets" checked>
+                <span>Keep RX/TX frequency offsets</span>
+              </label>
+              <div class="hw-btn-group">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-hw-detect">Auto-Detect Board</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-hw-apply">Apply Hardware &amp; Restart</button>
+              </div>
+            </div>
+            <div class="hw-detect-banner mono" id="hw-detect-result" role="status" aria-live="polite" hidden></div>
+          </fieldset>
+
+          <!-- General & Info -->
+          <fieldset class="card cfg-section">
+            <legend>General &amp; Station Info</legend>
+            <div class="form-grid">
+              <label class="field">
+                <span>Callsign</span>
+                <input type="text" id="cfg-callsign" class="mono" required autocomplete="off" spellcheck="false">
+              </label>
+              <label class="field">
+                <span>General DMR ID</span>
+                <input type="number" id="cfg-general-id" class="mono" min="1" max="999999999">
+              </label>
+              <label class="field">
+                <span>RX Frequency (MHz)</span>
+                <input type="number" id="cfg-rx-mhz" class="mono" step="0.000125" min="1" required>
+              </label>
+              <label class="field">
+                <span>TX Frequency (MHz)</span>
+                <input type="number" id="cfg-tx-mhz" class="mono" step="0.000125" min="1" required>
+              </label>
+              <label class="field">
+                <span>Power (W)</span>
+                <input type="number" id="cfg-power" class="mono" min="0" max="1000">
+              </label>
+              <label class="field">
+                <span>Timeout (s)</span>
+                <input type="number" id="cfg-timeout" class="mono" min="10" max="3600">
+              </label>
+              <label class="field">
+                <span>RF Mode Hang (s)</span>
+                <input type="number" id="cfg-rf-mode-hang" class="mono" min="0" max="3600">
+              </label>
+              <label class="field">
+                <span>Net Mode Hang (s)</span>
+                <input type="number" id="cfg-net-mode-hang" class="mono" min="0" max="3600">
+              </label>
+              <label class="field">
+                <span>Latitude</span>
+                <input type="number" id="cfg-lat" class="mono" step="0.0001">
+              </label>
+              <label class="field">
+                <span>Longitude</span>
+                <input type="number" id="cfg-lon" class="mono" step="0.0001">
+              </label>
+              <label class="field">
+                <span>Height (m)</span>
+                <input type="number" id="cfg-height" class="mono">
+              </label>
+              <label class="field">
+                <span>Location</span>
+                <input type="text" id="cfg-location">
+              </label>
+              <label class="field span-2">
+                <span>Description</span>
+                <input type="text" id="cfg-description">
+              </label>
+              <label class="field span-2">
+                <span>URL</span>
+                <input type="url" id="cfg-url" placeholder="https://">
+              </label>
+            </div>
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="cfg-duplex"> <span>Full Duplex (Dual Hat)</span></label>
+            </div>
+          </fieldset>
+
+          <!-- Modem -->
+          <fieldset class="card cfg-section">
+            <legend>Modem Hardware</legend>
+            <div class="form-grid">
+              <label class="field">
+                <span>Protocol</span>
+                <select id="cfg-modem-protocol">
+                  <option value="uart">UART (Serial Hat)</option>
+                  <option value="mock">Mock (Testing)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Serial Port</span>
+                <input type="text" id="cfg-modem-port" class="mono" placeholder="/dev/ttyAMA0">
+              </label>
+              <label class="field">
+                <span>Baud Speed</span>
+                <select id="cfg-modem-speed" class="mono">
+                  <option value="115200">115200</option>
+                  <option value="230400">230400</option>
+                  <option value="460800">460800</option>
+                  <option value="500000">500000</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>TX Delay (ms)</span>
+                <input type="number" id="cfg-modem-txdelay" class="mono" min="0" max="1000">
+              </label>
+              <label class="field">
+                <span>RX Offset (Hz)</span>
+                <input type="number" id="cfg-modem-rxoffset" class="mono">
+              </label>
+              <label class="field">
+                <span>TX Offset (Hz)</span>
+                <input type="number" id="cfg-modem-txoffset" class="mono">
+              </label>
+              <label class="field">
+                <span>DMR Delay (samples)</span>
+                <input type="number" id="cfg-modem-dmrdelay" class="mono" min="0">
+              </label>
+              <label class="field">
+                <span>RX Level (%)</span>
+                <input type="number" id="cfg-modem-rxlevel" class="mono" step="0.5" min="0" max="100">
+              </label>
+              <label class="field">
+                <span>TX Level (%)</span>
+                <input type="number" id="cfg-modem-txlevel" class="mono" step="0.5" min="0" max="100">
+              </label>
+              <label class="field">
+                <span>DMR TX Level (%)</span>
+                <input type="number" id="cfg-modem-dmrtxlevel" class="mono" step="0.5" min="0" max="100">
+              </label>
+              <label class="field">
+                <span>RF Level (%)</span>
+                <input type="number" id="cfg-modem-rflevel" class="mono" step="0.5" min="0" max="100">
+              </label>
+              <label class="field">
+                <span>RX DC Offset</span>
+                <input type="number" id="cfg-modem-rxdc" class="mono">
+              </label>
+              <label class="field">
+                <span>TX DC Offset</span>
+                <input type="number" id="cfg-modem-txdc" class="mono">
+              </label>
+              <label class="field span-2">
+                <span>RSSI Mapping File</span>
+                <input type="text" id="cfg-modem-rssi" class="mono">
+              </label>
+            </div>
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="cfg-modem-rxinvert"> <span>RX Invert</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-modem-txinvert"> <span>TX Invert</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-modem-pttinvert"> <span>PTT Invert</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-modem-cos"> <span>Use COS as Lockout</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-modem-trace"> <span>Trace</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-modem-debug"> <span>Debug</span></label>
+            </div>
+          </fieldset>
+
+          <!-- DMR -->
+          <fieldset class="card cfg-section">
+            <legend>DMR Settings</legend>
+            <div class="form-grid">
+              <label class="field">
+                <span>DMR ID (ESSID)</span>
+                <input type="number" id="cfg-dmr-id" class="mono" min="1" max="999999999">
+              </label>
+              <label class="field">
+                <span>Color Code (0–15)</span>
+                <input type="number" id="cfg-dmr-cc" class="mono" min="0" max="15" required>
+              </label>
+              <label class="field">
+                <span>Jitter Buffer (ms)</span>
+                <input type="number" id="cfg-dmr-jitter" class="mono" min="60" max="2000">
+              </label>
+              <label class="field">
+                <span>Call Hang (s)</span>
+                <input type="number" id="cfg-dmr-callhang" class="mono" min="1" max="60">
+              </label>
+              <label class="field">
+                <span>TX Hang (s)</span>
+                <input type="number" id="cfg-dmr-txhang" class="mono" min="1" max="60">
+              </label>
+              <label class="field">
+                <span>Mode Hang (s)</span>
+                <input type="number" id="cfg-dmr-modehang" class="mono" min="1" max="300">
+              </label>
+              <label class="field">
+                <span>RF Timeout (s)</span>
+                <input type="number" id="cfg-dmr-rftimeout" class="mono" min="1" max="600">
+              </label>
+              <label class="field">
+                <span>Net Timeout (s)</span>
+                <input type="number" id="cfg-dmr-nettimeout" class="mono" min="1" max="600">
+              </label>
+              <label class="field">
+                <span>OVCM</span>
+                <select id="cfg-dmr-ovcm">
+                  <option value="0">0 — Off</option>
+                  <option value="1">1 — RX Only</option>
+                  <option value="2">2 — TX Only</option>
+                  <option value="3">3 — Both RX &amp; TX</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>DMR ID Reload (hrs)</span>
+                <input type="number" id="cfg-dmr-reload" class="mono" min="0" max="720">
+              </label>
+              <label class="field span-2">
+                <span>DMR IDs File</span>
+                <input type="text" id="cfg-dmr-idfile" class="mono">
+              </label>
+              <label class="field span-2">
+                <span>DMR IDs Download URL</span>
+                <input type="url" id="cfg-dmr-idurl" class="mono" placeholder="https://radioid.net/static/user.csv">
+              </label>
+            </div>
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="cfg-dmr-enable"> <span>Enable DMR</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-dmr-selfonly"> <span>Self Only</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-dmr-slot1"> <span>Slot 1 Enabled</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-dmr-slot2"> <span>Slot 2 Enabled</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-dmr-embedded"> <span>Embedded LC Only</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-dmr-dumpta"> <span>Dump TA Data</span></label>
+            </div>
+          </fieldset>
+
+          <!-- OLED & Web/Log -->
+          <fieldset class="card cfg-section">
+            <legend>OLED Display &amp; Web Admin</legend>
+            <div class="form-grid">
+              <label class="field">
+                <span>OLED Controller</span>
+                <select id="cfg-oled-type">
+                  <option value="3">Type 3 — SSD1306 0.96&quot; 128×64</option>
+                  <option value="6">Type 6 — SH1106 1.3&quot; 128×64</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>I2C Bus</span>
+                <input type="text" id="cfg-oled-bus" class="mono" placeholder="/dev/i2c-1">
+              </label>
+              <label class="field">
+                <span>I2C Address (Hex)</span>
+                <input type="text" id="cfg-oled-addr" class="mono" placeholder="0x3C">
+              </label>
+              <label class="field">
+                <span>Brightness (0–255)</span>
+                <input type="number" id="cfg-oled-bright" class="mono" min="0" max="255">
+              </label>
+            </div>
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="cfg-oled-enable"> <span>Enable OLED</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-oled-rotate"> <span>Rotate 180°</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-oled-invert"> <span>Invert Pixels</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-oled-scroll"> <span>Scroll Long Text</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-oled-logo"> <span>Logo Screensaver</span></label>
+            </div>
+            <hr class="divider">
+            <div class="form-grid">
+              <label class="field">
+                <span>Web Listen Addr</span>
+                <input type="text" id="cfg-web-addr" class="mono" placeholder=":8080">
+              </label>
+              <label class="field">
+                <span>Log Level</span>
+                <select id="cfg-log-level">
+                  <option value="debug">debug</option>
+                  <option value="info">info</option>
+                  <option value="warn">warn</option>
+                  <option value="error">error</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Admin Username (optional)</span>
+                <input type="text" id="cfg-web-user" autocomplete="username">
+              </label>
+              <label class="field">
+                <span>Admin Password (optional)</span>
+                <input type="password" id="cfg-web-pass" autocomplete="new-password" placeholder="Leave blank to disable auth">
+              </label>
+              <label class="field span-2">
+                <span>BrandMeister API v2 Key (optional)</span>
+                <input type="password" id="cfg-web-bmkey" autocomplete="off" placeholder="Set key for BM Self-Care (preserved as ********)">
+              </label>
+            </div>
+          </fieldset>
+
+          <!-- Wi-Fi & Modem Flasher -->
+          <fieldset class="card cfg-section span-2-card">
+            <legend>Wi-Fi &amp; STM32 Modem Flasher</legend>
+            <div class="form-grid form-grid-3">
+              <label class="field">
+                <span>Wi-Fi Interface</span>
+                <input type="text" id="cfg-wifi-iface" class="mono" placeholder="wlan0">
+              </label>
+              <label class="field">
+                <span>wpa_supplicant Config Path</span>
+                <input type="text" id="cfg-wifi-conf" class="mono" placeholder="/etc/wpa_supplicant/wpa_supplicant.conf">
+              </label>
+              <label class="field">
+                <span>stm32flash Binary Path (optional)</span>
+                <input type="text" id="cfg-flasher-path" class="mono" placeholder="Auto-detect via PATH">
+              </label>
+              <label class="field">
+                <span>Flasher BOOT0 GPIO Pin</span>
+                <input type="number" id="cfg-flasher-boot0" class="mono" min="1" max="53" placeholder="20">
+              </label>
+              <label class="field">
+                <span>Flasher NRST / Reset GPIO Pin</span>
+                <input type="number" id="cfg-flasher-reset" class="mono" min="1" max="53" placeholder="21">
+              </label>
+              <div class="field check-align">
+                <label class="check-field">
+                  <input type="checkbox" id="cfg-flasher-autoswap">
+                  <span>Auto-Swap GPIO Polarity on Failure</span>
+                </label>
+              </div>
+            </div>
+          </fieldset>
+        </div>
+
+        <!-- DMR Networks Editor -->
+        <fieldset class="card cfg-section cfg-networks-section">
+          <div class="card-header">
+            <legend class="inline-legend">DMR Networks &amp; Rewrite Rules</legend>
+            <button type="button" class="btn btn-secondary btn-sm" id="cfg-add-net-btn">+ Add Network</button>
+          </div>
+          <div id="cfg-networks-editor" class="cfg-networks-list"></div>
+        </fieldset>
+      </form>
+    </section>
+
+    <!-- ==================== LOGS & ADMIN ==================== -->
+    <section id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" class="tabpanel" hidden>
+      <div class="admin-grid">
+        <article class="card admin-card">
+          <div class="card-header">
+            <h2>Maintenance &amp; Power</h2>
+            <span class="card-sub">Protected actions confirm before executing</span>
+          </div>
+          <div class="admin-actions">
+            <div class="admin-action-item">
+              <div>
+                <strong>DMR ID Database</strong>
+                <p class="card-sub">Download latest RadioID <code class="mono">DMRIds.dat</code> (<span id="admin-dmrid-count">—</span> entries loaded)</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-update-dmrids">Update DMR IDs</button>
+            </div>
+            <div class="admin-action-item">
+              <div>
+                <strong>Restart MonsDVM Engine</strong>
+                <p class="card-sub">Re-initialize UART modem and reconnect all upstream DMR masters</p>
+              </div>
+              <button type="button" class="btn btn-secondary" id="btn-restart-engine">Restart Engine</button>
+            </div>
+            <div class="admin-action-item">
+              <div>
+                <strong>Reboot Host</strong>
+                <p class="card-sub">Gracefully reboot the Raspberry Pi</p>
+              </div>
+              <button type="button" class="btn btn-warn" id="btn-reboot-pi">Reboot Pi</button>
+            </div>
+            <div class="admin-action-item">
+              <div>
+                <strong>Shutdown Host</strong>
+                <p class="card-sub">Safe power-off before unplugging the Pi</p>
+              </div>
+              <button type="button" class="btn btn-danger" id="btn-shutdown-pi">Shutdown Pi</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card logs-card">
+          <div class="card-header logs-header">
+            <div class="lh-title-row">
+              <h2>Live Event Log</h2>
+              <span class="count-pill mono" id="log-count">0</span>
+            </div>
+            <div class="log-controls">
+              <div class="seg-group" role="group" aria-label="Filter log level">
+                <button type="button" class="seg-btn active" data-log-level="ALL">All</button>
+                <button type="button" class="seg-btn" data-log-level="RF">RF</button>
+                <button type="button" class="seg-btn" data-log-level="NET">NET</button>
+                <button type="button" class="seg-btn" data-log-level="INFO">Info</button>
+                <button type="button" class="seg-btn" data-log-level="WARN">Warn</button>
+                <button type="button" class="seg-btn" data-log-level="ERROR">Err</button>
+              </div>
+              <input type="search" id="log-search" class="input-compact" placeholder="Search logs…" aria-label="Search logs">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-log-pause" aria-pressed="false">Pause</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-log-clear">Clear</button>
+            </div>
+          </div>
+          <div class="log-viewport mono" id="log-viewport" role="log" aria-live="off"></div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- Native Confirmation Dialog -->
+  <dialog id="confirm-dialog" class="modal-dialog" closedby="any" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <form method="dialog" class="modal-box">
+      <h3 id="confirm-title">Confirm Action</h3>
+      <p id="confirm-message"></p>
+      <div class="modal-actions">
+        <button type="submit" value="cancel" class="btn btn-secondary">Cancel</button>
+        <button type="submit" value="confirm" class="btn btn-danger" id="confirm-ok-btn">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Toast Notification Region -->
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

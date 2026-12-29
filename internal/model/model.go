@@ -1,0 +1,245 @@
+package model
+
+import (
+	"sync"
+	"time"
+)
+
+// FLCO represents the DMR Full Link Control Opcode (Group vs Unit/Private call).
+type FLCO uint8
+
+const (
+	FLCOGroup       FLCO = 0x00
+	FLCOUserUser    FLCO = 0x03
+	FLCOTalkerAlias FLCO = 0x04 // 0x04..0x07
+	FLCOGPSInfo     FLCO = 0x08
+)
+
+func (f FLCO) String() string {
+	switch f {
+	case FLCOGroup:
+		return "Group"
+	case FLCOUserUser:
+		return "Private"
+	default:
+		return "Other"
+	}
+}
+
+// DataType represents the DMR slot data type (matches MMDVMHost DT_* constants).
+type DataType uint8
+
+const (
+	DTPIHeader        DataType = 0x00
+	DTVoiceLCHeader   DataType = 0x01
+	DTTerminatorWithLC DataType = 0x02
+	DTCSBK            DataType = 0x03
+	DTDataHeader      DataType = 0x06
+	DTRate12Data      DataType = 0x07
+	DTRate34Data      DataType = 0x08
+	DTIdle            DataType = 0x09
+	DTRate1Data       DataType = 0x0A
+	DTVoiceSync       DataType = 0x10
+	DTVoice           DataType = 0x11
+)
+
+// DMRFrame is the canonical 33-byte DMR frame exchanged between the DMR RF
+// controller and the DMR multi-network gateway (mirrors MMDVMHost CDMRData).
+type DMRFrame struct {
+	SlotNo      uint8     // 1 or 2
+	SrcID       uint32    // 24-bit DMR source ID
+	DstID       uint32    // 24-bit DMR destination ID (TG or Private ID)
+	FLCO        FLCO      // FLCOGroup or FLCOUserUser
+	DataType    DataType  // DTVoiceLCHeader, DTVoiceSync, DTVoice, DTTerminatorWithLC, etc.
+	N           uint8     // Voice burst sequence 0..5 (A..F)
+	SeqNo       uint8     // Network packet sequence number 0..255
+	StreamID    uint32    // 32-bit call stream identifier
+	BER         uint8     // Bit errors count in frame
+	RSSI        uint8     // Raw RSSI value
+	Data        [33]byte  // 33-byte DMR burst payload
+	NetworkName string    // Originating or destination network name (optional)
+	Timestamp   time.Time // Receipt time
+}
+
+// CallDirection indicates whether traffic originated from RF or Network.
+type CallDirection string
+
+const (
+	DirRF  CallDirection = "RF"
+	DirNet CallDirection = "NET"
+)
+
+// SlotActivity describes the current live state of a DMR timeslot (1 or 2).
+type SlotActivity struct {
+	Slot        uint8         `json:"slot"`
+	Active      bool          `json:"active"`
+	Direction   CallDirection `json:"direction,omitempty"`
+	SrcID       uint32        `json:"src_id,omitempty"`
+	SrcCallsign string        `json:"src_callsign,omitempty"`
+	SrcName     string        `json:"src_name,omitempty"`
+	SrcCountry  string        `json:"src_country,omitempty"`
+	DstID       uint32        `json:"dst_id,omitempty"`
+	DstName     string        `json:"dst_name,omitempty"`
+	FLCO        string        `json:"flco,omitempty"`
+	Network     string        `json:"network,omitempty"`
+	TalkerAlias string        `json:"talker_alias,omitempty"`
+	BER         float64       `json:"ber"`
+	Loss        float64       `json:"loss"`
+	RSSI        int           `json:"rssi,omitempty"`
+	StartedAt   time.Time     `json:"started_at,omitempty"`
+	DurationSec float64       `json:"duration_sec"`
+}
+
+// LastHeardEntry records a completed or in-progress DMR transmission.
+type LastHeardEntry struct {
+	ID          uint64        `json:"id"`
+	Timestamp   time.Time     `json:"timestamp"`
+	Slot        uint8         `json:"slot"`
+	Direction   CallDirection `json:"direction"`
+	SrcID       uint32        `json:"src_id"`
+	SrcCallsign string        `json:"src_callsign"`
+	SrcName     string        `json:"src_name,omitempty"`
+	SrcCountry  string        `json:"src_country,omitempty"`
+	DstID       uint32        `json:"dst_id"`
+	DstName     string        `json:"dst_name,omitempty"`
+	FLCO        string        `json:"flco"`
+	Network     string        `json:"network"`
+	TalkerAlias string        `json:"talker_alias,omitempty"`
+	DurationSec float64       `json:"duration_sec"`
+	LossPercent float64       `json:"loss_percent"`
+	BERPercent  float64       `json:"ber_percent"`
+	RSSIdBm     int           `json:"rssi_dbm,omitempty"`
+	Active      bool          `json:"active"`
+}
+
+// ModemStatus describes the live hardware modem state.
+type ModemStatus struct {
+	Connected       bool   `json:"connected"`
+	Port            string `json:"port"`
+	ProtocolVersion uint8  `json:"protocol_version"`
+	Firmware        string `json:"firmware"`
+	Mode            string `json:"mode"`
+	TX              bool   `json:"tx"`
+	ADC             bool   `json:"adc_overflow"`
+	RXOverflow      bool   `json:"rx_overflow"`
+	TXOverflow      bool   `json:"tx_overflow"`
+	Lockout         bool   `json:"lockout"`
+	DMRSpace1       uint8  `json:"dmr_space_1"`
+	DMRSpace2       uint8  `json:"dmr_space_2"`
+	RXFreqHz        uint32 `json:"rx_freq_hz"`
+	TXFreqHz        uint32 `json:"tx_freq_hz"`
+	Duplex          bool   `json:"duplex"`
+	Slot1           bool   `json:"slot1"`
+	Slot2           bool   `json:"slot2"`
+	ColorCode       uint8  `json:"color_code"`
+}
+
+// NetworkStatus describes a single upstream DMR Homebrew master connection.
+type NetworkStatus struct {
+	Name      string    `json:"name"`
+	Address   string    `json:"address"`
+	Port      int       `json:"port"`
+	Enabled   bool      `json:"enabled"`
+	State     string    `json:"state"` // "disconnected", "authenticating", "configuring", "connected"
+	Connected bool      `json:"connected"`
+	RTTMs     float64   `json:"rtt_ms"`
+	LastPing  time.Time `json:"last_ping,omitempty"`
+	LastError string    `json:"last_error,omitempty"`
+	Slot1TG     uint32    `json:"slot1_tg,omitempty"`
+	Slot1TGName string    `json:"slot1_tg_name,omitempty"`
+	Slot2TG     uint32    `json:"slot2_tg,omitempty"`
+	Slot2TGName string    `json:"slot2_tg_name,omitempty"`
+	TXFrames  uint64    `json:"tx_frames"`
+	RXFrames  uint64    `json:"rx_frames"`
+}
+
+// SystemStatus describes host hardware & OS telemetry (Pi Zero W / Alpine).
+type SystemStatus struct {
+	Hostname     string  `json:"hostname"`
+	Callsign     string  `json:"callsign"`
+	DMRId        uint32  `json:"dmr_id"`
+	Version      string  `json:"version"`
+	IPAddress    string  `json:"ip_address"`
+	Interface    string  `json:"interface"`
+	CPUTempC     float64 `json:"cpu_temp_c"`
+	MemUsedMB    float64 `json:"mem_used_mb"`
+	MemTotalMB   float64 `json:"mem_total_mb"`
+	ProcMemMB    float64 `json:"proc_mem_mb"`
+	LoadAvg1     float64 `json:"load_avg_1"`
+	UptimeSec    uint64  `json:"uptime_sec"`
+	DMRIdCount   int     `json:"dmr_id_count"`
+	OLEDEnabled  bool    `json:"oled_enabled"`
+	OLEDType     int     `json:"oled_type"`
+	FSMode       string  `json:"fs_mode,omitempty"`
+	FSReadOnly   bool    `json:"fs_read_only"`
+}
+
+// FullStatus aggregates the complete live dashboard snapshot.
+type FullStatus struct {
+	System    SystemStatus     `json:"system"`
+	Modem     ModemStatus      `json:"modem"`
+	Slots     [2]SlotActivity  `json:"slots"`
+	Networks  []NetworkStatus  `json:"networks"`
+	LastHeard []LastHeardEntry `json:"last_heard"`
+}
+
+// LogEntry represents a structured log line streamed to SSE clients and ring buffer.
+type LogEntry struct {
+	Time    time.Time `json:"time"`
+	Level   string    `json:"level"` // INFO, WARN, ERROR, DEBUG, RF, NET
+	Source  string    `json:"source"`
+	Message string    `json:"message"`
+}
+
+// Event is pushed over the internal pub/sub EventBus to Display, Web SSE, etc.
+type Event struct {
+	Type string `json:"type"` // "slot", "last_heard", "modem", "network", "oled", "log"
+	Data any    `json:"data"`
+}
+
+// EventBus is a lightweight non-blocking fan-out pub/sub bus.
+type EventBus struct {
+	mu          sync.RWMutex
+	subscribers map[uint64]chan Event
+	nextID      uint64
+}
+
+func NewEventBus() *EventBus {
+	return &EventBus{
+		subscribers: make(map[uint64]chan Event),
+	}
+}
+
+func (b *EventBus) Subscribe(bufSize int) (uint64, <-chan Event) {
+	if bufSize <= 0 {
+		bufSize = 64
+	}
+	ch := make(chan Event, bufSize)
+	b.mu.Lock()
+	b.nextID++
+	id := b.nextID
+	b.subscribers[id] = ch
+	b.mu.Unlock()
+	return id, ch
+}
+
+func (b *EventBus) Unsubscribe(id uint64) {
+	b.mu.Lock()
+	if ch, ok := b.subscribers[id]; ok {
+		delete(b.subscribers, id)
+		close(ch)
+	}
+	b.mu.Unlock()
+}
+
+func (b *EventBus) Publish(ev Event) {
+	b.mu.RLock()
+	for _, ch := range b.subscribers {
+		select {
+		case ch <- ev:
+		default:
+			// Drop if subscriber is slow so RF/network loops never block.
+		}
+	}
+	b.mu.RUnlock()
+}

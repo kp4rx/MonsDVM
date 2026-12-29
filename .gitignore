@@ -1,0 +1,14 @@
+dist/
+*.img
+*.img.gz
+*.apkovl.tar.gz
+monsdvm.json
+wpa_supplicant.conf
+bmapi.key
+.DS_Store
+*.bin
+*.hex
+DMRIds.dat
+user.csv
+*.pem
+*.key

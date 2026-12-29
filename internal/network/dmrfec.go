@@ -1,0 +1,1308 @@
+// Portions of this file are a Go port of, or are derived from, DMRGateway
+// (https://github.com/g4klx/DMRGateway):
+//   Hamming.cpp, Golay2087.cpp, QR1676.cpp, BPTC19696.cpp, RS129.cpp,
+//   CRC.cpp, DMRSlotType.cpp, DMRLC.cpp, DMRFullLC.cpp, DMREMB.cpp,
+//   DMREmbeddedData.cpp, DMRCSBK.cpp, DMRDataHeader.cpp, Sync.cpp,
+//   Rewrite.cpp, DMRGateway.cpp
+//
+// Copyright (C) 2015-2021,2023-2026 Jonathan Naylor G4KLX
+// Copyright (C) 2012 Ian Wraith
+// Copyright (C) 2025-2026 Adrian Musceac YO8RZZ
+//
+// The original is licensed under the GNU General Public License, version 2 or later.
+// Modified and translated to Go for MonsDVM, 2026.
+// See CREDITS.md and LICENSES/GPL-2.0.txt.
+
+package network
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"time"
+
+	"monsdvm/internal/model"
+)
+
+// Pure Go port of DMRGateway's DMR payload FEC/CRC codecs (BPTC 196/96, RS 12/9,
+// Hamming, Golay 20/8/7, QR 16/7/6, FullLC, EmbeddedLC, DataHeader, CSBK, Sync)
+// so that TG/PC/Type/Src rewrites update the embedded signaling inside the 33-byte
+// DMR burst payload identically to G4KLX DMRGateway, and SendUnlink / SendDynamicTG
+// produce valid ETSI TS 102 361-1 Voice LC Header + TerminatorWithLC bursts.
+
+var (
+	voiceLCHeaderCRCMask    = [3]byte{0x96, 0x96, 0x96}
+	terminatorWithLCCRCmask = [3]byte{0x99, 0x99, 0x99}
+	dataHeaderCRCMask       = [2]byte{0xCC, 0xCC}
+	csbkCRCMask             = [2]byte{0xA5, 0xA5}
+
+	bsSourcedDataSync = [7]byte{0x0D, 0xFF, 0x57, 0xD7, 0x5D, 0xF5, 0xD0}
+	msSourcedDataSync = [7]byte{0x0D, 0x5D, 0x7F, 0x77, 0xFD, 0x75, 0x70}
+	dmrSyncMask       = [7]byte{0x0F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF0}
+)
+
+const (
+	dpfProprietary = 0x0F
+	csbkoNackRsp   = 0x26
+	csbkoPrecCSBK  = 0x3D
+)
+
+// --- Bit helpers ---
+
+func byteToBitsBE(b byte, out []bool) {
+	out[0] = (b & 0x80) != 0
+	out[1] = (b & 0x40) != 0
+	out[2] = (b & 0x20) != 0
+	out[3] = (b & 0x10) != 0
+	out[4] = (b & 0x08) != 0
+	out[5] = (b & 0x04) != 0
+	out[6] = (b & 0x02) != 0
+	out[7] = (b & 0x01) != 0
+}
+
+func bitsToByteBE(in []bool) byte {
+	var b byte
+	if in[0] {
+		b |= 0x80
+	}
+	if in[1] {
+		b |= 0x40
+	}
+	if in[2] {
+		b |= 0x20
+	}
+	if in[3] {
+		b |= 0x10
+	}
+	if in[4] {
+		b |= 0x08
+	}
+	if in[5] {
+		b |= 0x04
+	}
+	if in[6] {
+		b |= 0x02
+	}
+	if in[7] {
+		b |= 0x01
+	}
+	return b
+}
+
+// --- Hamming codecs ---
+
+func hammingEncode15113_2(d []bool) {
+	d[11] = d[0] != (d[1] != (d[2] != (d[3] != (d[5] != (d[7] != d[8])))))
+	d[12] = d[1] != (d[2] != (d[3] != (d[4] != (d[6] != (d[8] != d[9])))))
+	d[13] = d[2] != (d[3] != (d[4] != (d[5] != (d[7] != (d[9] != d[10])))))
+	d[14] = d[0] != (d[1] != (d[2] != (d[4] != (d[6] != (d[7] != d[10])))))
+}
+
+func hammingDecode15113_2(d []bool) bool {
+	c0 := d[0] != (d[1] != (d[2] != (d[3] != (d[5] != (d[7] != d[8])))))
+	c1 := d[1] != (d[2] != (d[3] != (d[4] != (d[6] != (d[8] != d[9])))))
+	c2 := d[2] != (d[3] != (d[4] != (d[5] != (d[7] != (d[9] != d[10])))))
+	c3 := d[0] != (d[1] != (d[2] != (d[4] != (d[6] != (d[7] != d[10])))))
+
+	var n byte
+	if c0 != d[11] {
+		n |= 0x01
+	}
+	if c1 != d[12] {
+		n |= 0x02
+	}
+	if c2 != d[13] {
+		n |= 0x04
+	}
+	if c3 != d[14] {
+		n |= 0x08
+	}
+
+	switch n {
+	case 0x01:
+		d[11] = !d[11]
+		return true
+	case 0x02:
+		d[12] = !d[12]
+		return true
+	case 0x04:
+		d[13] = !d[13]
+		return true
+	case 0x08:
+		d[14] = !d[14]
+		return true
+	case 0x09:
+		d[0] = !d[0]
+		return true
+	case 0x0B:
+		d[1] = !d[1]
+		return true
+	case 0x0F:
+		d[2] = !d[2]
+		return true
+	case 0x07:
+		d[3] = !d[3]
+		return true
+	case 0x0E:
+		d[4] = !d[4]
+		return true
+	case 0x05:
+		d[5] = !d[5]
+		return true
+	case 0x0A:
+		d[6] = !d[6]
+		return true
+	case 0x0D:
+		d[7] = !d[7]
+		return true
+	case 0x03:
+		d[8] = !d[8]
+		return true
+	case 0x06:
+		d[9] = !d[9]
+		return true
+	case 0x0C:
+		d[10] = !d[10]
+		return true
+	default:
+		return false
+	}
+}
+
+func hammingEncode1393(d []bool) {
+	d[9] = d[0] != (d[1] != (d[3] != (d[5] != d[6])))
+	d[10] = d[0] != (d[1] != (d[2] != (d[4] != (d[6] != d[7]))))
+	d[11] = d[0] != (d[1] != (d[2] != (d[3] != (d[5] != (d[7] != d[8])))))
+	d[12] = d[0] != (d[2] != (d[4] != (d[5] != d[8])))
+}
+
+func hammingDecode1393(d []bool) bool {
+	c0 := d[0] != (d[1] != (d[3] != (d[5] != d[6])))
+	c1 := d[0] != (d[1] != (d[2] != (d[4] != (d[6] != d[7]))))
+	c2 := d[0] != (d[1] != (d[2] != (d[3] != (d[5] != (d[7] != d[8])))))
+	c3 := d[0] != (d[2] != (d[4] != (d[5] != d[8])))
+
+	var n byte
+	if c0 != d[9] {
+		n |= 0x01
+	}
+	if c1 != d[10] {
+		n |= 0x02
+	}
+	if c2 != d[11] {
+		n |= 0x04
+	}
+	if c3 != d[12] {
+		n |= 0x08
+	}
+
+	switch n {
+	case 0x01:
+		d[9] = !d[9]
+		return true
+	case 0x02:
+		d[10] = !d[10]
+		return true
+	case 0x04:
+		d[11] = !d[11]
+		return true
+	case 0x08:
+		d[12] = !d[12]
+		return true
+	case 0x0F:
+		d[0] = !d[0]
+		return true
+	case 0x07:
+		d[1] = !d[1]
+		return true
+	case 0x0E:
+		d[2] = !d[2]
+		return true
+	case 0x05:
+		d[3] = !d[3]
+		return true
+	case 0x0A:
+		d[4] = !d[4]
+		return true
+	case 0x0D:
+		d[5] = !d[5]
+		return true
+	case 0x03:
+		d[6] = !d[6]
+		return true
+	case 0x06:
+		d[7] = !d[7]
+		return true
+	case 0x0C:
+		d[8] = !d[8]
+		return true
+	default:
+		return false
+	}
+}
+
+func hammingEncode16114(d []bool) {
+	d[11] = d[0] != (d[1] != (d[2] != (d[3] != (d[5] != (d[7] != d[8])))))
+	d[12] = d[1] != (d[2] != (d[3] != (d[4] != (d[6] != (d[8] != d[9])))))
+	d[13] = d[2] != (d[3] != (d[4] != (d[5] != (d[7] != (d[9] != d[10])))))
+	d[14] = d[0] != (d[1] != (d[2] != (d[4] != (d[6] != (d[7] != d[10])))))
+	d[15] = d[0] != (d[2] != (d[5] != (d[6] != (d[8] != (d[9] != d[10])))))
+}
+
+func hammingDecode16114(d []bool) bool {
+	c0 := d[0] != (d[1] != (d[2] != (d[3] != (d[5] != (d[7] != d[8])))))
+	c1 := d[1] != (d[2] != (d[3] != (d[4] != (d[6] != (d[8] != d[9])))))
+	c2 := d[2] != (d[3] != (d[4] != (d[5] != (d[7] != (d[9] != d[10])))))
+	c3 := d[0] != (d[1] != (d[2] != (d[4] != (d[6] != (d[7] != d[10])))))
+	c4 := d[0] != (d[2] != (d[5] != (d[6] != (d[8] != (d[9] != d[10])))))
+
+	var n byte
+	if c0 != d[11] {
+		n |= 0x01
+	}
+	if c1 != d[12] {
+		n |= 0x02
+	}
+	if c2 != d[13] {
+		n |= 0x04
+	}
+	if c3 != d[14] {
+		n |= 0x08
+	}
+	if c4 != d[15] {
+		n |= 0x10
+	}
+
+	switch n {
+	case 0x01:
+		d[11] = !d[11]
+		return true
+	case 0x02:
+		d[12] = !d[12]
+		return true
+	case 0x04:
+		d[13] = !d[13]
+		return true
+	case 0x08:
+		d[14] = !d[14]
+		return true
+	case 0x10:
+		d[15] = !d[15]
+		return true
+	case 0x19:
+		d[0] = !d[0]
+		return true
+	case 0x0B:
+		d[1] = !d[1]
+		return true
+	case 0x1F:
+		d[2] = !d[2]
+		return true
+	case 0x07:
+		d[3] = !d[3]
+		return true
+	case 0x0E:
+		d[4] = !d[4]
+		return true
+	case 0x15:
+		d[5] = !d[5]
+		return true
+	case 0x1A:
+		d[6] = !d[6]
+		return true
+	case 0x0D:
+		d[7] = !d[7]
+		return true
+	case 0x13:
+		d[8] = !d[8]
+		return true
+	case 0x16:
+		d[9] = !d[9]
+		return true
+	case 0x1C:
+		d[10] = !d[10]
+		return true
+	case 0x00:
+		return true
+	default:
+		return false
+	}
+}
+
+// --- BPTC (196,96) ---
+
+func bptcDecode(in []byte, out []byte) {
+	var raw [196]bool
+	var deInter [196]bool
+
+	for i := 0; i < 12; i++ {
+		byteToBitsBE(in[i], raw[i*8:i*8+8])
+	}
+	var bits [8]bool
+	byteToBitsBE(in[12], bits[:])
+	raw[96] = bits[0]
+	raw[97] = bits[1]
+
+	byteToBitsBE(in[20], bits[:])
+	raw[98] = bits[6]
+	raw[99] = bits[7]
+
+	for i := 0; i < 12; i++ {
+		byteToBitsBE(in[21+i], raw[100+i*8:108+i*8])
+	}
+
+	for a := 0; a < 196; a++ {
+		interleaveSeq := (a * 181) % 196
+		deInter[a] = raw[interleaveSeq]
+	}
+
+	for count := 0; count < 5; count++ {
+		fixing := false
+		var col [13]bool
+		for c := 0; c < 15; c++ {
+			pos := c + 1
+			for a := 0; a < 13; a++ {
+				col[a] = deInter[pos]
+				pos += 15
+			}
+			if hammingDecode1393(col[:]) {
+				pos = c + 1
+				for a := 0; a < 13; a++ {
+					deInter[pos] = col[a]
+					pos += 15
+				}
+				fixing = true
+			}
+		}
+		for r := 0; r < 9; r++ {
+			pos := r*15 + 1
+			if hammingDecode15113_2(deInter[pos : pos+15]) {
+				fixing = true
+			}
+		}
+		if !fixing {
+			break
+		}
+	}
+
+	var bData [96]bool
+	pos := 0
+	for a := 4; a <= 11; a++ {
+		bData[pos] = deInter[a]
+		pos++
+	}
+	for row := 1; row < 9; row++ {
+		start := row*15 + 1
+		for a := start; a <= start+10; a++ {
+			bData[pos] = deInter[a]
+			pos++
+		}
+	}
+
+	for i := 0; i < 12; i++ {
+		out[i] = bitsToByteBE(bData[i*8 : i*8+8])
+	}
+}
+
+func bptcEncode(in []byte, out []byte) {
+	var bData [96]bool
+	for i := 0; i < 12; i++ {
+		byteToBitsBE(in[i], bData[i*8:i*8+8])
+	}
+
+	var deInter [196]bool
+	pos := 0
+	for a := 4; a <= 11; a++ {
+		deInter[a] = bData[pos]
+		pos++
+	}
+	for row := 1; row < 9; row++ {
+		start := row*15 + 1
+		for a := start; a <= start+10; a++ {
+			deInter[a] = bData[pos]
+			pos++
+		}
+	}
+
+	for r := 0; r < 9; r++ {
+		p := r*15 + 1
+		hammingEncode15113_2(deInter[p : p+15])
+	}
+
+	var col [13]bool
+	for c := 0; c < 15; c++ {
+		p := c + 1
+		for a := 0; a < 13; a++ {
+			col[a] = deInter[p]
+			p += 15
+		}
+		hammingEncode1393(col[:])
+		p = c + 1
+		for a := 0; a < 13; a++ {
+			deInter[p] = col[a]
+			p += 15
+		}
+	}
+
+	var raw [196]bool
+	for a := 0; a < 196; a++ {
+		interleaveSeq := (a * 181) % 196
+		raw[interleaveSeq] = deInter[a]
+	}
+
+	for i := 0; i < 12; i++ {
+		out[i] = bitsToByteBE(raw[i*8 : i*8+8])
+	}
+
+	var mid [8]bool
+	mid[0] = raw[96]
+	mid[1] = raw[97]
+	mid[2] = raw[98]
+	mid[3] = raw[99]
+	b := bitsToByteBE(mid[:])
+	out[12] = (out[12] & 0x3F) | (b & 0xC0)
+	out[20] = (out[20] & 0xFC) | ((b >> 4) & 0x03)
+
+	for i := 0; i < 12; i++ {
+		out[21+i] = bitsToByteBE(raw[100+i*8 : 108+i*8])
+	}
+}
+
+// --- Reed-Solomon (12,9) ---
+
+var rsPoly = [3]byte{64, 56, 14}
+
+var rsExpTable = [512]byte{
+	0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1D, 0x3A, 0x74, 0xE8, 0xCD, 0x87, 0x13, 0x26,
+	0x4C, 0x98, 0x2D, 0x5A, 0xB4, 0x75, 0xEA, 0xC9, 0x8F, 0x03, 0x06, 0x0C, 0x18, 0x30, 0x60, 0xC0,
+	0x9D, 0x27, 0x4E, 0x9C, 0x25, 0x4A, 0x94, 0x35, 0x6A, 0xD4, 0xB5, 0x77, 0xEE, 0xC1, 0x9F, 0x23,
+	0x46, 0x8C, 0x05, 0x0A, 0x14, 0x28, 0x50, 0xA0, 0x5D, 0xBA, 0x69, 0xD2, 0xB9, 0x6F, 0xDE, 0xA1,
+	0x5F, 0xBE, 0x61, 0xC2, 0x99, 0x2F, 0x5E, 0xBC, 0x65, 0xCA, 0x89, 0x0F, 0x1E, 0x3C, 0x78, 0xF0,
+	0xFD, 0xE7, 0xD3, 0xBB, 0x6B, 0xD6, 0xB1, 0x7F, 0xFE, 0xE1, 0xDF, 0xA3, 0x5B, 0xB6, 0x71, 0xE2,
+	0xD9, 0xAF, 0x43, 0x86, 0x11, 0x22, 0x44, 0x88, 0x0D, 0x1A, 0x34, 0x68, 0xD0, 0xBD, 0x67, 0xCE,
+	0x81, 0x1F, 0x3E, 0x7C, 0xF8, 0xED, 0xC7, 0x93, 0x3B, 0x76, 0xEC, 0xC5, 0x97, 0x33, 0x66, 0xCC,
+	0x85, 0x17, 0x2E, 0x5C, 0xB8, 0x6D, 0xDA, 0xA9, 0x4F, 0x9E, 0x21, 0x42, 0x84, 0x15, 0x2A, 0x54,
+	0xA8, 0x4D, 0x9A, 0x29, 0x52, 0xA4, 0x55, 0xAA, 0x49, 0x92, 0x39, 0x72, 0xE4, 0xD5, 0xB7, 0x73,
+	0xE6, 0xD1, 0xBF, 0x63, 0xC6, 0x91, 0x3F, 0x7E, 0xFC, 0xE5, 0xD7, 0xB3, 0x7B, 0xF6, 0xF1, 0xFF,
+	0xE3, 0xDB, 0xAB, 0x4B, 0x96, 0x31, 0x62, 0xC4, 0x95, 0x37, 0x6E, 0xDC, 0xA5, 0x57, 0xAE, 0x41,
+	0x82, 0x19, 0x32, 0x64, 0xC8, 0x8D, 0x07, 0x0E, 0x1C, 0x38, 0x70, 0xE0, 0xDD, 0xA7, 0x53, 0xA6,
+	0x51, 0xA2, 0x59, 0xB2, 0x79, 0xF2, 0xF9, 0xEF, 0xC3, 0x9B, 0x2B, 0x56, 0xAC, 0x45, 0x8A, 0x09,
+	0x12, 0x24, 0x48, 0x90, 0x3D, 0x7A, 0xF4, 0xF5, 0xF7, 0xF3, 0xFB, 0xEB, 0xCB, 0x8B, 0x0B, 0x16,
+	0x2C, 0x58, 0xB0, 0x7D, 0xFA, 0xE9, 0xCF, 0x83, 0x1B, 0x36, 0x6C, 0xD8, 0xAD, 0x47, 0x8E, 0x01,
+	0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1D, 0x3A, 0x74, 0xE8, 0xCD, 0x87, 0x13, 0x26, 0x4C,
+	0x98, 0x2D, 0x5A, 0xB4, 0x75, 0xEA, 0xC9, 0x8F, 0x03, 0x06, 0x0C, 0x18, 0x30, 0x60, 0xC0, 0x9D,
+	0x27, 0x4E, 0x9C, 0x25, 0x4A, 0x94, 0x35, 0x6A, 0xD4, 0xB5, 0x77, 0xEE, 0xC1, 0x9F, 0x23, 0x46,
+	0x8C, 0x05, 0x0A, 0x14, 0x28, 0x50, 0xA0, 0x5D, 0xBA, 0x69, 0xD2, 0xB9, 0x6F, 0xDE, 0xA1, 0x5F,
+	0xBE, 0x61, 0xC2, 0x99, 0x2F, 0x5E, 0xBC, 0x65, 0xCA, 0x89, 0x0F, 0x1E, 0x3C, 0x78, 0xF0, 0xFD,
+	0xE7, 0xD3, 0xBB, 0x6B, 0xD6, 0xB1, 0x7F, 0xFE, 0xE1, 0xDF, 0xA3, 0x5B, 0xB6, 0x71, 0xE2, 0xD9,
+	0xAF, 0x43, 0x86, 0x11, 0x22, 0x44, 0x88, 0x0D, 0x1A, 0x34, 0x68, 0xD0, 0xBD, 0x67, 0xCE, 0x81,
+	0x1F, 0x3E, 0x7C, 0xF8, 0xED, 0xC7, 0x93, 0x3B, 0x76, 0xEC, 0xC5, 0x97, 0x33, 0x66, 0xCC, 0x85,
+	0x17, 0x2E, 0x5C, 0xB8, 0x6D, 0xDA, 0xA9, 0x4F, 0x9E, 0x21, 0x42, 0x84, 0x15, 0x2A, 0x54, 0xA8,
+	0x4D, 0x9A, 0x29, 0x52, 0xA4, 0x55, 0xAA, 0x49, 0x92, 0x39, 0x72, 0xE4, 0xD5, 0xB7, 0x73, 0xE6,
+	0xD1, 0xBF, 0x63, 0xC6, 0x91, 0x3F, 0x7E, 0xFC, 0xE5, 0xD7, 0xB3, 0x7B, 0xF6, 0xF1, 0xFF, 0xE3,
+	0xDB, 0xAB, 0x4B, 0x96, 0x31, 0x62, 0xC4, 0x95, 0x37, 0x6E, 0xDC, 0xA5, 0x57, 0xAE, 0x41, 0x82,
+	0x19, 0x32, 0x64, 0xC8, 0x8D, 0x07, 0x0E, 0x1C, 0x38, 0x70, 0xE0, 0xDD, 0xA7, 0x53, 0xA6, 0x51,
+	0xA2, 0x59, 0xB2, 0x79, 0xF2, 0xF9, 0xEF, 0xC3, 0x9B, 0x2B, 0x56, 0xAC, 0x45, 0x8A, 0x09, 0x12,
+	0x24, 0x48, 0x90, 0x3D, 0x7A, 0xF4, 0xF5, 0xF7, 0xF3, 0xFB, 0xEB, 0xCB, 0x8B, 0x0B, 0x16, 0x2C,
+	0x58, 0xB0, 0x7D, 0xFA, 0xE9, 0xCF, 0x83, 0x1B, 0x36, 0x6C, 0xD8, 0xAD, 0x47, 0x8E, 0x01, 0x00,
+}
+
+var rsLogTable = [256]byte{
+	0x00, 0x00, 0x01, 0x19, 0x02, 0x32, 0x1A, 0xC6, 0x03, 0xDF, 0x33, 0xEE, 0x1B, 0x68, 0xC7, 0x4B,
+	0x04, 0x64, 0xE0, 0x0E, 0x34, 0x8D, 0xEF, 0x81, 0x1C, 0xC1, 0x69, 0xF8, 0xC8, 0x08, 0x4C, 0x71,
+	0x05, 0x8A, 0x65, 0x2F, 0xE1, 0x24, 0x0F, 0x21, 0x35, 0x93, 0x8E, 0xDA, 0xF0, 0x12, 0x82, 0x45,
+	0x1D, 0xB5, 0xC2, 0x7D, 0x6A, 0x27, 0xF9, 0xB9, 0xC9, 0x9A, 0x09, 0x78, 0x4D, 0xE4, 0x72, 0xA6,
+	0x06, 0xBF, 0x8B, 0x62, 0x66, 0xDD, 0x30, 0xFD, 0xE2, 0x98, 0x25, 0xB3, 0x10, 0x91, 0x22, 0x88,
+	0x36, 0xD0, 0x94, 0xCE, 0x8F, 0x96, 0xDB, 0xBD, 0xF1, 0xD2, 0x13, 0x5C, 0x83, 0x38, 0x46, 0x40,
+	0x1E, 0x42, 0xB6, 0xA3, 0xC3, 0x48, 0x7E, 0x6E, 0x6B, 0x3A, 0x28, 0x54, 0xFA, 0x85, 0xBA, 0x3D,
+	0xCA, 0x5E, 0x9B, 0x9F, 0x0A, 0x15, 0x79, 0x2B, 0x4E, 0xD4, 0xE5, 0xAC, 0x73, 0xF3, 0xA7, 0x57,
+	0x07, 0x70, 0xC0, 0xF7, 0x8C, 0x80, 0x63, 0x0D, 0x67, 0x4A, 0xDE, 0xED, 0x31, 0xC5, 0xFE, 0x18,
+	0xE3, 0xA5, 0x99, 0x77, 0x26, 0xB8, 0xB4, 0x7C, 0x11, 0x44, 0x92, 0xD9, 0x23, 0x20, 0x89, 0x2E,
+	0x37, 0x3F, 0xD1, 0x5B, 0x95, 0xBC, 0xCF, 0xCD, 0x90, 0x87, 0x97, 0xB2, 0xDC, 0xFC, 0xBE, 0x61,
+	0xF2, 0x56, 0xD3, 0xAB, 0x14, 0x2A, 0x5D, 0x9E, 0x84, 0x3C, 0x39, 0x53, 0x47, 0x6D, 0x41, 0xA2,
+	0x1F, 0x2D, 0x43, 0xD8, 0xB7, 0x7B, 0xA4, 0x76, 0xC4, 0x17, 0x49, 0xEC, 0x7F, 0x0C, 0x6F, 0xF6,
+	0x6C, 0xA1, 0x3B, 0x52, 0x29, 0x9D, 0x55, 0xAA, 0xFB, 0x60, 0x86, 0xB1, 0xBB, 0xCC, 0x3E, 0x5A,
+	0xCB, 0x59, 0x5F, 0xB0, 0x9C, 0xA9, 0xA0, 0x51, 0x0B, 0xF5, 0x16, 0xEB, 0x7A, 0x75, 0x2C, 0xD7,
+	0x4F, 0xAE, 0xD5, 0xE9, 0xE6, 0xE7, 0xAD, 0xE8, 0x74, 0xD6, 0xF4, 0xEA, 0xA8, 0x50, 0x58, 0xAF,
+}
+
+func rsGmult(a, b byte) byte {
+	if a == 0 || b == 0 {
+		return 0
+	}
+	return rsExpTable[int(rsLogTable[a])+int(rsLogTable[b])]
+}
+
+func rs129Encode(msg []byte) [3]byte {
+	var parity [3]byte
+	for i := 0; i < 9; i++ {
+		dbyte := msg[i] ^ parity[2]
+		parity[2] = parity[1] ^ rsGmult(rsPoly[2], dbyte)
+		parity[1] = parity[0] ^ rsGmult(rsPoly[1], dbyte)
+		parity[0] = rsGmult(rsPoly[0], dbyte)
+	}
+	return parity
+}
+
+func rs129Check(in []byte) bool {
+	p := rs129Encode(in)
+	return in[9] == p[2] && in[10] == p[1] && in[11] == p[0]
+}
+
+// --- CRC ---
+
+var ccitt16Table2 = [256]uint16{
+	0x0000, 0x1021, 0x2042, 0x3063, 0x4084, 0x50A5, 0x60C6, 0x70E7,
+	0x8108, 0x9129, 0xA14A, 0xB16B, 0xC18C, 0xD1AD, 0xE1CE, 0xF1EF,
+	0x1231, 0x0210, 0x3273, 0x2252, 0x52B5, 0x4294, 0x72F7, 0x62D6,
+	0x9339, 0x8318, 0xB37B, 0xA35A, 0xD3BD, 0xC39C, 0xF3FF, 0xE3DE,
+	0x2462, 0x3443, 0x0420, 0x1401, 0x64E6, 0x74C7, 0x44A4, 0x5485,
+	0xA56A, 0xB54B, 0x8528, 0x9509, 0xE5EE, 0xF5CF, 0xC5AC, 0xD58D,
+	0x3653, 0x2672, 0x1611, 0x0630, 0x76D7, 0x66F6, 0x5695, 0x46B4,
+	0xB75B, 0xA77A, 0x9719, 0x8738, 0xF7DF, 0xE7FE, 0xD79D, 0xC7BC,
+	0x48C4, 0x58E5, 0x6886, 0x78A7, 0x0840, 0x1861, 0x2802, 0x3823,
+	0xC9CC, 0xD9ED, 0xE98E, 0xF9AF, 0x8948, 0x9969, 0xA90A, 0xB92B,
+	0x5AF5, 0x4AD4, 0x7AB7, 0x6A96, 0x1A71, 0x0A50, 0x3A33, 0x2A12,
+	0xDBFD, 0xCBDC, 0xFBBF, 0xEB9E, 0x9B79, 0x8B58, 0xBB3B, 0xAB1A,
+	0x6CA6, 0x7C87, 0x4CE4, 0x5CC5, 0x2C22, 0x3C03, 0x0C60, 0x1C41,
+	0xEDAE, 0xFD8F, 0xCDEC, 0xDDCD, 0xAD2A, 0xBD0B, 0x8D68, 0x9D49,
+	0x7E97, 0x6EB6, 0x5ED5, 0x4EF4, 0x3E13, 0x2E32, 0x1E51, 0x0E70,
+	0xFF9F, 0xEFBE, 0xDFDD, 0xCFFC, 0xBF1B, 0xAF3A, 0x9F59, 0x8F78,
+	0x9188, 0x81A9, 0xB1CA, 0xA1EB, 0xD10C, 0xC12D, 0xF14E, 0xE16F,
+	0x1080, 0x00A1, 0x30C2, 0x20E3, 0x5004, 0x4025, 0x7046, 0x6067,
+	0x83B9, 0x9398, 0xA3FB, 0xB3DA, 0xC33D, 0xD31C, 0xE37F, 0xF35E,
+	0x02B1, 0x1290, 0x22F3, 0x32D2, 0x4235, 0x5214, 0x6277, 0x7256,
+	0xB5EA, 0xA5CB, 0x95A8, 0x8589, 0xF56E, 0xE54F, 0xD52C, 0xC50D,
+	0x34E2, 0x24C3, 0x14A0, 0x0481, 0x7466, 0x6447, 0x5424, 0x4405,
+	0xA7DB, 0xB7FA, 0x8799, 0x97B8, 0xE75F, 0xF77E, 0xC71D, 0xD73C,
+	0x26D3, 0x36F2, 0x0691, 0x16B0, 0x6657, 0x7676, 0x4615, 0x5634,
+	0xD94C, 0xC96D, 0xF90E, 0xE92F, 0x99C8, 0x89E9, 0xB98A, 0xA9AB,
+	0x5844, 0x4865, 0x7806, 0x6827, 0x18C0, 0x08E1, 0x3882, 0x28A3,
+	0xCB7D, 0xDB5C, 0xEB3F, 0xFB1E, 0x8BF9, 0x9BD8, 0xABBB, 0xBB9A,
+	0x4A75, 0x5A54, 0x6A37, 0x7A16, 0x0AF1, 0x1AD0, 0x2AB3, 0x3A92,
+	0xFD2E, 0xED0F, 0xDD6C, 0xCD4D, 0xBDAA, 0xAD8B, 0x9DE8, 0x8DC9,
+	0x7C26, 0x6C07, 0x5C64, 0x4C45, 0x3CA2, 0x2C83, 0x1CE0, 0x0CC1,
+	0xEF1F, 0xFF3E, 0xCF5D, 0xDF7C, 0xAF9B, 0xBFBA, 0x8FD9, 0x9FF8,
+	0x6E17, 0x7E36, 0x4E55, 0x5E74, 0x2E93, 0x3EB2, 0x0ED1, 0x1EF0,
+}
+
+func crcFiveBit(bits []bool) uint {
+	var total uint16
+	for i := 0; i < 72; i += 8 {
+		total += uint16(bitsToByteBE(bits[i : i+8]))
+	}
+	return uint(total % 31)
+}
+
+func addCCITT162(in []byte) {
+	var crc uint16
+	for i := 0; i < len(in)-2; i++ {
+		crc = (crc << 8) ^ ccitt16Table2[byte(crc>>8)^in[i]]
+	}
+	crc = ^crc
+	in[len(in)-2] = byte(crc >> 8)
+	in[len(in)-1] = byte(crc & 0xFF)
+}
+
+func checkCCITT162(in []byte) bool {
+	var crc uint16
+	for i := 0; i < len(in)-2; i++ {
+		crc = (crc << 8) ^ ccitt16Table2[byte(crc>>8)^in[i]]
+	}
+	crc = ^crc
+	return byte(crc>>8) == in[len(in)-2] && byte(crc&0xFF) == in[len(in)-1]
+}
+
+// --- Golay (20,8,7) for DMR SlotType ---
+
+var golay2087EncodeTable = [256]uint16{
+	0x0000, 0xB08E, 0xE093, 0x501D, 0x70A9, 0xC027, 0x903A, 0x20B4, 0x60DC, 0xD052, 0x804F, 0x30C1,
+	0x1075, 0xA0FB, 0xF0E6, 0x4068, 0x7036, 0xC0B8, 0x90A5, 0x202B, 0x009F, 0xB011, 0xE00C, 0x5082,
+	0x10EA, 0xA064, 0xF079, 0x40F7, 0x6043, 0xD0CD, 0x80D0, 0x305E, 0xD06C, 0x60E2, 0x30FF, 0x8071,
+	0xA0C5, 0x104B, 0x4056, 0xF0D8, 0xB0B0, 0x003E, 0x5023, 0xE0AD, 0xC019, 0x7097, 0x208A, 0x9004,
+	0xA05A, 0x10D4, 0x40C9, 0xF047, 0xD0F3, 0x607D, 0x3060, 0x80EE, 0xC086, 0x7008, 0x2015, 0x909B,
+	0xB02F, 0x00A1, 0x50BC, 0xE032, 0x90D9, 0x2057, 0x704A, 0xC0C4, 0xE070, 0x50FE, 0x00E3, 0xB06D,
+	0xF005, 0x408B, 0x1096, 0xA018, 0x80AC, 0x3022, 0x603F, 0xD0B1, 0xE0EF, 0x5061, 0x007C, 0xB0F2,
+	0x9046, 0x20C8, 0x70D5, 0xC05B, 0x8033, 0x30BD, 0x60A0, 0xD02E, 0xF09A, 0x4014, 0x1009, 0xA087,
+	0x40B5, 0xF03B, 0xA026, 0x10A8, 0x301C, 0x8092, 0xD08F, 0x6001, 0x2069, 0x90E7, 0xC0FA, 0x7074,
+	0x50C0, 0xE04E, 0xB053, 0x00DD, 0x3083, 0x800D, 0xD010, 0x609E, 0x402A, 0xF0A4, 0xA0B9, 0x1037,
+	0x505F, 0xE0D1, 0xB0CC, 0x0042, 0x20F6, 0x9078, 0xC065, 0x70EB, 0xA03D, 0x10B3, 0x40AE, 0xF020,
+	0xD094, 0x601A, 0x3007, 0x8089, 0xC0E1, 0x706F, 0x2072, 0x90FC, 0xB048, 0x00C6, 0x50DB, 0xE055,
+	0xD00B, 0x6085, 0x3098, 0x8016, 0xA0A2, 0x102C, 0x4031, 0xF0BF, 0xB0D7, 0x0059, 0x5044, 0xE0CA,
+	0xC07E, 0x70F0, 0x20ED, 0x9063, 0x7051, 0xC0DF, 0x90C2, 0x204C, 0x00F8, 0xB076, 0xE06B, 0x50E5,
+	0x108D, 0xA003, 0xF01E, 0x4090, 0x6024, 0xD0AA, 0x80B7, 0x3039, 0x0067, 0xB0E9, 0xE0F4, 0x507A,
+	0x70CE, 0xC040, 0x905D, 0x20D3, 0x60BB, 0xD035, 0x8028, 0x30A6, 0x1012, 0xA09C, 0xF081, 0x400F,
+	0x30E4, 0x806A, 0xD077, 0x60F9, 0x404D, 0xF0C3, 0xA0DE, 0x1050, 0x5038, 0xE0B6, 0xB0AB, 0x0025,
+	0x2091, 0x901F, 0xC002, 0x708C, 0x40D2, 0xF05C, 0xA041, 0x10CF, 0x307B, 0x80F5, 0xD0E8, 0x6066,
+	0x200E, 0x9080, 0xC09D, 0x7013, 0x50A7, 0xE029, 0xB034, 0x00BA, 0xE088, 0x5006, 0x001B, 0xB095,
+	0x9021, 0x20AF, 0x70B2, 0xC03C, 0x8054, 0x30DA, 0x60C7, 0xD049, 0xF0FD, 0x4073, 0x106E, 0xA0E0,
+	0x90BE, 0x2030, 0x702D, 0xC0A3, 0xE017, 0x5099, 0x0084, 0xB00A, 0xF062, 0x40EC, 0x10F1, 0xA07F,
+	0x80CB, 0x3045, 0x6058, 0xD0D6,
+}
+
+func encodeSlotType(colorCode uint8, dataType model.DataType, data []byte) {
+	var st [3]byte
+	st[0] = ((colorCode << 4) & 0xF0) | (byte(dataType) & 0x0F)
+	cksum := golay2087EncodeTable[st[0]]
+	st[1] = byte(cksum & 0xFF)
+	st[2] = byte(cksum >> 8)
+
+	data[12] = (data[12] & 0xC0) | ((st[0] >> 2) & 0x3F)
+	data[13] = (data[13] & 0x0F) | ((st[0] << 6) & 0xC0) | ((st[1] >> 2) & 0x30)
+	data[19] = (data[19] & 0xF0) | ((st[1] >> 2) & 0x0F)
+	data[20] = (data[20] & 0x03) | ((st[1] << 6) & 0xC0) | ((st[2] >> 2) & 0x3C)
+}
+
+func addDMRDataSync(data []byte, duplex bool) {
+	sync := msSourcedDataSync
+	if duplex {
+		sync = bsSourcedDataSync
+	}
+	for i := 0; i < 7; i++ {
+		data[13+i] = (data[13+i] & ^dmrSyncMask[i]) | sync[i]
+	}
+}
+
+// --- QR (16,7,6) for DMR EMB ---
+
+var qr1676EncodeTable = [128]uint16{
+	0x0000, 0x0273, 0x04E5, 0x0696, 0x09C9, 0x0BBA, 0x0D2C, 0x0F5F, 0x11E2, 0x1391, 0x1507, 0x1774,
+	0x182B, 0x1A58, 0x1CCE, 0x1EBD, 0x21B7, 0x23C4, 0x2552, 0x2721, 0x287E, 0x2A0D, 0x2C9B, 0x2EE8,
+	0x3055, 0x3226, 0x34B0, 0x36C3, 0x399C, 0x3BEF, 0x3D79, 0x3F0A, 0x411E, 0x436D, 0x45FB, 0x4788,
+	0x48D7, 0x4AA4, 0x4C32, 0x4E41, 0x50FC, 0x528F, 0x5419, 0x566A, 0x5935, 0x5B46, 0x5DD0, 0x5FA3,
+	0x60A9, 0x62DA, 0x644C, 0x663F, 0x6960, 0x6B13, 0x6D85, 0x6FF6, 0x714B, 0x7338, 0x75AE, 0x77DD,
+	0x7882, 0x7AF1, 0x7C67, 0x7E14, 0x804F, 0x823C, 0x84AA, 0x86D9, 0x8986, 0x8BF5, 0x8D63, 0x8F10,
+	0x91AD, 0x93DE, 0x9548, 0x973B, 0x9864, 0x9A17, 0x9C81, 0x9EF2, 0xA1F8, 0xA38B, 0xA51D, 0xA76E,
+	0xA831, 0xAA42, 0xACD4, 0xAEA7, 0xB01A, 0xB269, 0xB4FF, 0xB68C, 0xB9D3, 0xBBA0, 0xBD36, 0xBF45,
+	0xC151, 0xC322, 0xC5B4, 0xC7C7, 0xC898, 0xCAEB, 0xCC7D, 0xCE0E, 0xD0B3, 0xD2C0, 0xD456, 0xD625,
+	0xD97A, 0xDB09, 0xDD9F, 0xDFEC, 0xE0E6, 0xE295, 0xE403, 0xE670, 0xE92F, 0xEB5C, 0xEDCA, 0xEFB9,
+	0xF104, 0xF377, 0xF5E1, 0xF792, 0xF8CD, 0xFABE, 0xFC28, 0xFE5B,
+}
+
+var qr1576DecodeTable = [256]uint16{
+	0x0000, 0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x4020, 0x0008, 0x0009, 0x000A, 0x000B,
+	0x000C, 0x000D, 0x2081, 0x2080, 0x0010, 0x0011, 0x0012, 0x0013, 0x0014, 0x0C00, 0x0016, 0x0C02,
+	0x0018, 0x0120, 0x001A, 0x0122, 0x4102, 0x0124, 0x4100, 0x4101, 0x0020, 0x0021, 0x0022, 0x4004,
+	0x0024, 0x4002, 0x4001, 0x4000, 0x0028, 0x0110, 0x1800, 0x1801, 0x002C, 0x400A, 0x4009, 0x4008,
+	0x0030, 0x0108, 0x0240, 0x0241, 0x0034, 0x4012, 0x4011, 0x4010, 0x0101, 0x0100, 0x0103, 0x0102,
+	0x0105, 0x0104, 0x1401, 0x1400, 0x0040, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x4060,
+	0x0048, 0x0049, 0x0301, 0x0300, 0x004C, 0x1600, 0x0305, 0x0304, 0x0050, 0x0051, 0x0220, 0x0221,
+	0x3000, 0x4200, 0x3002, 0x4202, 0x0058, 0x1082, 0x1081, 0x1080, 0x3008, 0x4208, 0x2820, 0x1084,
+	0x0060, 0x0061, 0x0210, 0x0211, 0x0480, 0x0481, 0x4041, 0x4040, 0x0068, 0x2402, 0x2401, 0x2400,
+	0x0488, 0x3100, 0x2810, 0x2404, 0x0202, 0x0880, 0x0200, 0x0201, 0x0206, 0x0884, 0x0204, 0x0205,
+	0x0141, 0x0140, 0x0208, 0x0209, 0x2802, 0x0144, 0x2800, 0x2801, 0x0080, 0x0081, 0x0082, 0x0A00,
+	0x0084, 0x0085, 0x2009, 0x2008, 0x0088, 0x0089, 0x2005, 0x2004, 0x2003, 0x2002, 0x2001, 0x2000,
+	0x0090, 0x0091, 0x0092, 0x1048, 0x0602, 0x0C80, 0x0600, 0x0601, 0x0098, 0x1042, 0x1041, 0x1040,
+	0x2013, 0x2012, 0x2011, 0x2010, 0x00A0, 0x00A1, 0x00A2, 0x4084, 0x0440, 0x0441, 0x4081, 0x4080,
+	0x6000, 0x1200, 0x6002, 0x1202, 0x6004, 0x2022, 0x2021, 0x2020, 0x0841, 0x0840, 0x2104, 0x0842,
+	0x2102, 0x0844, 0x2100, 0x2101, 0x0181, 0x0180, 0x0B00, 0x0182, 0x5040, 0x0184, 0x2108, 0x2030,
+	0x00C0, 0x00C1, 0x4401, 0x4400, 0x0420, 0x0421, 0x0422, 0x4404, 0x0900, 0x0901, 0x1011, 0x1010,
+	0x0904, 0x2042, 0x2041, 0x2040, 0x0821, 0x0820, 0x1009, 0x1008, 0x4802, 0x0824, 0x4800, 0x4801,
+	0x1003, 0x1002, 0x1001, 0x1000, 0x0501, 0x0500, 0x1005, 0x1004, 0x0404, 0x0810, 0x1100, 0x1101,
+	0x0400, 0x0401, 0x0402, 0x0403, 0x040C, 0x0818, 0x1108, 0x1030, 0x0408, 0x0409, 0x040A, 0x2060,
+	0x0801, 0x0800, 0x0280, 0x0802, 0x0410, 0x0804, 0x0412, 0x0806, 0x0809, 0x0808, 0x1021, 0x1020,
+	0x5000, 0x2200, 0x5002, 0x2202,
+}
+
+func qr1676Decode(data []byte) byte {
+	code := (uint32(data[0]) << 7) + (uint32(data[1]) >> 1)
+	pattern := code
+	var aux uint32 = 0x4000
+	if pattern >= 0x0100 {
+		for pattern&0xFFFFFF00 != 0 {
+			for aux&pattern == 0 {
+				aux >>= 1
+			}
+			pattern ^= (aux / 0x0100) * 0x0139
+		}
+	}
+	code ^= uint32(qr1576DecodeTable[pattern&0xFF])
+	return byte(code >> 7)
+}
+
+type dmrEMB struct {
+	colorCode byte
+	pi        bool
+	lcss      byte
+}
+
+func (e *dmrEMB) decode(data []byte) {
+	var raw [2]byte
+	raw[0] = ((data[13] << 4) & 0xF0) | ((data[14] >> 4) & 0x0F)
+	raw[1] = ((data[18] << 4) & 0xF0) | ((data[19] >> 4) & 0x0F)
+	decoded := qr1676Decode(raw[:])
+	e.colorCode = (decoded >> 4) & 0x0F
+	e.pi = (decoded & 0x08) != 0
+	e.lcss = (decoded >> 1) & 0x03
+}
+
+func (e *dmrEMB) encode(data []byte) {
+	b0 := (e.colorCode << 4) & 0xF0
+	if e.pi {
+		b0 |= 0x08
+	}
+	b0 |= (e.lcss << 1) & 0x06
+	cksum := qr1676EncodeTable[(b0>>1)&0x7F]
+	r0 := byte(cksum >> 8)
+	r1 := byte(cksum & 0xFF)
+	data[13] = (data[13] & 0xF0) | ((r0 >> 4) & 0x0F)
+	data[14] = (data[14] & 0x0F) | ((r0 << 4) & 0xF0)
+	data[18] = (data[18] & 0xF0) | ((r1 >> 4) & 0x0F)
+	data[19] = (data[19] & 0x0F) | ((r1 << 4) & 0xF0)
+}
+
+// --- Full LC & Embedded LC ---
+
+type dmrLC struct {
+	pf      bool
+	r       bool
+	flco    model.FLCO
+	fid     byte
+	options byte
+	srcID   uint32
+	dstID   uint32
+}
+
+func (lc dmrLC) toBytes() [9]byte {
+	var b [9]byte
+	b[0] = byte(lc.flco) & 0x3F
+	if lc.pf {
+		b[0] |= 0x80
+	}
+	if lc.r {
+		b[0] |= 0x40
+	}
+	b[1] = lc.fid
+	b[2] = lc.options
+	b[3] = byte(lc.dstID >> 16)
+	b[4] = byte(lc.dstID >> 8)
+	b[5] = byte(lc.dstID)
+	b[6] = byte(lc.srcID >> 16)
+	b[7] = byte(lc.srcID >> 8)
+	b[8] = byte(lc.srcID)
+	return b
+}
+
+func (lc dmrLC) toBits() [72]bool {
+	b := lc.toBytes()
+	var bits [72]bool
+	for i := 0; i < 9; i++ {
+		byteToBitsBE(b[i], bits[i*8:i*8+8])
+	}
+	return bits
+}
+
+func encodeFullLC(lc dmrLC, data []byte, dt model.DataType) {
+	var lcData [12]byte
+	b := lc.toBytes()
+	copy(lcData[0:9], b[:])
+	parity := rs129Encode(lcData[0:9])
+
+	switch dt {
+	case model.DTVoiceLCHeader:
+		lcData[9] = parity[2] ^ voiceLCHeaderCRCMask[0]
+		lcData[10] = parity[1] ^ voiceLCHeaderCRCMask[1]
+		lcData[11] = parity[0] ^ voiceLCHeaderCRCMask[2]
+	case model.DTTerminatorWithLC:
+		lcData[9] = parity[2] ^ terminatorWithLCCRCmask[0]
+		lcData[10] = parity[1] ^ terminatorWithLCCRCmask[1]
+		lcData[11] = parity[0] ^ terminatorWithLCCRCmask[2]
+	default:
+		return
+	}
+	bptcEncode(lcData[:], data)
+}
+
+// DecodeFullLC decodes a Full LC from a 33-byte Voice LC Header or TerminatorWithLC burst.
+// Exported for testing and diagnostic verification.
+func DecodeFullLC(data []byte, dt model.DataType) (flco model.FLCO, srcID, dstID uint32, ok bool) {
+	if len(data) < DMRPayloadLen {
+		return 0, 0, 0, false
+	}
+	var lcData [12]byte
+	bptcDecode(data, lcData[:])
+
+	switch dt {
+	case model.DTVoiceLCHeader:
+		lcData[9] ^= voiceLCHeaderCRCMask[0]
+		lcData[10] ^= voiceLCHeaderCRCMask[1]
+		lcData[11] ^= voiceLCHeaderCRCMask[2]
+	case model.DTTerminatorWithLC:
+		lcData[9] ^= terminatorWithLCCRCmask[0]
+		lcData[10] ^= terminatorWithLCCRCmask[1]
+		lcData[11] ^= terminatorWithLCCRCmask[2]
+	default:
+		return 0, 0, 0, false
+	}
+
+	if !rs129Check(lcData[:]) {
+		return 0, 0, 0, false
+	}
+
+	flco = model.FLCO(lcData[0] & 0x3F)
+	dstID = uint32(lcData[3])<<16 | uint32(lcData[4])<<8 | uint32(lcData[5])
+	srcID = uint32(lcData[6])<<16 | uint32(lcData[7])<<8 | uint32(lcData[8])
+	return flco, srcID, dstID, true
+}
+
+type embeddedData struct {
+	raw   [128]bool
+	state uint8 // 0=none, 1=first, 2=second, 3=third
+	data  [72]bool
+	flco  model.FLCO
+	valid bool
+}
+
+func (e *embeddedData) setLC(lc dmrLC) {
+	e.data = lc.toBits()
+	e.flco = lc.flco
+	e.valid = true
+	e.encodeEmbedded()
+}
+
+func (e *embeddedData) addData(burst []byte, lcss byte) bool {
+	var rawData [40]bool
+	byteToBitsBE(burst[14], rawData[0:8])
+	byteToBitsBE(burst[15], rawData[8:16])
+	byteToBitsBE(burst[16], rawData[16:24])
+	byteToBitsBE(burst[17], rawData[24:32])
+	byteToBitsBE(burst[18], rawData[32:40])
+
+	switch {
+	case lcss == 1:
+		copy(e.raw[0:32], rawData[4:36])
+		e.state = 1
+		e.valid = false
+		return false
+	case lcss == 3 && e.state == 1:
+		copy(e.raw[32:64], rawData[4:36])
+		e.state = 2
+		return false
+	case lcss == 3 && e.state == 2:
+		copy(e.raw[64:96], rawData[4:36])
+		e.state = 3
+		return false
+	case lcss == 2 && e.state == 3:
+		copy(e.raw[96:128], rawData[4:36])
+		e.state = 0
+		e.decodeEmbedded()
+		if e.valid {
+			e.encodeEmbedded()
+		}
+		return e.valid
+	default:
+		return false
+	}
+}
+
+func (e *embeddedData) encodeEmbedded() {
+	crc := crcFiveBit(e.data[:])
+
+	var d [128]bool
+	d[106] = (crc & 0x01) != 0
+	d[90] = (crc & 0x02) != 0
+	d[74] = (crc & 0x04) != 0
+	d[58] = (crc & 0x08) != 0
+	d[42] = (crc & 0x10) != 0
+
+	b := 0
+	for a := 0; a < 11; a++ {
+		d[a] = e.data[b]
+		b++
+	}
+	for a := 16; a < 27; a++ {
+		d[a] = e.data[b]
+		b++
+	}
+	for row := 2; row < 7; row++ {
+		start := row * 16
+		for a := start; a < start+10; a++ {
+			d[a] = e.data[b]
+			b++
+		}
+	}
+
+	for a := 0; a < 112; a += 16 {
+		hammingEncode16114(d[a : a+16])
+	}
+
+	for a := 0; a < 16; a++ {
+		d[a+112] = d[a] != (d[a+16] != (d[a+32] != (d[a+48] != (d[a+64] != (d[a+80] != d[a+96])))))
+	}
+
+	idx := 0
+	for a := 0; a < 128; a++ {
+		e.raw[a] = d[idx]
+		idx += 16
+		if idx > 127 {
+			idx -= 127
+		}
+	}
+}
+
+func (e *embeddedData) decodeEmbedded() {
+	var d [128]bool
+	idx := 0
+	for a := 0; a < 128; a++ {
+		d[idx] = e.raw[a]
+		idx += 16
+		if idx > 127 {
+			idx -= 127
+		}
+	}
+
+	for a := 0; a < 112; a += 16 {
+		if !hammingDecode16114(d[a : a+16]) {
+			return
+		}
+	}
+
+	for a := 0; a < 16; a++ {
+		parity := d[a] != (d[a+16] != (d[a+32] != (d[a+48] != (d[a+64] != (d[a+80] != (d[a+96] != d[a+112]))))))
+		if parity {
+			return
+		}
+	}
+
+	b := 0
+	for a := 0; a < 11; a++ {
+		e.data[b] = d[a]
+		b++
+	}
+	for a := 16; a < 27; a++ {
+		e.data[b] = d[a]
+		b++
+	}
+	for row := 2; row < 7; row++ {
+		start := row * 16
+		for a := start; a < start+10; a++ {
+			e.data[b] = d[a]
+			b++
+		}
+	}
+
+	var crc uint
+	if d[42] {
+		crc += 16
+	}
+	if d[58] {
+		crc += 8
+	}
+	if d[74] {
+		crc += 4
+	}
+	if d[90] {
+		crc += 2
+	}
+	if d[106] {
+		crc += 1
+	}
+	if crcFiveBit(e.data[:]) != crc {
+		return
+	}
+
+	e.valid = true
+	e.flco = model.FLCO(bitsToByteBE(e.data[0:8]) & 0x3F)
+}
+
+func (e *embeddedData) getData(burst []byte, n byte) byte {
+	if n >= 1 && n < 5 {
+		block := int(n - 1)
+		var bits [40]bool
+		copy(bits[4:36], e.raw[block*32:block*32+32])
+
+		b0 := bitsToByteBE(bits[0:8])
+		b1 := bitsToByteBE(bits[8:16])
+		b2 := bitsToByteBE(bits[16:24])
+		b3 := bitsToByteBE(bits[24:32])
+		b4 := bitsToByteBE(bits[32:40])
+
+		burst[14] = (burst[14] & 0xF0) | (b0 & 0x0F)
+		burst[15] = b1
+		burst[16] = b2
+		burst[17] = b3
+		burst[18] = (burst[18] & 0x0F) | (b4 & 0xF0)
+
+		switch block {
+		case 0:
+			return 1
+		case 3:
+			return 2
+		default:
+			return 3
+		}
+	}
+
+	burst[14] &= 0xF0
+	burst[15] = 0x00
+	burst[16] = 0x00
+	burst[17] = 0x00
+	burst[18] &= 0x0F
+	return 0
+}
+
+// --- DataHeader & CSBK payload rewriting ---
+
+func rewriteDataHeaderPayload(burst []byte, flco model.FLCO, srcID, dstID uint32) {
+	var raw [12]byte
+	bptcDecode(burst, raw[:])
+	raw[10] ^= dataHeaderCRCMask[0]
+	raw[11] ^= dataHeaderCRCMask[1]
+	if !checkCCITT162(raw[:]) {
+		return
+	}
+	if (raw[0] & 0x0F) == dpfProprietary {
+		return
+	}
+	if flco == model.FLCOGroup {
+		raw[0] |= 0x80
+	} else {
+		raw[0] &= ^byte(0x80)
+	}
+	raw[2] = byte(dstID >> 16)
+	raw[3] = byte(dstID >> 8)
+	raw[4] = byte(dstID)
+	raw[5] = byte(srcID >> 16)
+	raw[6] = byte(srcID >> 8)
+	raw[7] = byte(srcID)
+
+	addCCITT162(raw[:])
+	raw[10] ^= dataHeaderCRCMask[0]
+	raw[11] ^= dataHeaderCRCMask[1]
+	bptcEncode(raw[:], burst)
+}
+
+func rewriteCSBKPayload(burst []byte, flco model.FLCO, srcID, dstID uint32) {
+	var raw [12]byte
+	bptcDecode(burst, raw[:])
+	raw[10] ^= csbkCRCMask[0]
+	raw[11] ^= csbkCRCMask[1]
+	if !checkCCITT162(raw[:]) {
+		return
+	}
+	csbko := raw[0] & 0x3F
+	if csbko == csbkoPrecCSBK {
+		if flco == model.FLCOGroup {
+			raw[2] |= 0x40
+		} else {
+			raw[2] &= ^byte(0x40)
+		}
+	}
+	if csbko == csbkoNackRsp {
+		raw[4] = byte(srcID >> 16)
+		raw[5] = byte(srcID >> 8)
+		raw[6] = byte(srcID)
+		raw[7] = byte(dstID >> 16)
+		raw[8] = byte(dstID >> 8)
+		raw[9] = byte(dstID)
+	} else {
+		raw[4] = byte(dstID >> 16)
+		raw[5] = byte(dstID >> 8)
+		raw[6] = byte(dstID)
+		raw[7] = byte(srcID >> 16)
+		raw[8] = byte(srcID >> 8)
+		raw[9] = byte(srcID)
+	}
+
+	addCCITT162(raw[:])
+	raw[10] ^= csbkCRCMask[0]
+	raw[11] ^= csbkCRCMask[1]
+	bptcEncode(raw[:], burst)
+}
+
+// --- Stateful payload rewriter (mirrors CRewrite in DMRGateway/Rewrite.cpp) ---
+
+type lcRewriter struct {
+	lc         dmrLC
+	hasLC      bool
+	embeddedLC embeddedData
+	embBuf     [2]embeddedData
+	writeNum   int
+	readNum    int
+	lastN      uint8
+}
+
+func (r *lcRewriter) processMessage(frame *model.DMRFrame) {
+	switch frame.DataType {
+	case model.DTVoiceLCHeader, model.DTTerminatorWithLC:
+		r.setLC(frame.FLCO, frame.SrcID, frame.DstID)
+		encodeFullLC(r.lc, frame.Data[:], frame.DataType)
+		r.lastN = 0
+
+	case model.DTVoiceSync:
+		r.swap()
+		r.lastN = 0
+
+	case model.DTVoice:
+		r.setLC(frame.FLCO, frame.SrcID, frame.DstID)
+		if frame.N < r.lastN {
+			r.swap()
+		}
+		r.processEmbedded(frame.Data[:], frame.N)
+		r.lastN = frame.N
+
+	case model.DTCSBK:
+		rewriteCSBKPayload(frame.Data[:], frame.FLCO, frame.SrcID, frame.DstID)
+
+	case model.DTDataHeader:
+		rewriteDataHeaderPayload(frame.Data[:], frame.FLCO, frame.SrcID, frame.DstID)
+	}
+}
+
+func (r *lcRewriter) setLC(flco model.FLCO, srcID, dstID uint32) {
+	if r.hasLC && r.lc.flco == flco && r.lc.srcID == srcID && r.lc.dstID == dstID {
+		return
+	}
+	r.lc = dmrLC{flco: flco, srcID: srcID, dstID: dstID}
+	r.hasLC = true
+	r.embeddedLC.setLC(r.lc)
+	r.readNum = 0
+	r.writeNum = 0
+}
+
+func (r *lcRewriter) swap() {
+	if r.lastN == 0 {
+		return
+	}
+	if r.readNum == 0 && r.writeNum == 0 {
+		r.writeNum = 1
+		return
+	}
+	r.readNum ^= 1
+	r.writeNum ^= 1
+}
+
+func (r *lcRewriter) processEmbedded(burst []byte, n uint8) {
+	var emb dmrEMB
+	emb.decode(burst)
+
+	r.embBuf[r.writeNum].addData(burst, emb.lcss)
+
+	if r.readNum == 0 && r.writeNum == 0 {
+		emb.lcss = r.embeddedLC.getData(burst, n)
+		emb.encode(burst)
+		return
+	}
+
+	flco := r.embBuf[r.readNum].flco
+	if flco == model.FLCOGroup || flco == model.FLCOUserUser {
+		emb.lcss = r.embeddedLC.getData(burst, n)
+	} else {
+		emb.lcss = r.embBuf[r.readNum].getData(burst, n)
+	}
+	emb.encode(burst)
+}
+
+// --- Unlink / Dynamic TG frame builder (mirrors DMRGateway::writeXLXLink) ---
+
+func randomStreamID() uint32 {
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	v := binary.BigEndian.Uint32(b[:])
+	if v == 0 {
+		v = 1
+	}
+	return v
+}
+
+// BuildControlCallFrames constructs a standard 5-frame DMR control transmission
+// (3x Voice LC Header + 2x Terminator with LC) for TG unlinking (e.g. TG 4000)
+// or dynamic talkgroup activation on BrandMeister / TGIF / FreeDMR / XLX.
+func BuildControlCallFrames(slot uint8, srcID, dstID uint32, flco model.FLCO, colorCode uint8, duplex bool) []model.DMRFrame {
+	if slot != 1 && slot != 2 {
+		slot = 2
+	}
+	streamID := randomStreamID()
+	lc := dmrLC{
+		flco:  flco,
+		srcID: srcID,
+		dstID: dstID,
+	}
+
+	var hdrBurst [DMRPayloadLen]byte
+	encodeFullLC(lc, hdrBurst[:], model.DTVoiceLCHeader)
+	encodeSlotType(colorCode, model.DTVoiceLCHeader, hdrBurst[:])
+	addDMRDataSync(hdrBurst[:], duplex)
+
+	var voiceBurst [DMRPayloadLen]byte
+	// Standard DMR AMBE+2 silence burst with BS/MS voice sync in middle 6 bytes.
+	copy(voiceBurst[:], []byte{
+		0xAC, 0xAA, 0x40, 0x20, 0x00, 0x44, 0x40, 0x80, 0x80, 0xAC, 0xAA, 0x40, 0x20,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x40, 0x80, 0x80, 0xAC, 0xAA, 0x40, 0x20, 0x00, 0x44, 0x40, 0x80, 0x80, 0xAC,
+	})
+	addDMRAudioSync(voiceBurst[:], duplex)
+
+	var termBurst [DMRPayloadLen]byte
+	encodeFullLC(lc, termBurst[:], model.DTTerminatorWithLC)
+	encodeSlotType(colorCode, model.DTTerminatorWithLC, termBurst[:])
+	addDMRDataSync(termBurst[:], duplex)
+
+	now := time.Now()
+	frames := make([]model.DMRFrame, 0, 7)
+	for seq := uint8(0); seq < 3; seq++ {
+		frames = append(frames, model.DMRFrame{
+			SlotNo:    slot,
+			SrcID:     srcID,
+			DstID:     dstID,
+			FLCO:      flco,
+			DataType:  model.DTVoiceLCHeader,
+			SeqNo:     seq,
+			StreamID:  streamID,
+			Data:      hdrBurst,
+			Timestamp: now,
+		})
+	}
+	frames = append(frames, model.DMRFrame{
+		SlotNo:    slot,
+		SrcID:     srcID,
+		DstID:     dstID,
+		FLCO:      flco,
+		DataType:  model.DTVoiceSync,
+		N:         0,
+		SeqNo:     3,
+		StreamID:  streamID,
+		Data:      voiceBurst,
+		Timestamp: now,
+	})
+	frames = append(frames, model.DMRFrame{
+		SlotNo:    slot,
+		SrcID:     srcID,
+		DstID:     dstID,
+		FLCO:      flco,
+		DataType:  model.DTVoice,
+		N:         1,
+		SeqNo:     4,
+		StreamID:  streamID,
+		Data:      voiceBurst,
+		Timestamp: now,
+	})
+	for seq := uint8(5); seq < 7; seq++ {
+		frames = append(frames, model.DMRFrame{
+			SlotNo:    slot,
+			SrcID:     srcID,
+			DstID:     dstID,
+			FLCO:      flco,
+			DataType:  model.DTTerminatorWithLC,
+			SeqNo:     seq,
+			StreamID:  streamID,
+			Data:      termBurst,
+			Timestamp: now,
+		})
+	}
+	return frames
+}
+
+func addDMRAudioSync(data []byte, duplex bool) {
+	// Standard DMR Voice Sync: BS (0x755FD7DF75F7) or MS (0x7F7D5DD57DFD)
+	var syncBytes = [7]byte{0x07, 0x55, 0xFD, 0x7D, 0xF7, 0x5F, 0x70}
+	if !duplex {
+		syncBytes = [7]byte{0x07, 0xF7, 0xD5, 0xDD, 0x57, 0xDF, 0xD0}
+	}
+	data[13] = (data[13] & 0xF0) | (syncBytes[0] & 0x0F)
+	data[14] = syncBytes[1]
+	data[15] = syncBytes[2]
+	data[16] = syncBytes[3]
+	data[17] = syncBytes[4]
+	data[18] = syncBytes[5]
+	data[19] = (data[19] & 0x0F) | (syncBytes[6] & 0xF0)
+}

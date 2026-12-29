@@ -1,0 +1,139 @@
+{
+  "general": {
+    "callsign": "KP4RX",
+    "id": 3188531,
+    "timeout": 240,
+    "duplex": true,
+    "rf_mode_hang": 300,
+    "net_mode_hang": 300
+  },
+  "info": {
+    "rx_frequency": 439450000,
+    "tx_frequency": 434450000,
+    "power": 1,
+    "latitude": 32.7479,
+    "longitude": -96.4719,
+    "height": 0,
+    "location": "Forney, TX",
+    "description": "MonsDVM Duplex Hotspot",
+    "url": "https://kp4rx.com"
+  },
+  "modem": {
+    "protocol": "uart",
+    "port": "/dev/ttyAMA0",
+    "speed": 115200,
+    "rx_invert": false,
+    "tx_invert": true,
+    "ptt_invert": false,
+    "tx_delay": 100,
+    "rx_offset": 0,
+    "tx_offset": 0,
+    "dmr_delay": 0,
+    "rx_level": 50,
+    "tx_level": 50,
+    "dmr_tx_level": 50,
+    "rf_level": 100,
+    "rx_dc_offset": 0,
+    "tx_dc_offset": 0,
+    "use_cos_as_lockout": false,
+    "rssi_mapping_file": "/etc/monsdvm/RSSI.dat",
+    "trace": false,
+    "debug": false
+  },
+  "dmr": {
+    "enable": true,
+    "id": 3188531,
+    "color_code": 10,
+    "self_only": true,
+    "embedded_lc_only": false,
+    "dump_ta_data": false,
+    "call_hang": 3,
+    "tx_hang": 4,
+    "mode_hang": 20,
+    "slot1": true,
+    "slot2": true,
+    "jitter": 360,
+    "ovcm": 0,
+    "beacons": 0,
+    "beacon_interval": 60,
+    "beacon_duration": 3,
+    "dmr_id_file": "/var/lib/monsdvm/DMRIds.dat",
+    "dmr_id_reload_hrs": 24,
+    "rf_timeout": 20,
+    "net_timeout": 20
+  },
+  "oled": {
+    "enable": true,
+    "type": 3,
+    "i2c_bus": "/dev/i2c-1",
+    "i2c_address": 60,
+    "brightness": 0,
+    "invert": false,
+    "scroll": true,
+    "rotate": true,
+    "logo_screensaver": true
+  },
+  "networks": [
+    {
+      "name": "BM_3102_United_States",
+      "enabled": true,
+      "address": "3102.master.brandmeister.network",
+      "port": 62031,
+      "password": "CHANGE_ME_BM_HOTSPOT_SECURITY",
+      "id": 3188531,
+      "location": true,
+      "debug": false,
+      "tg_rewrites": [
+        { "from_slot": 2, "from_id": 9, "to_slot": 2, "to_id": 9, "range": 1 }
+      ],
+      "pc_rewrites": [
+        { "from_slot": 2, "from_id": 94000, "to_slot": 2, "to_id": 4000, "range": 1001 }
+      ],
+      "type_rewrites": [
+        { "from_slot": 2, "from_id": 9990, "to_slot": 2, "to_id": 9990, "range": 1 }
+      ],
+      "src_rewrites": [
+        { "from_slot": 2, "from_id": 4000, "to_slot": 2, "to_id": 9, "range": 1001 }
+      ],
+      "pass_all_tg": [1, 2],
+      "pass_all_pc": [1, 2]
+    },
+    {
+      "name": "TGIF_Network",
+      "enabled": true,
+      "address": "tgif.network",
+      "port": 62031,
+      "password": "CHANGE_ME_TGIF_SECURITY",
+      "id": 3188531,
+      "location": false,
+      "debug": false,
+      "tg_rewrites": [
+        { "from_slot": 1, "from_id": 5000001, "to_slot": 1, "to_id": 1, "range": 999999 },
+        { "from_slot": 2, "from_id": 5000001, "to_slot": 2, "to_id": 1, "range": 999999 }
+      ],
+      "pc_rewrites": [
+        { "from_slot": 1, "from_id": 5009990, "to_slot": 1, "to_id": 9990, "range": 1 },
+        { "from_slot": 2, "from_id": 5009990, "to_slot": 2, "to_id": 9990, "range": 1 }
+      ],
+      "type_rewrites": [
+        { "from_slot": 1, "from_id": 5009990, "to_slot": 1, "to_id": 9990, "range": 1 },
+        { "from_slot": 2, "from_id": 5009990, "to_slot": 2, "to_id": 9990, "range": 1 }
+      ],
+      "src_rewrites": [
+        { "from_slot": 1, "from_id": 9990, "to_slot": 1, "to_id": 5009990, "range": 1 },
+        { "from_slot": 2, "from_id": 9990, "to_slot": 2, "to_id": 5009990, "range": 1 },
+        { "from_slot": 1, "from_id": 1, "to_slot": 1, "to_id": 5000001, "range": 999999 },
+        { "from_slot": 2, "from_id": 1, "to_slot": 2, "to_id": 5000001, "range": 999999 }
+      ]
+    }
+  ],
+  "web": {
+    "enable": true,
+    "listen_addr": ":8080",
+    "username": "",
+    "password": ""
+  },
+  "log": {
+    "level": "info"
+  }
+}

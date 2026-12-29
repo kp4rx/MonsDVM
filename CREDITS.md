@@ -1,0 +1,137 @@
+# Credits and Third-Party Notices
+
+MonsDVM exists because of work the amateur radio community published first. This file records whose
+code, data, tools and services it uses, and under which licences.
+
+Last checked against upstream: 2026-12-29.
+
+## 1. Code ported into MonsDVM
+
+MonsDVM imports no third-party Go modules, but parts of it are Go translations of GPL-licensed C++.
+
+### MMDVMHost (G4KLX)
+
+<https://github.com/g4klx/MMDVMHost>, GPL-2.0. Compared at commit `c0fde1d`.
+
+| MonsDVM file | Derived from |
+|---|---|
+| `internal/dmr/fec.go` | `Hamming`, `Golay2087`, `Golay24128`, `QR1676`, `BPTC19696`, `RS129`, `AMBEFEC` |
+| `internal/dmr/framing.go` | `DMRSlotType`, `DMRLC`, `DMRFullLC`, `DMRShortLC`, `DMREMB`, `DMREmbeddedData`, `DMRTA`, `DMRCSBK`, `DMRDataHeader`, `Sync` |
+| `internal/dmr/crc.go` | `CRC` |
+| `internal/dmr/slot.go`, `controller.go` | `DMRSlot`, `DMRControl` |
+| `internal/dmr/defines.go` | `DMRDefines.h`, `Defines.h` |
+| `internal/modem/modem.go`, `protocol.go` | `Modem`, `Defines.h`, `DMRDefines.h` |
+| `internal/modem/serial_linux.go` | `UARTController` |
+
+### DMRGateway (G4KLX)
+
+<https://github.com/g4klx/DMRGateway>, GPL-2.0. Compared at commit `4513514`.
+
+| MonsDVM file | Derived from |
+|---|---|
+| `internal/network/dmrfec.go` | The DMR codecs listed above, plus `Rewrite` and `DMRGateway::writeXLXLink` |
+| `internal/network/rewrite.go` | `RewriteTG`, `RewritePC`, `RewriteType`, `RewriteSrc`, `PassAllTG`, `PassAllPC`, `DMRGateway` |
+| `internal/network/gateway.go` | `DMRGateway` |
+| `internal/network/protocol.go`, `client.go` | `DMRNetwork`, `DMRGateway` |
+
+### Authors
+
+As named in the upstream files listed above:
+
+- Jonathan Naylor, G4KLX (principal author of both projects)
+- Ian Wraith (BPTC 196/96, Full LC, data header)
+- Robert H. Morelos-Zaragoza (Golay 24,12,8)
+- Mathias Weyland, HB9FRV (AMBE FEC)
+- Shawn Chain, BG5HHP (Talker Alias)
+- Patrick Maier, DK5MP (CSBK)
+- Adrian Musceac, YO8RZZ (DMR slot, CSBK, data header, modem, network)
+- Thomas Sailor, HB9JNX (serial port)
+
+Each ported file carries the upstream copyright lines in its header.
+
+### What the licence means
+
+- MonsDVM as a whole is licensed under GPL-2.0-only. See [`LICENSE`](LICENSE).
+- Most upstream files are GPL "version 2 or later". `DMRSlot.cpp`, `DMRControl.cpp` and `DMRTA.cpp`
+  are **version 2 only**.
+- Anyone given a MonsDVM binary must therefore be able to get its full source under GPL-2.0.
+- GPL-3.0-only code cannot be combined with it.
+- `Golay24128.cpp` has copyright lines but no licence statement of its own. MonsDVM relies on the
+  licence of the MMDVMHost repository for it.
+
+Full text: [`LICENSES/GPL-2.0.txt`](LICENSES/GPL-2.0.txt).
+
+## 2. Compiled into the binary
+
+| Component | Licence |
+|---|---|
+| Go standard library and runtime, © The Go Authors, <https://go.dev> | BSD-3-Clause, [`LICENSES/Go-BSD-3-Clause.txt`](LICENSES/Go-BSD-3-Clause.txt) |
+
+The web interface uses no third-party JavaScript, CSS, fonts or images.
+
+The OLED font (`internal/display/font.go`) is a 5x7 ASCII bitmap in the common hobbyist style. Its
+source was not recorded. It is not a copy of Adafruit GFX's `glcdfont.c`: 54 of 95 glyphs match.
+
+## 3. References, with no code copied
+
+- **WPSD** by Chip Cuccio, W0CHP: <https://w0chp.radio/wpsd-project/>. Used as a functional
+  reference. MonsDVM reads WPSD's configuration and talkgroup file formats, uses the same hardware
+  IDs so configurations can be imported, and follows its approach of retrying a flash with the GPIO
+  polarity swapped.
+- **Pi-Star**, which WPSD began as a fork of, and whose configuration layout it shares.
+- **MMDVM** by Jonathan Naylor, G4KLX: <https://github.com/g4klx/MMDVM>. Modem serial protocol.
+- **MMDVM_HS** by Andy Uribe, CA6JAU, and contributors: <https://github.com/juribeparada/MMDVM_HS>.
+  Hotspot firmware behaviour and the `stm32flash` GPIO sequence. MonsDVM does not include firmware.
+- **ETSI TS 102 361**: DMR air interface standard.
+
+WPSD was compared on 2026-12-29: WebCode (`9e54b3e`), Scripts (`feb2598`) and Helpers (`5c118ed`). The
+overlap was hardware IDs, two product names, file paths, API addresses and generic HTML/CSS.
+
+## 4. External programs
+
+MonsDVM runs these as separate programs. They are not linked into it.
+
+| Program | Used for | Licence |
+|---|---|---|
+| [stm32flash](https://sourceforge.net/p/stm32flash/wiki/Home/) | Modem firmware flashing | GPL-2.0-or-later |
+| [wpa_supplicant / wpa_cli](https://w1.fi/wpa_supplicant/) | Wi-Fi and setup access point | BSD-3-Clause |
+| [iw](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html) | Wi-Fi status and scanning | ISC |
+
+It also calls standard Alpine system tools (such as `mount`, `lbu` and `reboot`) from BusyBox and
+`alpine-conf`, which are covered in the next section.
+
+## 5. SD card image
+
+`alpine/build-sd-image.sh` unpacks the official Alpine Linux Raspberry Pi release and adds MonsDVM.
+Main components, with licences as declared by Alpine 3.25:
+
+| Component | Licence |
+|---|---|
+| [Alpine Linux](https://alpinelinux.org/) base and configuration | MIT, GPL-2.0-only |
+| [Linux kernel for Raspberry Pi](https://github.com/raspberrypi/linux) | GPL-2.0-only |
+| [Raspberry Pi boot firmware](https://github.com/raspberrypi/rpi-firmware) | Custom (Broadcom / Raspberry Pi) |
+| [BusyBox](https://busybox.net/) | GPL-2.0-only |
+| [apk-tools](https://gitlab.alpinelinux.org/alpine/apk-tools) | GPL-2.0-only |
+| [musl](https://musl.libc.org/) | MIT |
+| [OpenRC](https://github.com/OpenRC/openrc) | BSD-2-Clause |
+| [OpenSSH](https://www.openssh.com/portable.html) | SSH-OpenSSH |
+| [chrony](https://chrony-project.org/) | GPL-2.0-or-later |
+| [dhcpcd](https://roy.marples.name/projects/dhcpcd) | BSD-2-Clause |
+| [i2c-tools](https://i2c.wiki.kernel.org/index.php/I2C_Tools) (installed on the device) | GPL-2.0-or-later AND LGPL-2.1-or-later |
+
+The complete package list and licences are in `apks/armhf/APKINDEX.tar.gz` on the card. Anyone who
+publishes an image must also meet the source-offer terms of the GPL packages in it.
+
+## 6. Data and network services
+
+| Service | Used for |
+|---|---|
+| [RadioID.net](https://radioid.net/) | DMR ID, callsign, name and country lookup |
+| [BrandMeister](https://brandmeister.network/) | DMR network, API v2, talkgroup names |
+| [TGIF Network](https://tgif.network/) | DMR network, sessions, talkgroup names |
+| FreeDMR | DMR network, talkgroup names |
+| [QRZ.com](https://www.qrz.com/) | Callsign links only |
+
+These names belong to their owners, and MonsDVM is not affiliated with them. The RadioID database is
+downloaded by the user and is not in this repository. Its redistribution terms were not confirmed, so
+check them before publishing an image that contains `DMRIds.dat`.

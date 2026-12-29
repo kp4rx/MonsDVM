@@ -1,0 +1,112 @@
+# MonsDVM
+
+**MonsDVM** is a single, zero-dependency Go binary built for **Alpine Linux on Raspberry Pi Zero W (`armv6l`)** that replaces the entire WPSD / Pi-Star DMR stack (`MMDVMHost` + `DMRGateway` + `nginx` + `php-fpm` + `WPSD-Dashboard` + `pistar-watchdog`) in one ~8 MB static executable using ~15–20 MB RAM.
+
+Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/ttyAMA0`) and **I2C OLED** (`0.96"` SSD1306 Type 3 & `1.3"` SH1106 Type 6 on `/dev/i2c-1`).
+
+---
+
+## Features
+
+- **Direct MMDVM Hardware Control (`internal/modem`)**
+  - Pure-Go Linux `termios` UART driver (`/dev/ttyAMA0`, 115200 8N1)
+  - Full MMDVM v1 (`0xE0` sync) protocol: `GET_VERSION`, `SET_FREQ`, `SET_CONFIG`, `SET_MODE`, `GET_STATUS` flow control, `DMR_DATA1/2`, `DMR_LOST1/2`, `DMR_SHORTLC`, `DMR_START`, `DMR_ABORT`
+- **Full Duplex DMR RF & FEC Engine (`internal/dmr`)**
+  - Simultaneous Slot 1 & Slot 2 state machines, Duplex BS activation & CACH Short LC
+  - Complete ETSI TS 102 361 FEC: BPTC(196,96), Golay(20,8), Golay(24,12), QR(16,7,6), RS(12,9), Hamming, CRC-CCITT16, AMBE BER measurement
+  - Talker Alias decoding (7-bit, ISO-8859-1, UTF-8, UTF-16), Late Entry, ColorCode & SelfOnly filtering, RSSI interpolation
+- **Built-in Multi-Network DMR Gateway (`internal/network`)**
+  - Native DMR Homebrew UDP protocol (`RPTL`, `RPTK` SHA-256, 302-byte `RPTC`, `RPTO`, `RPTPING`/`MSTPONG`, 55-byte `DMRD`, `RPTCL`)
+  - Simultaneous connections to BrandMeister, TGIF, FreeDMR, SystemX, HBLink, etc.
+  - Full DMRGateway rewrite engine (`TGRewrite`, `PCRewrite`, `TypeRewrite`, `SrcRewrite`, `PassAllTG`, `PassAllPC`) including 33-byte payload LC rewriting and one-click TG 4000 Unlink
+- **Direct I2C OLED Driver (`internal/display`)**
+  - Pure-Go Linux `i2c-dev` (`/dev/i2c-1`, `0x3C`) for **SSD1306 (Type 3, 0.96")** and **SH1106 (Type 6, 1.3")**
+  - 180° rotation (`Rotate`), invert, contrast, marquee scrolling, anti-burn-in logo screensaver, and dirty-frame write suppression
+- **Embedded Offline Web Dashboard (`internal/web`)**
+  - Served directly from the binary via `embed.FS` (no nginx, no PHP, no external CDNs)
+  - Live Server-Sent Events (SSE), TS1/TS2 live cards, **real-time Virtual OLED Mirror** (`<canvas>`), Last Heard table, Network controls + Unlink buttons, full Config & Rewrite editor, live log stream, RadioID `DMRIds.dat` updater, and system power actions
+- **BrandMeister API v2 & TGIF Self-Care (`internal/brandmeister`, `internal/tgif`)**
+  - Live BrandMeister static/dynamic talkgroups, link/drop static TG, drop dynamic TGs, drop active QSO, persistent favorite talkgroups, and auto-import of `/etc/bmapi.key`
+  - Live TGIF active TS1/TS2 talkgroups, link/unlink (TG 4000) directly from the dashboard
+- **Wi-Fi Manager (`internal/wifi`)**
+  - Alpine/Linux `wpa_supplicant` & `wpa_cli`/`iw` status, nearby AP scanner, saved network management, connect, and regulatory country setting
+- **STM32 Modem Firmware Flasher (`internal/flasher`)**
+  - Wraps `stm32flash` with WPSD's GPIO 20/21 BOOT0/NRST bootloader sequence, automatic swapped-polarity fallback, gpiochip base offset auto-detection, `.bin`/`.hex` validation, safe MMDVM pause/restart, and live SSE progress streaming
+- **Read-Only SD Card & RAM-Only Logging (`internal/persist`, `alpine/`)**
+  - Boots with `/media/mmcblk0p1` mounted `ro` and `/var/log` + BusyBox `syslogd -C256` strictly in RAM `tmpfs` (zero SD card wear during normal operation)
+  - Saving config, Wi-Fi networks, or favorites briefly unlocks `rw`, commits via `lbu commit -d`, syncs, and unconditionally relocks `ro`
+- **WPSD Drop-in Migration**
+  - Directly import your existing `/etc/mmdvmhost`, `/etc/dmrgateway`, and `/etc/bmapi.key` INI files!
+
+---
+
+## Quick Start
+
+### 1. Build for Raspberry Pi Zero W (Alpine Linux `armv6l`)
+
+```bash
+make build-rpi0
+# Output: dist/monsdvm-linux-armv6 (100% static ELF, zero libc deps)
+```
+
+### 2. Import Your Existing WPSD Config
+
+```bash
+./monsdvm \
+  -import-mmdvm /etc/mmdvmhost \
+  -import-dmrgw /etc/dmrgateway \
+  -write-config /etc/monsdvm/monsdvm.json
+```
+
+Or run directly against WPSD INI files:
+
+```bash
+./monsdvm -import-mmdvm /etc/mmdvmhost -import-dmrgw /etc/dmrgateway -listen :8080
+```
+
+### 3. Test Locally on macOS / Linux (Virtual Modem)
+
+```bash
+make build
+./dist/monsdvm -config configs/monsdvm.example.json -mock-modem -no-oled -listen :8080
+# Open http://localhost:8080
+```
+
+### 4. Deploy to Alpine Linux on Raspberry Pi Zero W
+
+See [`alpine/`](alpine/):
+- [`alpine/usercfg.txt`](alpine/usercfg.txt) — Enables I2C (`dtparam=i2c_arm=on`) and dedicates PL011 UART (`/dev/ttyAMA0`) to the MMDVM hat (`enable_uart=1`, `dtoverlay=miniuart-bt`).
+- [`alpine/cmdline.txt`](alpine/cmdline.txt) — Removes serial console from `ttyAMA0`.
+- [`alpine/init.d/monsdvm`](alpine/init.d/monsdvm) — OpenRC service script with elevated scheduling priority (`nice=-5`).
+- [`alpine/build-sd-image.sh`](alpine/build-sd-image.sh) — Builds a headless diskless Alpine SD card folder (`apkovl` overlay running in RAM, immune to SD card corruption on power loss):
+
+```bash
+WIFI_SSID="YourWiFi" WIFI_PSK="YourPassword" \
+  MONSDVM_CONFIG=/path/to/your/monsdvm.json \
+  ./alpine/build-sd-image.sh alpine-rpi-3.21.x-armhf.tar.gz dist/sdcard
+```
+
+---
+
+## Testing
+
+```bash
+make vet
+make test-race
+```
+
+---
+
+## License
+
+Copyright (C) 2026 The MonsDVM authors
+
+MonsDVM is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License, version 2 only, as published by the Free Software Foundation (`SPDX-License-Identifier: GPL-2.0-only`). It is distributed WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [`LICENSE`](LICENSE).
+
+Ported files also carry the copyright notices of their original authors.
+
+## Credits
+
+MonsDVM's DMR, modem and gateway code is ported in part from [MMDVMHost](https://github.com/g4klx/MMDVMHost) and [DMRGateway](https://github.com/g4klx/DMRGateway) by Jonathan Naylor, G4KLX, and contributors (GPL-2.0). WPSD by W0CHP was used as a functional reference; none of its code is included.
+
+See [`CREDITS.md`](CREDITS.md) for all authors, licences, tools and data sources.

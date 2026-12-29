@@ -1,0 +1,278 @@
+package dmrid
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DefaultURL is the full RadioID user.csv database containing DMR ID, callsign, and operator name.
+const DefaultURL = "https://radioid.net/static/user.csv"
+
+// Entry represents a single DMR user record.
+type Entry struct {
+	ID       uint32
+	Callsign string
+	Name     string
+	Country  string // ISO 3166-1 alpha-2 country code (e.g. "US", "PR", "PH")
+}
+
+// compactEntry stores offsets into a single byte arena so 320,000+ entries take
+// only ~12-16 MB on a 512MB Raspberry Pi Zero W instead of >140 MB in Go maps.
+// Field ordering packs cleanly to 16 bytes with zero wasted padding.
+type compactEntry struct {
+	id      uint32
+	csOff   uint32
+	nameOff uint32
+	csLen   uint8
+	nameLen uint8
+	country [2]byte
+}
+
+// Lookup provides fast thread-safe DMR ID -> Callsign/Name resolution.
+type Lookup struct {
+	mu      sync.RWMutex
+	entries []compactEntry
+	arena   []byte
+	path    string
+}
+
+func NewLookup(path string) *Lookup {
+	return &Lookup{path: path}
+}
+
+// Load parses a DMRIds.dat (tab/space-separated) or RadioID user.csv file.
+func (l *Lookup) Load() error {
+	if l.path == "" {
+		return nil
+	}
+	f, err := os.Open(l.path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return l.LoadReader(f)
+}
+
+func (l *Lookup) LoadReader(r io.Reader) error {
+	var entries []compactEntry
+	arena := make([]byte, 0, 1024*1024)
+
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 256*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || line[0] == '#' {
+			continue
+		}
+
+		var idStr, call, name, countryStr string
+		if strings.ContainsRune(line, ';') {
+			parts := strings.Split(line, ";")
+			if len(parts) < 2 {
+				continue
+			}
+			idStr = strings.TrimSpace(parts[0])
+			call = strings.TrimSpace(parts[1])
+			if len(parts) >= 3 {
+				name = strings.TrimSpace(parts[2])
+			}
+			if len(parts) >= 7 {
+				countryStr = strings.TrimSpace(parts[len(parts)-1])
+			}
+		} else if strings.ContainsRune(line, '\t') {
+			parts := strings.Split(line, "\t")
+			if len(parts) < 2 {
+				continue
+			}
+			idStr = strings.TrimSpace(parts[0])
+			call = strings.TrimSpace(parts[1])
+			if len(parts) >= 3 {
+				name = strings.TrimSpace(parts[2])
+			}
+		} else if strings.ContainsRune(line, ',') {
+			parts := strings.Split(line, ",")
+			if len(parts) < 2 {
+				continue
+			}
+			idStr = strings.Trim(strings.TrimSpace(parts[0]), `"`)
+			call = strings.Trim(strings.TrimSpace(parts[1]), `"`)
+			if len(parts) >= 3 {
+				first := strings.Trim(strings.TrimSpace(parts[2]), `"`)
+				last := ""
+				if len(parts) >= 4 {
+					last = strings.Trim(strings.TrimSpace(parts[3]), `"`)
+				}
+				if first != "" && last != "" {
+					name = first + " " + last
+				} else if first != "" {
+					name = first
+				} else {
+					name = last
+				}
+			}
+			if len(parts) >= 7 {
+				countryStr = strings.Trim(strings.TrimSpace(parts[len(parts)-1]), `"`)
+			}
+		} else {
+			fields := strings.Fields(line)
+			if len(fields) < 2 {
+				continue
+			}
+			idStr = fields[0]
+			call = fields[1]
+			if len(fields) >= 3 {
+				name = strings.Join(fields[2:], " ")
+			}
+		}
+
+		id64, err := strconv.ParseUint(idStr, 10, 32)
+		if err != nil || id64 == 0 {
+			continue
+		}
+		if len(call) > 255 {
+			call = call[:255]
+		}
+		if len(name) > 255 {
+			name = name[:255]
+		}
+
+		csOff := uint32(len(arena))
+		arena = append(arena, call...)
+		nameOff := uint32(len(arena))
+		arena = append(arena, name...)
+
+		cc := CountryCodeFromName(countryStr)
+		if cc[0] == 0 {
+			cc = CountryCodeFromMCC(uint32(id64))
+		}
+
+		entries = append(entries, compactEntry{
+			id:      uint32(id64),
+			csOff:   csOff,
+			nameOff: nameOff,
+			csLen:   uint8(len(call)),
+			nameLen: uint8(len(name)),
+			country: cc,
+		})
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].id < entries[j].id
+	})
+
+	l.mu.Lock()
+	l.entries = entries
+	l.arena = arena
+	l.mu.Unlock()
+	return nil
+}
+
+// Find returns the callsign and name for a DMR ID, or ("", "", false) if unknown.
+func (l *Lookup) Find(id uint32) (callsign string, name string, ok bool) {
+	cs, nm, _, found := l.FindDetailed(id)
+	return cs, nm, found
+}
+
+// FindDetailed returns the callsign, operator name, and ISO 3166-1 alpha-2 country
+// code for a DMR ID. If the ID is not in the database, ok is false and country
+// falls back to the ITU E.212 MCC prefix when recognizable.
+func (l *Lookup) FindDetailed(id uint32) (callsign string, name string, country string, ok bool) {
+	l.mu.RLock()
+	n := len(l.entries)
+	idx := sort.Search(n, func(i int) bool {
+		return l.entries[i].id >= id
+	})
+	if idx < n && l.entries[idx].id == id {
+		e := l.entries[idx]
+		cs := string(l.arena[e.csOff : e.csOff+uint32(e.csLen)])
+		nm := string(l.arena[e.nameOff : e.nameOff+uint32(e.nameLen)])
+		cc := formatCountryCode(e.country)
+		l.mu.RUnlock()
+		if cc == "" {
+			cc = formatCountryCode(CountryCodeFromMCC(id))
+		}
+		return cs, nm, cc, true
+	}
+	l.mu.RUnlock()
+	return "", "", formatCountryCode(CountryCodeFromMCC(id)), false
+}
+
+// FindCallsign returns the callsign or the numeric ID string if not found.
+func (l *Lookup) FindCallsign(id uint32) string {
+	if cs, _, ok := l.Find(id); ok && cs != "" {
+		return cs
+	}
+	return strconv.FormatUint(uint64(id), 10)
+}
+
+// Count returns the number of loaded DMR ID records.
+func (l *Lookup) Count() int {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return len(l.entries)
+}
+
+// UpdateFromURL downloads a fresh DMR ID database (default RadioID user.csv) and reloads it.
+func (l *Lookup) UpdateFromURL(ctx context.Context, url string) (int, error) {
+	if url == "" {
+		url = DefaultURL
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("download DMRIds: HTTP %d", resp.StatusCode)
+	}
+
+	if l.path != "" {
+		if err := os.MkdirAll(filepath.Dir(l.path), 0o755); err != nil {
+			return 0, err
+		}
+		tmp := l.path + ".tmp"
+		out, err := os.Create(tmp)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := io.Copy(out, resp.Body); err != nil {
+			out.Close()
+			os.Remove(tmp)
+			return 0, err
+		}
+		if err := out.Close(); err != nil {
+			os.Remove(tmp)
+			return 0, err
+		}
+		if err := os.Rename(tmp, l.path); err != nil {
+			return 0, err
+		}
+		if err := l.Load(); err != nil {
+			return 0, err
+		}
+		return l.Count(), nil
+	}
+
+	if err := l.LoadReader(resp.Body); err != nil {
+		return 0, err
+	}
+	return l.Count(), nil
+}

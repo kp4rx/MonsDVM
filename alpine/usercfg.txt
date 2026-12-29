@@ -1,0 +1,15 @@
+# MonsDVM Raspberry Pi Zero W (Alpine Linux) Boot Configuration
+# Tuned for LoneStar Dual MMDVM Hat (UART /dev/ttyAMA0) + I2C OLED (/dev/i2c-1)
+
+# Enable hardware I2C for SSD1306 (0.96") / SH1106 (1.3") OLED
+dtparam=i2c_arm=on
+dtparam=spi=on
+
+# Give PL011 hardware UART (/dev/ttyAMA0) exclusively to MMDVM Hat
+# and move Bluetooth onto mini-UART (or disable BT with dtoverlay=disable-bt)
+enable_uart=1
+dtoverlay=miniuart-bt
+
+# Minimize GPU memory on headless Pi Zero W (512MB total RAM)
+gpu_mem=16
+temp_limit=75

@@ -1,0 +1,3066 @@
+(() => {
+  "use strict";
+
+  const state = {
+    status: null,
+    lastHeard: [],
+    lhFilter: "ALL",
+    lhSearch: "",
+    logs: [],
+    logLevel: "ALL",
+    logSearch: "",
+    logPaused: false,
+    oledBytes: null,
+    oledPhosphor: "cyan",
+    configLoaded: false,
+    config: null,
+    hwPresets: null,
+    hwBoardMap: new Map(),
+    hwDisplayMap: new Map(),
+    selfcareLoaded: false,
+    wifiLoaded: false,
+    flasherLoaded: false,
+    flasherFormInitialized: false,
+    flasherAvailable: true,
+    flashing: false,
+    activeTab: "dashboard",
+    sse: null,
+    sseRetryMs: 1000,
+  };
+
+  const PHOSPHORS = {
+    cyan:  [48, 226, 255],
+    white: [232, 242, 255],
+    amber: [255, 196, 62],
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  // ==================== THEME ====================
+  const THEME_CYCLE = ["dark", "light", "auto"];
+  const THEME_ICONS = { dark: "☾", light: "☀", auto: "◐" };
+  const THEME_LABELS = { dark: "Dark", light: "Light", auto: "Auto" };
+
+  function applyTheme(theme) {
+    if (!THEME_CYCLE.includes(theme)) theme = "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+    const icon = $("theme-icon");
+    const label = $("theme-label");
+    if (icon) icon.textContent = THEME_ICONS[theme];
+    if (label) label.textContent = THEME_LABELS[theme];
+    try { localStorage.setItem("monsdvm_theme", theme); } catch (_) {}
+  }
+
+  function initTheme() {
+    let saved = "dark";
+    try { saved = localStorage.getItem("monsdvm_theme") || "dark"; } catch (_) {}
+    applyTheme(saved);
+    $("theme-toggle").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "dark";
+      const next = THEME_CYCLE[(THEME_CYCLE.indexOf(cur) + 1) % THEME_CYCLE.length];
+      applyTheme(next);
+    });
+  }
+
+  // ==================== TOASTS & DIALOG ====================
+  function showToast(message, kind = "info") {
+    const region = $("toast-region");
+    const el = document.createElement("div");
+    el.className = `toast ${kind === "ok" ? "toast-ok" : kind === "err" ? "toast-err" : ""}`;
+    el.textContent = message;
+    region.appendChild(el);
+    setTimeout(() => el.remove(), 4200);
+  }
+
+  function confirmModal({ title, message, confirmLabel = "Confirm", danger = true }) {
+    const dlg = $("confirm-dialog");
+    $("confirm-title").textContent = title;
+    $("confirm-message").textContent = message;
+    const okBtn = $("confirm-ok-btn");
+    okBtn.textContent = confirmLabel;
+    okBtn.className = `btn ${danger ? "btn-danger" : "btn-primary"}`;
+
+    return new Promise((resolve) => {
+      const onClose = () => {
+        dlg.removeEventListener("close", onClose);
+        resolve(dlg.returnValue === "confirm");
+      };
+      dlg.addEventListener("close", onClose);
+      dlg.returnValue = "cancel";
+      dlg.showModal();
+    });
+  }
+
+  function initDialogFallback() {
+    const dlg = $("confirm-dialog");
+    // Fallback light-dismiss for browsers without native closedby="any"
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg) {
+        dlg.close("cancel");
+      }
+    });
+  }
+
+  // ==================== TABS ====================
+  function selectTab(tabName, updateHash = true) {
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+    if (!tabs.some((t) => t.dataset.tab === tabName)) tabName = "dashboard";
+    state.activeTab = tabName;
+
+    for (const btn of tabs) {
+      const active = btn.dataset.tab === tabName;
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+      btn.tabIndex = active ? 0 : -1;
+      const panel = $(btn.getAttribute("aria-controls"));
+      if (panel) panel.hidden = !active;
+    }
+
+    if (updateHash && window.location.hash !== `#${tabName}`) {
+      history.replaceState(null, "", `#${tabName}`);
+    }
+    if (tabName === "selfcare") {
+      state.selfcareLoaded = true;
+      loadBMProfile();
+      loadTGIFSession();
+    }
+    if (tabName === "wifi" && !state.wifiLoaded) {
+      state.wifiLoaded = true;
+      loadWiFiStatus();
+      loadWiFiSaved();
+      loadWiFiAPStatus();
+    }
+    if (tabName === "flasher") {
+      loadFlasherStatus();
+    }
+    if (tabName === "config" && !state.configLoaded) {
+      loadConfig();
+    }
+    if (tabName === "logs" && state.logs.length === 0) {
+      loadLogs();
+    }
+  }
+
+  function initTabs() {
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+    tabs.forEach((btn, idx) => {
+      btn.addEventListener("click", () => selectTab(btn.dataset.tab));
+      btn.addEventListener("keydown", (e) => {
+        let nextIdx = -1;
+        if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+        else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = tabs.length - 1;
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          tabs[nextIdx].focus();
+          selectTab(tabs[nextIdx].dataset.tab);
+        }
+      });
+    });
+
+    const initial = window.location.hash.replace(/^#/, "");
+    if (["selfcare", "wifi", "flasher", "config", "logs"].includes(initial)) {
+      selectTab(initial, false);
+    }
+  }
+
+  // ==================== FORMATTERS ====================
+  function fmtFreqMHz(hz) {
+    if (!hz || hz <= 0) return "—";
+    return (hz / 1e6).toFixed(4);
+  }
+
+  function fmtUptime(sec) {
+    if (!sec || sec < 0) return "0m";
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (d > 0) return `${d}d ${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m`;
+    if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+    return `${m}m ${sec % 60}s`;
+  }
+
+  function fmtDuration(sec) {
+    if (!sec || sec < 0) return "00:00.0";
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, "0")}:${s.toFixed(1).padStart(4, "0")}`;
+  }
+
+  function fmtShortDuration(sec) {
+    if (sec == null || Number.isNaN(sec)) return "—";
+    return `${sec.toFixed(1)}s`;
+  }
+
+  function fmtClock(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+
+  function berClass(ber) {
+    if (ber == null || Number.isNaN(ber)) return "";
+    if (ber <= 1.0) return "ber-good";
+    if (ber <= 3.0) return "ber-warn";
+    return "ber-bad";
+  }
+
+  const regionNames = (() => {
+    try {
+      return typeof Intl !== "undefined" && Intl.DisplayNames
+        ? new Intl.DisplayNames(["en"], { type: "region" })
+        : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  function countryDisplayName(code) {
+    if (!code || code.length !== 2) return "";
+    const up = code.toUpperCase();
+    if (regionNames) {
+      try {
+        const name = regionNames.of(up);
+        if (name) return name;
+      } catch {
+        // ignore unknown region codes
+      }
+    }
+    return up;
+  }
+
+  function countryFlagEmoji(code) {
+    if (!code || !/^[A-Za-z]{2}$/.test(code)) return "";
+    const up = code.toUpperCase();
+    return String.fromCodePoint(
+      0x1F1E6 + (up.charCodeAt(0) - 65),
+      0x1F1E6 + (up.charCodeAt(1) - 65)
+    );
+  }
+
+  function makeFlagNode(code) {
+    const flag = countryFlagEmoji(code);
+    if (!flag) return null;
+    const up = code.toUpperCase();
+    const label = countryDisplayName(up);
+    const span = document.createElement("span");
+    span.className = "flag-icon";
+    span.textContent = flag;
+    span.setAttribute("role", "img");
+    span.setAttribute("aria-label", label || up);
+    span.title = label && label !== up ? `${label} (${up})` : up;
+    return span;
+  }
+
+  function validCallsignLink(cs) {
+    return cs && /^[A-Z0-9/-]{3,16}$/i.test(cs) && cs !== "N0CALL";
+  }
+
+  function makeCallsignNode(callsign, srcId) {
+    const label = callsign || (srcId ? String(srcId) : "—");
+    if (validCallsignLink(callsign)) {
+      const a = document.createElement("a");
+      a.href = `https://www.qrz.com/db/${encodeURIComponent(callsign)}`;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = callsign;
+      return a;
+    }
+    const span = document.createElement("span");
+    span.textContent = label;
+    return span;
+  }
+
+  function activeSimplexSlot(mod) {
+    if (!mod || mod.duplex !== false) return 0; // 0 = duplex (both TS1 & TS2)
+    return mod.slot1 && !mod.slot2 ? 1 : 2;
+  }
+
+  let lastSlotAdaptKey = "";
+
+  function adaptSimplexUI(mod) {
+    const simplexSlot = activeSimplexSlot(mod);
+    const key = simplexSlot === 0 ? "duplex" : `simplex-${simplexSlot}`;
+    if (key === lastSlotAdaptKey) return;
+    lastSlotAdaptKey = key;
+
+    const showTS1 = simplexSlot === 0 || simplexSlot === 1;
+    const showTS2 = simplexSlot === 0 || simplexSlot === 2;
+    const isDuplex = simplexSlot === 0;
+
+    // Dashboard live slot cards
+    const c1 = $("slot-card-1");
+    const c2 = $("slot-card-2");
+    if (c1) c1.hidden = !showTS1;
+    if (c2) c2.hidden = !showTS2;
+
+    // BrandMeister Self-Care quick buttons & default slot
+    const toggle = (id, show) => {
+      const el = $(id);
+      if (el) el.hidden = !show;
+    };
+    toggle("btn-bm-drop-dyn-1", showTS1);
+    toggle("btn-bm-drop-dyn-2", showTS2);
+    toggle("btn-bm-drop-dyn-0", isDuplex);
+    toggle("btn-bm-drop-qso-1", showTS1);
+    toggle("btn-bm-drop-qso-2", showTS2);
+
+    // TGIF Self-Care slot boxes
+    const tgifBoxes = document.querySelectorAll(".tgif-slot-box");
+    if (tgifBoxes.length >= 2) {
+      tgifBoxes[0].hidden = !showTS1;
+      tgifBoxes[1].hidden = !showTS2;
+    }
+
+    // Auto-select configured simplex slot in Self-Care dropdowns
+    if (!isDuplex) {
+      const val = String(simplexSlot);
+      const bmSel = $("bm-slot");
+      const tgifSel = $("tgif-slot");
+      if (bmSel) bmSel.value = val;
+      if (tgifSel) tgifSel.value = val;
+    }
+  }
+
+  // ==================== HEADER & SLOTS RENDERING ====================
+  function renderHeader(st) {
+    const sys = st.system || {};
+    const mod = st.modem || {};
+
+    $("hdr-callsign").textContent = sys.callsign || "N0CALL";
+    $("hdr-dmrid").textContent = sys.dmr_id ? String(sys.dmr_id) : "—";
+    $("hdr-mode").textContent = mod.duplex ? "DMR DUPLEX" : "DMR SIMPLEX";
+    $("hdr-cc").textContent = `CC ${mod.color_code ?? 1}`;
+    $("hdr-freqs").textContent = `RX ${fmtFreqMHz(mod.rx_freq_hz)} / TX ${fmtFreqMHz(mod.tx_freq_hz)} MHz`;
+    adaptSimplexUI(mod);
+
+    const modemDot = $("hdr-modem-dot");
+    const modemTxt = $("hdr-modem-text");
+    const modemDd = $("hdr-modem");
+    if (mod.connected) {
+      modemDot.className = "dot dot-ok";
+      const shortFw = (mod.firmware || "Connected").split(" ").slice(0, 2).join(" ");
+      modemTxt.textContent = shortFw;
+      modemDd.title = `${mod.firmware || "Modem connected"} (${mod.port || "uart"})`;
+    } else {
+      modemDot.className = "dot dot-err";
+      modemTxt.textContent = "Offline";
+      modemDd.title = mod.port ? `Disconnected (${mod.port})` : "Modem disconnected";
+    }
+
+    $("hdr-ip").textContent = sys.ip_address || "—";
+
+    const tempEl = $("hdr-temp");
+    if (sys.cpu_temp_c > 0) {
+      tempEl.textContent = `${sys.cpu_temp_c.toFixed(1)}°C`;
+      tempEl.className = sys.cpu_temp_c >= 75 ? "ber-bad" : sys.cpu_temp_c >= 65 ? "ber-warn" : "";
+    } else {
+      tempEl.textContent = "—";
+      tempEl.className = "";
+    }
+
+    const procMB = sys.proc_mem_mb ? sys.proc_mem_mb.toFixed(1) : "—";
+    const sysMem = sys.mem_total_mb > 0 ? ` (${Math.round(sys.mem_used_mb)}/${Math.round(sys.mem_total_mb)}M)` : "";
+    $("hdr-ram").textContent = `${procMB} MB${sysMem}`;
+    $("hdr-uptime").textContent = fmtUptime(sys.uptime_sec);
+
+    const ver = sys.version ? `MonsDVM ${sys.version}` : "MonsDVM";
+    $("hdr-version").textContent = sys.hostname ? `${ver} · ${sys.hostname}` : ver;
+
+    const dmrCount = sys.dmr_id_count != null ? sys.dmr_id_count.toLocaleString() : "—";
+    $("dmrid-count-badge").textContent = `DMR IDs: ${dmrCount}`;
+    $("admin-dmrid-count").textContent = dmrCount;
+
+    const oledName = sys.oled_type === 6 ? '128×64 SH1106 1.3"' : '128×64 SSD1306 0.96"';
+    $("oled-model").textContent = sys.oled_enabled === false ? `${oledName} (virtual)` : oledName;
+
+    const fsBadge = $("fs-badge");
+    if (fsBadge) {
+      if (sys.fs_read_only === true) {
+        fsBadge.dataset.ro = "true";
+        fsBadge.textContent = "SD RO";
+        fsBadge.title = sys.fs_mode
+          ? `${sys.fs_mode} — SD card protected, logs in RAM`
+          : "Read-Only root — SD card protected, logs in RAM";
+      } else {
+        fsBadge.dataset.ro = "false";
+        fsBadge.textContent = "RW";
+        fsBadge.title = sys.fs_mode
+          ? `Filesystem mode: ${sys.fs_mode}`
+          : "Read-Write filesystem";
+      }
+    }
+  }
+
+  function renderSlot(slotIdx, slot) {
+    const num = slotIdx + 1;
+    const card = $(`slot-card-${num}`);
+    const stateEl = $(`slot${num}-state`);
+    const netEl = $(`slot${num}-network`);
+    const callEl = $(`slot${num}-callsign`);
+    const nameEl = $(`slot${num}-name`);
+    const targetEl = $(`slot${num}-target`);
+    const flcoEl = $(`slot${num}-flco`);
+    const aliasEl = $(`slot${num}-alias`);
+    const berEl = $(`slot${num}-ber`);
+    const lossEl = $(`slot${num}-loss`);
+    const rssiEl = $(`slot${num}-rssi`);
+    const durEl = $(`slot${num}-dur`);
+
+    if (!slot || !slot.active) {
+      card.dataset.state = "idle";
+      stateEl.textContent = "LISTENING";
+      netEl.hidden = true;
+      callEl.textContent = "Idle";
+      nameEl.textContent = "Waiting for RF or network traffic";
+      targetEl.textContent = "—";
+      flcoEl.textContent = "Standby";
+      aliasEl.textContent = "\u00A0";
+      berEl.textContent = "—";
+      berEl.className = "";
+      lossEl.textContent = "—";
+      rssiEl.textContent = "—";
+      durEl.textContent = "00:00.0";
+      return;
+    }
+
+    const isRF = slot.direction === "RF";
+    card.dataset.state = isRF ? "rf" : "net";
+    stateEl.textContent = isRF ? "RF RX" : "NET TX";
+
+    if (slot.network) {
+      netEl.textContent = slot.network;
+      netEl.hidden = false;
+    } else {
+      netEl.hidden = true;
+    }
+
+    const flagNode = makeFlagNode(slot.src_country);
+    const csNode = makeCallsignNode(slot.src_callsign, slot.src_id);
+    if (flagNode) {
+      callEl.replaceChildren(flagNode, csNode);
+    } else {
+      callEl.replaceChildren(csNode);
+    }
+    const parts = [];
+    if (slot.src_name) parts.push(slot.src_name);
+    if (slot.src_id) parts.push(`#${slot.src_id}`);
+    nameEl.textContent = parts.join(" · ") || "Unknown";
+
+    const isPriv = slot.flco === "Private";
+    targetEl.textContent = slot.dst_id ? `${isPriv ? "PC" : "TG"} ${slot.dst_id}` : "—";
+    flcoEl.textContent = slot.dst_name
+      ? `${slot.dst_name} · ${slot.flco || "Group"}`
+      : (slot.flco || "Group");
+    aliasEl.textContent = slot.talker_alias ? `TA: ${slot.talker_alias}` : "\u00A0";
+
+    berEl.textContent = `${(slot.ber ?? 0).toFixed(1)}%`;
+    berEl.className = berClass(slot.ber ?? 0);
+    lossEl.textContent = `${(slot.loss ?? 0).toFixed(1)}%`;
+    rssiEl.textContent = slot.rssi ? `${slot.rssi} dBm` : "—";
+
+    const dur = computeLiveDuration(slot);
+    durEl.textContent = fmtDuration(dur);
+  }
+
+  function computeLiveDuration(slot) {
+    if (!slot || !slot.active) return 0;
+    if (slot.started_at) {
+      const startMs = Date.parse(slot.started_at);
+      if (!Number.isNaN(startMs)) {
+        const elapsed = (Date.now() - startMs) / 1000;
+        if (elapsed >= 0 && elapsed < 7200) {
+          return Math.max(elapsed, slot.duration_sec || 0);
+        }
+      }
+    }
+    return slot.duration_sec || 0;
+  }
+
+  function startSlotDurationTicker() {
+    setInterval(() => {
+      if (!state.status || !state.status.slots) return;
+      for (let i = 0; i < 2; i++) {
+        const slot = state.status.slots[i];
+        if (slot && slot.active) {
+          $(`slot${i + 1}-dur`).textContent = fmtDuration(computeLiveDuration(slot));
+        }
+      }
+    }, 200);
+  }
+
+  // ==================== VIRTUAL OLED MIRROR ====================
+  function decodeBase64Bytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function drawOLED(bytes) {
+    if (!bytes || bytes.length < 1024) return;
+    state.oledBytes = bytes;
+    const canvas = $("oled-canvas");
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(128, 64);
+    const data = img.data;
+    const [r, g, b] = PHOSPHORS[state.oledPhosphor] || PHOSPHORS.cyan;
+
+    // SSD1306/SH1106 native page layout: 8 pages x 128 columns, bit 0 = top pixel
+    for (let page = 0; page < 8; page++) {
+      const pageBase = page * 128;
+      const yBase = page * 8;
+      for (let x = 0; x < 128; x++) {
+        const col = bytes[pageBase + x];
+        for (let bit = 0; bit < 8; bit++) {
+          const on = (col & (1 << bit)) !== 0;
+          const idx = ((yBase + bit) * 128 + x) * 4;
+          if (on) {
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = 255;
+          } else {
+            data[idx] = 2;
+            data[idx + 1] = 5;
+            data[idx + 2] = 10;
+            data[idx + 3] = 255;
+          }
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function initOLEDControls() {
+    const canvas = $("oled-canvas");
+    const bezel = $("oled-bezel");
+    document.querySelectorAll("[data-oled-scale]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-oled-scale]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        canvas.classList.toggle("scale-2", btn.dataset.oledScale === "2");
+        canvas.classList.toggle("scale-3", btn.dataset.oledScale === "3");
+      });
+    });
+    $("oled-phosphor").addEventListener("change", (e) => {
+      state.oledPhosphor = e.target.value;
+      bezel.dataset.phosphor = state.oledPhosphor;
+      if (state.oledBytes) drawOLED(state.oledBytes);
+    });
+  }
+
+  // ==================== DMR NETWORKS ====================
+  function renderNetworks(networks) {
+    const list = $("networks-list");
+    const summary = $("networks-summary");
+    const items = Array.isArray(networks) ? networks : [];
+
+    const connectedCount = items.filter((n) => n.connected).length;
+    const enabledCount = items.filter((n) => n.enabled).length;
+    summary.textContent = items.length === 0
+      ? "No networks configured"
+      : `${connectedCount}/${enabledCount} enabled masters connected (${items.length} total)`;
+
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "No DMR networks configured. Add one in the Configuration tab.";
+      list.replaceChildren(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const net of items) {
+      const row = document.createElement("div");
+      row.className = "net-row";
+
+      const info = document.createElement("div");
+      info.className = "net-info";
+
+      const titleLine = document.createElement("div");
+      titleLine.className = "net-title-line";
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "net-name";
+      nameEl.textContent = net.name;
+      titleLine.appendChild(nameEl);
+
+      const pill = document.createElement("span");
+      let pillCls = "state-down";
+      let pillLabel = net.state || "disconnected";
+      if (!net.enabled) {
+        pillCls = "state-disabled";
+        pillLabel = "disabled";
+      } else if (net.connected || net.state === "connected") {
+        pillCls = "state-connected";
+        pillLabel = "connected";
+      } else if (net.state === "authenticating" || net.state === "configuring") {
+        pillCls = "state-pending";
+      }
+      pill.className = `state-pill ${pillCls}`;
+      pill.textContent = pillLabel;
+      if (net.last_error) pill.title = net.last_error;
+      titleLine.appendChild(pill);
+
+      if (net.slot1_tg) {
+        const tg1 = document.createElement("span");
+        tg1.className = "pill pill-cc mono";
+        tg1.textContent = net.slot1_tg_name
+          ? `TS1 TG ${net.slot1_tg} · ${net.slot1_tg_name}`
+          : `TS1 TG ${net.slot1_tg}`;
+        if (net.slot1_tg_name) tg1.title = net.slot1_tg_name;
+        titleLine.appendChild(tg1);
+      }
+      if (net.slot2_tg) {
+        const tg2 = document.createElement("span");
+        tg2.className = "pill pill-cc mono";
+        tg2.textContent = net.slot2_tg_name
+          ? `TS2 TG ${net.slot2_tg} · ${net.slot2_tg_name}`
+          : `TS2 TG ${net.slot2_tg}`;
+        if (net.slot2_tg_name) tg2.title = net.slot2_tg_name;
+        titleLine.appendChild(tg2);
+      }
+
+      const hostEl = document.createElement("div");
+      hostEl.className = "net-host mono";
+      hostEl.textContent = `${net.address}:${net.port}`;
+
+      const statsEl = document.createElement("div");
+      statsEl.className = "net-stats mono";
+      const rttTxt = net.connected && net.rtt_ms > 0 ? `${net.rtt_ms.toFixed(1)} ms` : "—";
+      statsEl.textContent = `Ping ${rttTxt} · TX ${(net.tx_frames || 0).toLocaleString()} · RX ${(net.rx_frames || 0).toLocaleString()}`;
+
+      info.append(titleLine, hostEl, statsEl);
+
+      const actions = document.createElement("div");
+      actions.className = "net-actions";
+
+      const simSlot = activeSimplexSlot(state.status && state.status.modem);
+      if (simSlot === 0 || simSlot === 1) {
+        const unlink1 = document.createElement("button");
+        unlink1.type = "button";
+        unlink1.className = "btn btn-secondary btn-sm mono";
+        unlink1.textContent = "Unlink TS1";
+        unlink1.title = "Send TG 4000 unlink on Timeslot 1";
+        unlink1.disabled = !net.enabled;
+        unlink1.addEventListener("click", () => unlinkNetwork(net.name, 1, unlink1));
+        actions.appendChild(unlink1);
+      }
+
+      if (simSlot === 0 || simSlot === 2) {
+        const unlink2 = document.createElement("button");
+        unlink2.type = "button";
+        unlink2.className = "btn btn-secondary btn-sm mono";
+        unlink2.textContent = "Unlink TS2";
+        unlink2.title = "Send TG 4000 unlink on Timeslot 2";
+        unlink2.disabled = !net.enabled;
+        unlink2.addEventListener("click", () => unlinkNetwork(net.name, 2, unlink2));
+        actions.appendChild(unlink2);
+      }
+
+      const sw = document.createElement("label");
+      sw.className = "switch";
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.setAttribute("role", "switch");
+      chk.checked = Boolean(net.enabled);
+      chk.setAttribute("aria-label", `Enable ${net.name}`);
+      chk.addEventListener("change", () => toggleNetwork(net.name, chk.checked, chk));
+      sw.appendChild(chk);
+
+      actions.appendChild(sw);
+      row.append(info, actions);
+      frag.appendChild(row);
+    }
+    list.replaceChildren(frag);
+  }
+
+  async function toggleNetwork(name, enabled, inputEl) {
+    inputEl.disabled = true;
+    try {
+      await apiJSON(`/api/networks/${encodeURIComponent(name)}/toggle`, {
+        method: "POST",
+        body: JSON.stringify({ enabled }),
+      });
+      showToast(`${name} ${enabled ? "enabled" : "disabled"}`, "ok");
+      refreshStatus();
+    } catch (err) {
+      inputEl.checked = !enabled;
+      showToast(`Toggle ${name} failed: ${err.message}`, "err");
+    } finally {
+      inputEl.disabled = false;
+    }
+  }
+
+  async function unlinkNetwork(name, slot, btn) {
+    btn.disabled = true;
+    try {
+      await apiJSON(`/api/networks/${encodeURIComponent(name)}/unlink`, {
+        method: "POST",
+        body: JSON.stringify({ slot }),
+      });
+      showToast(`Sent TG 4000 unlink to ${name} (TS${slot})`, "ok");
+    } catch (err) {
+      showToast(`Unlink ${name} TS${slot} failed: ${err.message}`, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ==================== LAST HEARD TABLE ====================
+  function renderLastHeard() {
+    const tbody = $("lh-tbody");
+    const isSimple = document.body.classList.contains("simple-home");
+    const lhHead = $("lh-heading");
+    if (lhHead) lhHead.textContent = isSimple ? "Last 10 Heard" : "Last Heard";
+
+    const q = isSimple ? "" : state.lhSearch.trim().toLowerCase();
+    let filtered = state.lastHeard.filter((row) => {
+      if (!isSimple && state.lhFilter !== "ALL" && row.direction !== state.lhFilter) return false;
+      if (!q) return true;
+      const countryLabel = row.src_country ? `${row.src_country} ${countryDisplayName(row.src_country)}` : "";
+      const hay = `${row.src_callsign || ""} ${row.src_id || ""} ${row.src_name || ""} ${countryLabel} ${row.talker_alias || ""} ${row.dst_id || ""} ${row.dst_name || ""} ${row.network || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+    if (isSimple && filtered.length > 10) {
+      filtered = filtered.slice(0, 10);
+    }
+
+    $("lh-count").textContent = String(filtered.length);
+
+    if (filtered.length === 0) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 11;
+      td.className = "empty-cell";
+      td.textContent = state.lastHeard.length === 0
+        ? "No transmissions recorded yet."
+        : "No transmissions match the current filter.";
+      tr.appendChild(td);
+      tbody.replaceChildren(tr);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const row of filtered) {
+      const tr = document.createElement("tr");
+      if (row.active) tr.className = "row-active";
+
+      const tdTime = document.createElement("td");
+      tdTime.className = "mono";
+      tdTime.textContent = fmtClock(row.timestamp);
+
+      const tdSlot = document.createElement("td");
+      tdSlot.className = "mono";
+      tdSlot.textContent = `TS${row.slot}`;
+
+      const tdDir = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = `dir-badge ${row.direction === "RF" ? "dir-rf" : "dir-net"}`;
+      badge.textContent = row.direction || "—";
+      tdDir.appendChild(badge);
+
+      const tdCall = document.createElement("td");
+      tdCall.className = "mono lh-call-cell";
+      const rowFlag = makeFlagNode(row.src_country);
+      if (rowFlag) tdCall.appendChild(rowFlag);
+      tdCall.appendChild(makeCallsignNode(row.src_callsign, row.src_id));
+
+      const tdName = document.createElement("td");
+      const nameParts = [];
+      if (row.src_name) nameParts.push(row.src_name);
+      if (row.talker_alias && row.talker_alias !== row.src_name) nameParts.push(`"${row.talker_alias}"`);
+      tdName.textContent = nameParts.join(" · ") || "—";
+
+      const tdTarget = document.createElement("td");
+      const prefix = row.flco === "Private" ? "PC" : "TG";
+      const tgIdSpan = document.createElement("div");
+      tgIdSpan.className = "mono tg-cell-id";
+      tgIdSpan.textContent = `${prefix} ${row.dst_id}`;
+      tdTarget.appendChild(tgIdSpan);
+      if (row.dst_name) {
+        const tgNameSpan = document.createElement("div");
+        tgNameSpan.className = "tg-cell-name";
+        tgNameSpan.textContent = row.dst_name;
+        tdTarget.appendChild(tgNameSpan);
+      }
+
+      const tdNet = document.createElement("td");
+      tdNet.textContent = row.network || (row.direction === "RF" ? "Local RF" : "—");
+
+      const tdDur = document.createElement("td");
+      tdDur.className = "mono num";
+      tdDur.textContent = row.active ? "LIVE" : fmtShortDuration(row.duration_sec);
+
+      const tdLoss = document.createElement("td");
+      tdLoss.className = "mono num";
+      tdLoss.textContent = `${(row.loss_percent ?? 0).toFixed(1)}%`;
+
+      const tdBer = document.createElement("td");
+      tdBer.className = `mono num ${berClass(row.ber_percent ?? 0)}`;
+      tdBer.textContent = `${(row.ber_percent ?? 0).toFixed(1)}%`;
+
+      const tdRssi = document.createElement("td");
+      tdRssi.className = "mono num";
+      tdRssi.textContent = row.rssi_dbm ? `${row.rssi_dbm} dBm` : "—";
+
+      tr.append(tdTime, tdSlot, tdDir, tdCall, tdName, tdTarget, tdNet, tdDur, tdLoss, tdBer, tdRssi);
+      frag.appendChild(tr);
+    }
+    tbody.replaceChildren(frag);
+  }
+
+  function upsertLastHeard(entry) {
+    if (!entry) return;
+    const idx = state.lastHeard.findIndex((e) => e.id === entry.id && entry.id !== 0);
+    if (idx >= 0) {
+      state.lastHeard[idx] = entry;
+    } else {
+      state.lastHeard.unshift(entry);
+      if (state.lastHeard.length > 100) state.lastHeard.length = 100;
+    }
+    renderLastHeard();
+  }
+
+  function initLastHeardControls() {
+    document.querySelectorAll("[data-lh-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-lh-filter]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.lhFilter = btn.dataset.lhFilter;
+        renderLastHeard();
+      });
+    });
+    $("lh-search").addEventListener("input", (e) => {
+      state.lhSearch = e.target.value;
+      renderLastHeard();
+    });
+  }
+
+  // ==================== FULL STATUS APPLY ====================
+  function applyStatus(st) {
+    if (!st) return;
+    state.status = st;
+    renderHeader(st);
+    if (Array.isArray(st.slots)) {
+      renderSlot(0, st.slots[0]);
+      renderSlot(1, st.slots[1]);
+    }
+    renderNetworks(st.networks || []);
+    if (Array.isArray(st.last_heard)) {
+      state.lastHeard = st.last_heard;
+      renderLastHeard();
+    }
+  }
+
+  // ==================== CONFIGURATION EDITOR ====================
+  async function loadConfig() {
+    const fb = $("cfg-feedback");
+    fb.textContent = "Loading…";
+    fb.className = "save-feedback";
+    try {
+      const [cfg, hw] = await Promise.all([
+        apiJSON("/api/config?redact=1"),
+        apiJSON("/api/hardware/presets").catch(() => null),
+      ]);
+      state.config = cfg;
+      state.configLoaded = true;
+      if (hw) {
+        populateHardwarePresets(hw);
+      }
+      populateConfigForm(cfg);
+      if (hw) {
+        const boardSel = $("cfg-hardware-select");
+        const dispSel = $("cfg-display-select");
+        if (boardSel && (cfg.modem?.hardware || hw.current_board)) {
+          boardSel.value = cfg.modem?.hardware || hw.current_board;
+        }
+        if (dispSel && (cfg.oled?.preset || hw.current_display)) {
+          dispSel.value = cfg.oled?.preset || hw.current_display;
+        }
+        updateHardwareSpecPreview();
+      }
+      fb.textContent = "";
+    } catch (err) {
+      fb.textContent = `Load failed: ${err.message}`;
+      fb.className = "save-feedback err";
+    }
+  }
+
+  function populateHardwarePresets(hw) {
+    state.hwPresets = hw;
+    state.hwBoardMap = new Map();
+    state.hwDisplayMap = new Map();
+
+    const boardSel = $("cfg-hardware-select");
+    const dispSel = $("cfg-display-select");
+    if (!boardSel || !dispSel) return;
+
+    boardSel.replaceChildren();
+    const byCat = new Map();
+    (hw.categories || []).forEach((c) => byCat.set(c, []));
+    (hw.boards || []).forEach((b) => {
+      state.hwBoardMap.set(b.id, b);
+      const list = byCat.get(b.category) || [];
+      list.push(b);
+      byCat.set(b.category, list);
+    });
+    byCat.forEach((boards, cat) => {
+      if (!boards.length) return;
+      const grp = document.createElement("optgroup");
+      grp.label = cat;
+      boards.forEach((b) => {
+        const opt = document.createElement("option");
+        opt.value = b.id;
+        opt.textContent = b.name;
+        grp.appendChild(opt);
+      });
+      boardSel.appendChild(grp);
+    });
+
+    dispSel.replaceChildren();
+    (hw.displays || []).forEach((d) => {
+      state.hwDisplayMap.set(d.id, d);
+      const opt = document.createElement("option");
+      opt.value = d.id;
+      opt.textContent = d.name;
+      dispSel.appendChild(opt);
+    });
+  }
+
+  function updateHardwareSpecPreview() {
+    const boardSel = $("cfg-hardware-select");
+    const dispSel = $("cfg-display-select");
+    if (!boardSel || !dispSel) return;
+    const b = state.hwBoardMap.get(boardSel.value);
+    const badge = $("hw-display-mode-badge");
+    if (b) {
+      $("hw-spec-mode").textContent = b.duplex ? "DUPLEX (TS1+TS2)" : "SIMPLEX (TS2)";
+      $("hw-spec-port").textContent = `Port: ${b.port || "—"}`;
+      $("hw-spec-baud").textContent = `Baud: ${b.speed || "—"}`;
+      $("hw-spec-tcxo").textContent = `TCXO: ${b.tcxo || "N/A"}`;
+      $("hw-spec-flash").textContent = `Flash: ${b.flash_method || "manual"}${b.firmware_target ? " (" + b.firmware_target + ")" : ""}`;
+      $("hw-spec-desc").textContent = b.description || "";
+      if (badge) {
+        const isDefault = !b.default_display || dispSel.value === b.default_display;
+        badge.textContent = isDefault ? "Board Default" : "Custom LCD";
+      }
+    }
+  }
+
+  function previewBoardIntoForm(board) {
+    if (!board || board.id === "custom") return;
+    $("cfg-modem-protocol").value = board.protocol || "uart";
+    if (board.port) $("cfg-modem-port").value = board.port;
+    if (board.speed) $("cfg-modem-speed").value = String(board.speed);
+    $("cfg-modem-txinvert").checked = Boolean(board.tx_invert);
+    $("cfg-modem-rxinvert").checked = Boolean(board.rx_invert);
+    $("cfg-modem-pttinvert").checked = Boolean(board.ptt_invert);
+    $("cfg-modem-txdelay").value = board.tx_delay ?? 100;
+    $("cfg-modem-rxlevel").value = board.rx_level ?? 50;
+    $("cfg-modem-txlevel").value = board.tx_level ?? 50;
+    $("cfg-modem-dmrtxlevel").value = board.dmr_tx_level ?? 50;
+    $("cfg-modem-rflevel").value = board.rf_level ?? 100;
+    $("cfg-modem-dmrdelay").value = board.dmr_delay ?? 0;
+
+    $("cfg-duplex").checked = Boolean(board.duplex);
+    $("cfg-dmr-slot1").checked = Boolean(board.slot1);
+    $("cfg-dmr-slot2").checked = Boolean(board.slot2);
+    if (!board.duplex && $("cfg-rx-mhz").value) {
+      $("cfg-tx-mhz").value = $("cfg-rx-mhz").value;
+    }
+
+    if (board.boot0_pin) $("cfg-flasher-boot0").value = board.boot0_pin;
+    if (board.reset_pin) $("cfg-flasher-reset").value = board.reset_pin;
+    if (board.boot0_pin || board.reset_pin) {
+      $("cfg-flasher-autoswap").checked = Boolean(board.auto_swap_polarity);
+    }
+
+    if (board.default_display) {
+      const dispSel = $("cfg-display-select");
+      if (dispSel) {
+        dispSel.value = board.default_display;
+        previewDisplayIntoForm(state.hwDisplayMap.get(board.default_display));
+      }
+    }
+  }
+
+  function previewDisplayIntoForm(disp) {
+    if (!disp || disp.id === "custom") return;
+    $("cfg-oled-enable").checked = Boolean(disp.enable);
+    if (disp.type) $("cfg-oled-type").value = String(disp.type);
+    if (disp.i2c_bus) $("cfg-oled-bus").value = disp.i2c_bus;
+    if (disp.i2c_address) $("cfg-oled-addr").value = "0x" + disp.i2c_address.toString(16).toUpperCase();
+    $("cfg-oled-rotate").checked = Boolean(disp.rotate);
+    $("cfg-oled-invert").checked = Boolean(disp.invert);
+    $("cfg-oled-scroll").checked = Boolean(disp.scroll);
+    $("cfg-oled-logo").checked = Boolean(disp.logo_screensaver);
+  }
+
+  async function runHardwareDetect() {
+    const btn = $("btn-hw-detect");
+    const banner = $("hw-detect-result");
+    if (!btn || !banner) return;
+    btn.disabled = true;
+    banner.hidden = false;
+    banner.textContent = "Probing serial ports (115200 / 460800 / 230400 baud)...";
+    try {
+      const data = await apiJSON("/api/hardware/detect", { method: "POST" });
+      const list = Array.isArray(data.detected) ? data.detected : [];
+      if (!list.length) {
+        banner.textContent = "No MMDVM modem responded on detected serial ports.";
+        return;
+      }
+      const first = list[0];
+      const match = first.matched_board;
+      if (match) {
+        $("cfg-hardware-select").value = match.id;
+        previewBoardIntoForm(match);
+        updateHardwareSpecPreview();
+        banner.textContent = `Detected on ${first.port} @ ${first.speed} baud: ${match.name} — FW: ${first.firmware}`;
+      } else {
+        banner.textContent = `Detected on ${first.port} @ ${first.speed} baud (v${first.protocol_version}): ${first.firmware}`;
+      }
+    } catch (err) {
+      banner.textContent = `Detection failed: ${err.message}`;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function applySelectedHardware() {
+    const boardId = $("cfg-hardware-select")?.value || "";
+    const displayId = $("cfg-display-select")?.value || "";
+    const keepOffsets = Boolean($("cfg-hw-keep-offsets")?.checked);
+    const btn = $("btn-hw-apply");
+    const fb = $("cfg-feedback");
+    if (!boardId && !displayId) return;
+    btn.disabled = true;
+    fb.textContent = "Applying hardware preset & restarting engine...";
+    fb.className = "save-feedback";
+    try {
+      await apiJSON("/api/hardware/apply", {
+        method: "POST",
+        body: JSON.stringify({
+          board_id: boardId,
+          display_id: displayId,
+          preserve_offsets: keepOffsets,
+          preserve_display: false,
+        }),
+      });
+      fb.textContent = "Hardware & LCD applied!";
+      fb.className = "save-feedback ok";
+      await loadConfig();
+      refreshStatus();
+    } catch (err) {
+      fb.textContent = `Apply failed: ${err.message}`;
+      fb.className = "save-feedback err";
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function populateConfigForm(cfg) {
+    const g = cfg.general || {};
+    const info = cfg.info || {};
+    const m = cfg.modem || {};
+    const d = cfg.dmr || {};
+    const o = cfg.oled || {};
+    const w = cfg.web || {};
+    const wf = cfg.wifi || {};
+    const fl = cfg.flasher || {};
+    const l = cfg.log || {};
+
+    $("cfg-callsign").value = g.callsign || "";
+    $("cfg-general-id").value = g.id || "";
+    $("cfg-timeout").value = g.timeout ?? 240;
+    $("cfg-duplex").checked = Boolean(g.duplex);
+    $("cfg-rf-mode-hang").value = g.rf_mode_hang ?? 300;
+    $("cfg-net-mode-hang").value = g.net_mode_hang ?? 300;
+
+    $("cfg-rx-mhz").value = info.rx_frequency ? (info.rx_frequency / 1e6).toFixed(6) : "";
+    $("cfg-tx-mhz").value = info.tx_frequency ? (info.tx_frequency / 1e6).toFixed(6) : "";
+    $("cfg-power").value = info.power ?? 1;
+    $("cfg-lat").value = info.latitude ?? 0;
+    $("cfg-lon").value = info.longitude ?? 0;
+    $("cfg-height").value = info.height ?? 0;
+    $("cfg-location").value = info.location || "";
+    $("cfg-description").value = info.description || "";
+    $("cfg-url").value = info.url || "";
+
+    $("cfg-modem-protocol").value = m.protocol || "uart";
+    $("cfg-modem-port").value = m.port || "/dev/ttyAMA0";
+    $("cfg-modem-speed").value = String(m.speed || 115200);
+    $("cfg-modem-txdelay").value = m.tx_delay ?? 100;
+    $("cfg-modem-rxoffset").value = m.rx_offset ?? 0;
+    $("cfg-modem-txoffset").value = m.tx_offset ?? 0;
+    $("cfg-modem-dmrdelay").value = m.dmr_delay ?? 0;
+    $("cfg-modem-rxlevel").value = m.rx_level ?? 50;
+    $("cfg-modem-txlevel").value = m.tx_level ?? 50;
+    $("cfg-modem-dmrtxlevel").value = m.dmr_tx_level ?? 50;
+    $("cfg-modem-rflevel").value = m.rf_level ?? 100;
+    $("cfg-modem-rxdc").value = m.rx_dc_offset ?? 0;
+    $("cfg-modem-txdc").value = m.tx_dc_offset ?? 0;
+    $("cfg-modem-rssi").value = m.rssi_mapping_file || "";
+    $("cfg-modem-rxinvert").checked = Boolean(m.rx_invert);
+    $("cfg-modem-txinvert").checked = Boolean(m.tx_invert);
+    $("cfg-modem-pttinvert").checked = Boolean(m.ptt_invert);
+    $("cfg-modem-cos").checked = Boolean(m.use_cos_as_lockout);
+    $("cfg-modem-trace").checked = Boolean(m.trace);
+    $("cfg-modem-debug").checked = Boolean(m.debug);
+
+    $("cfg-dmr-enable").checked = Boolean(d.enable);
+    $("cfg-dmr-id").value = d.id || g.id || "";
+    $("cfg-dmr-cc").value = d.color_code ?? 1;
+    $("cfg-dmr-selfonly").checked = Boolean(d.self_only);
+    $("cfg-dmr-slot1").checked = Boolean(d.slot1);
+    $("cfg-dmr-slot2").checked = Boolean(d.slot2);
+    $("cfg-dmr-embedded").checked = Boolean(d.embedded_lc_only);
+    $("cfg-dmr-dumpta").checked = Boolean(d.dump_ta_data);
+    $("cfg-dmr-jitter").value = d.jitter ?? 360;
+    $("cfg-dmr-callhang").value = d.call_hang ?? 3;
+    $("cfg-dmr-txhang").value = d.tx_hang ?? 4;
+    $("cfg-dmr-modehang").value = d.mode_hang ?? 20;
+    $("cfg-dmr-rftimeout").value = d.rf_timeout ?? 20;
+    $("cfg-dmr-nettimeout").value = d.net_timeout ?? 20;
+    $("cfg-dmr-ovcm").value = String(d.ovcm ?? 0);
+    $("cfg-dmr-idfile").value = d.dmr_id_file || "";
+    $("cfg-dmr-idurl").value = d.dmr_id_url || "https://radioid.net/static/user.csv";
+    $("cfg-dmr-reload").value = d.dmr_id_reload_hrs ?? 24;
+
+    $("cfg-oled-enable").checked = Boolean(o.enable);
+    $("cfg-oled-type").value = String(o.type || 3);
+    $("cfg-oled-bus").value = o.i2c_bus || "/dev/i2c-1";
+    $("cfg-oled-addr").value = "0x" + (o.i2c_address || 0x3c).toString(16).toUpperCase();
+    $("cfg-oled-bright").value = o.brightness ?? 0;
+    $("cfg-oled-rotate").checked = Boolean(o.rotate);
+    $("cfg-oled-invert").checked = Boolean(o.invert);
+    $("cfg-oled-scroll").checked = Boolean(o.scroll);
+    $("cfg-oled-logo").checked = Boolean(o.logo_screensaver);
+
+    $("cfg-web-addr").value = w.listen_addr || ":8080";
+    $("cfg-web-user").value = w.username || "";
+    $("cfg-web-pass").value = w.password || "";
+    $("cfg-web-bmkey").value = w.brandmeister_api_key || "";
+    $("cfg-log-level").value = l.level || "info";
+
+    $("cfg-wifi-iface").value = wf.interface || "wlan0";
+    $("cfg-wifi-conf").value = wf.conf_path || "/etc/wpa_supplicant/wpa_supplicant.conf";
+    $("cfg-flasher-path").value = fl.stm32flash_path || "";
+    $("cfg-flasher-boot0").value = fl.boot0_pin ?? 20;
+    $("cfg-flasher-reset").value = fl.reset_pin ?? 21;
+    $("cfg-flasher-autoswap").checked = fl.auto_swap_polarity !== false;
+
+    renderNetworkEditor(cfg.networks || []);
+  }
+
+  function renderNetworkEditor(networks) {
+    const container = $("cfg-networks-editor");
+    container.replaceChildren();
+    networks.forEach((net, idx) => {
+      container.appendChild(buildNetworkEditorCard(net, idx));
+    });
+  }
+
+  function buildNetworkEditorCard(net) {
+    const card = document.createElement("div");
+    card.className = "cfg-net-card";
+
+    const head = document.createElement("div");
+    head.className = "cfg-net-head";
+
+    const enLabel = document.createElement("label");
+    enLabel.className = "check-field";
+    const enChk = document.createElement("input");
+    enChk.type = "checkbox";
+    enChk.className = "net-f-enabled";
+    enChk.checked = Boolean(net.enabled);
+    const enText = document.createElement("strong");
+    enText.textContent = net.name || "New DMR Network";
+    enLabel.append(enChk, enText);
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "btn btn-danger btn-sm";
+    rmBtn.textContent = "Remove";
+    rmBtn.addEventListener("click", () => card.remove());
+    head.append(enLabel, rmBtn);
+
+    const grid = document.createElement("div");
+    grid.className = "cfg-net-grid";
+
+    const addField = (label, cls, type, val, extra = {}) => {
+      const f = document.createElement("label");
+      f.className = "field";
+      const sp = document.createElement("span");
+      sp.textContent = label;
+      const inp = document.createElement("input");
+      inp.type = type;
+      inp.className = `${cls} mono`;
+      inp.value = val ?? "";
+      Object.entries(extra).forEach(([k, v]) => { inp[k] = v; });
+      if (cls === "net-f-name") {
+        inp.addEventListener("input", () => { enText.textContent = inp.value || "Unnamed Network"; });
+      }
+      f.append(sp, inp);
+      grid.appendChild(f);
+    };
+
+    addField("Name", "net-f-name", "text", net.name || "", { required: true });
+    addField("Master Address", "net-f-address", "text", net.address || "");
+    addField("Port", "net-f-port", "number", net.port || 62031, { min: 1, max: 65535 });
+    addField("Password", "net-f-password", "password", net.password || "");
+    addField("Override DMR ID", "net-f-id", "number", net.id || "", { placeholder: "Use DMR.ID" });
+    addField("Local Port (0=auto)", "net-f-localport", "number", net.local_port || 0, { min: 0, max: 65535 });
+    addField("Options (RPTO)", "net-f-options", "text", net.options || "", { placeholder: "Optional" });
+    addField("TG List URL", "net-f-tgurl", "url", net.tg_list_url || "", { placeholder: "Auto (BM / TGIF / FreeDMR)" });
+
+    const passFlags = document.createElement("div");
+    passFlags.className = "check-row";
+    const mkChk = (label, cls, checked) => {
+      const l = document.createElement("label");
+      l.className = "check-field";
+      const c = document.createElement("input");
+      c.type = "checkbox";
+      c.className = cls;
+      c.checked = Boolean(checked);
+      const s = document.createElement("span");
+      s.textContent = label;
+      l.append(c, s);
+      passFlags.appendChild(l);
+    };
+    const passTG = net.pass_all_tg || [];
+    const passPC = net.pass_all_pc || [];
+    mkChk("Send Location", "net-f-location", net.location);
+    mkChk("PassAll TG TS1", "net-f-patg1", passTG.includes(1));
+    mkChk("PassAll TG TS2", "net-f-patg2", passTG.includes(2));
+    mkChk("PassAll PC TS1", "net-f-papc1", passPC.includes(1));
+    mkChk("PassAll PC TS2", "net-f-papc2", passPC.includes(2));
+    mkChk("Debug", "net-f-debug", net.debug);
+
+    // Rewrite Rules sub-editor
+    const rwBox = document.createElement("div");
+    rwBox.className = "rewrites-box";
+    const rwHead = document.createElement("div");
+    rwHead.className = "rewrites-head";
+    const rwTitle = document.createElement("span");
+    rwTitle.textContent = "Rewrite Rules (Type · FromSlot · FromID · ToSlot · ToID · Range)";
+    const rwAdd = document.createElement("button");
+    rwAdd.type = "button";
+    rwAdd.className = "btn btn-secondary btn-sm";
+    rwAdd.textContent = "+ Add Rule";
+    const rwList = document.createElement("div");
+    rwList.className = "rewrites-list";
+    rwAdd.addEventListener("click", () => {
+      rwList.appendChild(buildRewriteRow("tg", { from_slot: 2, from_id: 9, to_slot: 2, to_id: 9, range: 1 }));
+    });
+    rwHead.append(rwTitle, rwAdd);
+
+    const pushRules = (kind, arr) => {
+      (arr || []).forEach((r) => rwList.appendChild(buildRewriteRow(kind, r)));
+    };
+    pushRules("tg", net.tg_rewrites);
+    pushRules("pc", net.pc_rewrites);
+    pushRules("type", net.type_rewrites);
+    pushRules("src", net.src_rewrites);
+
+    rwBox.append(rwHead, rwList);
+    card.append(head, grid, passFlags, rwBox);
+    return card;
+  }
+
+  function buildRewriteRow(kind, rule) {
+    const row = document.createElement("div");
+    row.className = "rewrite-row";
+
+    const sel = document.createElement("select");
+    sel.className = "rw-kind";
+    [["tg", "TGRewrite"], ["pc", "PCRewrite"], ["type", "TypeRewrite"], ["src", "SrcRewrite"]].forEach(([v, lbl]) => {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = lbl;
+      if (v === kind) o.selected = true;
+      sel.appendChild(o);
+    });
+
+    const mkSlot = (cls, val) => {
+      const s = document.createElement("select");
+      s.className = cls;
+      [1, 2].forEach((n) => {
+        const o = document.createElement("option");
+        o.value = String(n);
+        o.textContent = `TS${n}`;
+        if (Number(val) === n) o.selected = true;
+        s.appendChild(o);
+      });
+      return s;
+    };
+
+    const mkNum = (cls, val, ph) => {
+      const i = document.createElement("input");
+      i.type = "number";
+      i.className = cls;
+      i.value = val ?? "";
+      i.placeholder = ph;
+      i.min = "0";
+      return i;
+    };
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn btn-danger btn-sm";
+    del.textContent = "×";
+    del.setAttribute("aria-label", "Remove rewrite rule");
+    del.addEventListener("click", () => row.remove());
+
+    row.append(
+      sel,
+      mkSlot("rw-from-slot", rule.from_slot || 2),
+      mkNum("rw-from-id", rule.from_id ?? 0, "From ID"),
+      mkSlot("rw-to-slot", rule.to_slot || 2),
+      mkNum("rw-to-id", rule.to_id ?? 0, "To ID"),
+      mkNum("rw-range", rule.range ?? 1, "Range"),
+      del,
+    );
+    return row;
+  }
+
+  function collectConfigForm() {
+    const base = state.config ? JSON.parse(JSON.stringify(state.config)) : {};
+    const num = (id, def = 0) => {
+      const v = Number($(id).value);
+      return Number.isFinite(v) ? v : def;
+    };
+    const intVal = (id, def = 0) => Math.round(num(id, def));
+    const parseAddr = (s) => {
+      const n = parseInt(String(s || "0x3C").trim(), 0);
+      return Number.isFinite(n) && n > 0 && n <= 127 ? n : 0x3c;
+    };
+
+    const networks = Array.from(document.querySelectorAll(".cfg-net-card")).map((card) => {
+      const getVal = (sel) => card.querySelector(sel)?.value ?? "";
+      const getChk = (sel) => Boolean(card.querySelector(sel)?.checked);
+      const net = {
+        name: getVal(".net-f-name").trim(),
+        enabled: getChk(".net-f-enabled"),
+        address: getVal(".net-f-address").trim(),
+        port: parseInt(getVal(".net-f-port"), 10) || 62031,
+        local_port: parseInt(getVal(".net-f-localport"), 10) || 0,
+        password: getVal(".net-f-password"),
+        id: parseInt(getVal(".net-f-id"), 10) || 0,
+        options: getVal(".net-f-options").trim(),
+        tg_list_url: getVal(".net-f-tgurl").trim(),
+        location: getChk(".net-f-location"),
+        debug: getChk(".net-f-debug"),
+        tg_rewrites: [],
+        pc_rewrites: [],
+        type_rewrites: [],
+        src_rewrites: [],
+        pass_all_tg: [],
+        pass_all_pc: [],
+      };
+      if (getChk(".net-f-patg1")) net.pass_all_tg.push(1);
+      if (getChk(".net-f-patg2")) net.pass_all_tg.push(2);
+      if (getChk(".net-f-papc1")) net.pass_all_pc.push(1);
+      if (getChk(".net-f-papc2")) net.pass_all_pc.push(2);
+
+      card.querySelectorAll(".rewrite-row").forEach((r) => {
+        const kind = r.querySelector(".rw-kind").value;
+        const rule = {
+          from_slot: parseInt(r.querySelector(".rw-from-slot").value, 10) || 2,
+          from_id: parseInt(r.querySelector(".rw-from-id").value, 10) || 0,
+          to_slot: parseInt(r.querySelector(".rw-to-slot").value, 10) || 2,
+          to_id: parseInt(r.querySelector(".rw-to-id").value, 10) || 0,
+          range: Math.max(1, parseInt(r.querySelector(".rw-range").value, 10) || 1),
+        };
+        if (kind === "tg") net.tg_rewrites.push(rule);
+        else if (kind === "pc") net.pc_rewrites.push(rule);
+        else if (kind === "type") net.type_rewrites.push(rule);
+        else if (kind === "src") net.src_rewrites.push(rule);
+      });
+      return net;
+    });
+
+    return {
+      general: {
+        callsign: $("cfg-callsign").value.trim().toUpperCase(),
+        id: intVal("cfg-general-id", 0),
+        timeout: intVal("cfg-timeout", 240),
+        duplex: $("cfg-duplex").checked,
+        rf_mode_hang: intVal("cfg-rf-mode-hang", 300),
+        net_mode_hang: intVal("cfg-net-mode-hang", 300),
+      },
+      info: {
+        rx_frequency: Math.round(num("cfg-rx-mhz", 0) * 1e6),
+        tx_frequency: Math.round(num("cfg-tx-mhz", 0) * 1e6),
+        power: intVal("cfg-power", 1),
+        latitude: num("cfg-lat", 0),
+        longitude: num("cfg-lon", 0),
+        height: intVal("cfg-height", 0),
+        location: $("cfg-location").value.trim(),
+        description: $("cfg-description").value.trim(),
+        url: $("cfg-url").value.trim(),
+      },
+      modem: {
+        hardware: $("cfg-hardware-select")?.value || "",
+        protocol: $("cfg-modem-protocol").value,
+        port: $("cfg-modem-port").value.trim(),
+        speed: intVal("cfg-modem-speed", 115200),
+        rx_invert: $("cfg-modem-rxinvert").checked,
+        tx_invert: $("cfg-modem-txinvert").checked,
+        ptt_invert: $("cfg-modem-pttinvert").checked,
+        tx_delay: intVal("cfg-modem-txdelay", 100),
+        rx_offset: intVal("cfg-modem-rxoffset", 0),
+        tx_offset: intVal("cfg-modem-txoffset", 0),
+        dmr_delay: intVal("cfg-modem-dmrdelay", 0),
+        rx_level: num("cfg-modem-rxlevel", 50),
+        tx_level: num("cfg-modem-txlevel", 50),
+        dmr_tx_level: num("cfg-modem-dmrtxlevel", 50),
+        rf_level: num("cfg-modem-rflevel", 100),
+        rx_dc_offset: intVal("cfg-modem-rxdc", 0),
+        tx_dc_offset: intVal("cfg-modem-txdc", 0),
+        use_cos_as_lockout: $("cfg-modem-cos").checked,
+        rssi_mapping_file: $("cfg-modem-rssi").value.trim(),
+        trace: $("cfg-modem-trace").checked,
+        debug: $("cfg-modem-debug").checked,
+      },
+      dmr: {
+        ...(base.dmr || {}),
+        enable: $("cfg-dmr-enable").checked,
+        id: intVal("cfg-dmr-id", 0),
+        color_code: intVal("cfg-dmr-cc", 1),
+        self_only: $("cfg-dmr-selfonly").checked,
+        embedded_lc_only: $("cfg-dmr-embedded").checked,
+        dump_ta_data: $("cfg-dmr-dumpta").checked,
+        call_hang: intVal("cfg-dmr-callhang", 3),
+        tx_hang: intVal("cfg-dmr-txhang", 4),
+        mode_hang: intVal("cfg-dmr-modehang", 20),
+        slot1: $("cfg-dmr-slot1").checked,
+        slot2: $("cfg-dmr-slot2").checked,
+        jitter: intVal("cfg-dmr-jitter", 360),
+        ovcm: intVal("cfg-dmr-ovcm", 0),
+        dmr_id_file: $("cfg-dmr-idfile").value.trim(),
+        dmr_id_url: $("cfg-dmr-idurl").value.trim(),
+        dmr_id_reload_hrs: intVal("cfg-dmr-reload", 24),
+        rf_timeout: intVal("cfg-dmr-rftimeout", 20),
+        net_timeout: intVal("cfg-dmr-nettimeout", 20),
+      },
+      oled: {
+        preset: $("cfg-display-select")?.value || "",
+        enable: $("cfg-oled-enable").checked,
+        type: intVal("cfg-oled-type", 3),
+        i2c_bus: $("cfg-oled-bus").value.trim(),
+        i2c_address: parseAddr($("cfg-oled-addr").value),
+        brightness: intVal("cfg-oled-bright", 0),
+        invert: $("cfg-oled-invert").checked,
+        scroll: $("cfg-oled-scroll").checked,
+        rotate: $("cfg-oled-rotate").checked,
+        logo_screensaver: $("cfg-oled-logo").checked,
+      },
+      networks,
+      web: {
+        ...(base.web || {}),
+        enable: true,
+        listen_addr: $("cfg-web-addr").value.trim() || ":8080",
+        username: $("cfg-web-user").value.trim(),
+        password: $("cfg-web-pass").value,
+        brandmeister_api_key: $("cfg-web-bmkey").value.trim(),
+      },
+      wifi: {
+        ...(base.wifi || {}),
+        interface: $("cfg-wifi-iface").value.trim() || "wlan0",
+        conf_path: $("cfg-wifi-conf").value.trim() || "/etc/wpa_supplicant/wpa_supplicant.conf",
+      },
+      flasher: {
+        ...(base.flasher || {}),
+        stm32flash_path: $("cfg-flasher-path").value.trim(),
+        boot0_pin: intVal("cfg-flasher-boot0", 20),
+        reset_pin: intVal("cfg-flasher-reset", 21),
+        auto_swap_polarity: $("cfg-flasher-autoswap").checked,
+      },
+      log: {
+        ...(base.log || {}),
+        level: $("cfg-log-level").value || "info",
+      },
+    };
+  }
+
+  function initConfigHandlers() {
+    $("cfg-reload-btn").addEventListener("click", loadConfig);
+    const hwSel = $("cfg-hardware-select");
+    const dispSel = $("cfg-display-select");
+    if (hwSel) {
+      hwSel.addEventListener("change", () => {
+        const b = state.hwBoardMap.get(hwSel.value);
+        previewBoardIntoForm(b);
+        updateHardwareSpecPreview();
+      });
+    }
+    if (dispSel) {
+      dispSel.addEventListener("change", () => {
+        const d = state.hwDisplayMap.get(dispSel.value);
+        previewDisplayIntoForm(d);
+        updateHardwareSpecPreview();
+      });
+    }
+    const detectBtn = $("btn-hw-detect");
+    if (detectBtn) detectBtn.addEventListener("click", runHardwareDetect);
+    const applyBtn = $("btn-hw-apply");
+    if (applyBtn) applyBtn.addEventListener("click", applySelectedHardware);
+
+    $("cfg-add-net-btn").addEventListener("click", () => {
+      $("cfg-networks-editor").appendChild(buildNetworkEditorCard({
+        name: "NewNetwork",
+        enabled: false,
+        address: "",
+        port: 62031,
+        password: "",
+        location: true,
+        pass_all_tg: [1, 2],
+        pass_all_pc: [1, 2],
+      }));
+    });
+
+    $("config-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const saveBtn = $("cfg-save-btn");
+      const fb = $("cfg-feedback");
+      saveBtn.disabled = true;
+      fb.textContent = "Saving…";
+      fb.className = "save-feedback";
+      try {
+        const payload = collectConfigForm();
+        const res = await apiJSON("/api/config", {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        try {
+          const fresh = await apiJSON("/api/config?redact=1");
+          state.config = fresh;
+          populateConfigForm(fresh);
+        } catch (_) {
+          state.config = res.config || payload;
+          populateConfigForm(state.config);
+        }
+        fb.textContent = "Saved & applied";
+        fb.className = "save-feedback ok";
+        showToast("Configuration saved and hot-reloaded", "ok");
+        refreshStatus();
+      } catch (err) {
+        fb.textContent = err.message;
+        fb.className = "save-feedback err";
+        showToast(`Save failed: ${err.message}`, "err");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  // ==================== LOGS & ADMIN ====================
+  async function loadLogs() {
+    try {
+      const entries = await apiJSON("/api/logs?limit=400");
+      state.logs = Array.isArray(entries) ? entries : [];
+      renderLogs();
+    } catch (err) {
+      showToast(`Failed to load logs: ${err.message}`, "err");
+    }
+  }
+
+  function appendLog(entry) {
+    if (!entry) return;
+    state.logs.push(entry);
+    if (state.logs.length > 1000) state.logs.shift();
+    if (!state.logPaused) {
+      renderLogs();
+    }
+  }
+
+  function renderLogs() {
+    const vp = $("log-viewport");
+    const wasAtBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight < 36;
+    const q = state.logSearch.trim().toLowerCase();
+
+    const filtered = state.logs.filter((entry) => {
+      const lvl = (entry.level || "INFO").toUpperCase();
+      if (state.logLevel !== "ALL" && lvl !== state.logLevel) return false;
+      if (!q) return true;
+      return `${lvl} ${entry.source || ""} ${entry.message || ""}`.toLowerCase().includes(q);
+    });
+
+    $("log-count").textContent = String(filtered.length);
+
+    const frag = document.createDocumentFragment();
+    for (const entry of filtered) {
+      const line = document.createElement("div");
+      line.className = "log-line";
+
+      const t = document.createElement("span");
+      t.className = "log-time";
+      t.textContent = fmtClock(entry.time);
+
+      const lvl = (entry.level || "INFO").toUpperCase();
+      const l = document.createElement("span");
+      l.className = `log-lvl log-lvl-${lvl}`;
+      l.textContent = lvl;
+
+      const s = document.createElement("span");
+      s.className = "log-src";
+      s.textContent = entry.source || "sys";
+
+      const m = document.createElement("span");
+      m.className = "log-msg";
+      m.textContent = entry.message || "";
+
+      line.append(t, l, s, m);
+      frag.appendChild(line);
+    }
+    vp.replaceChildren(frag);
+    if (wasAtBottom) vp.scrollTop = vp.scrollHeight;
+  }
+
+  function initLogsAndAdmin() {
+    document.querySelectorAll("[data-log-level]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-log-level]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.logLevel = btn.dataset.logLevel;
+        renderLogs();
+      });
+    });
+
+    $("log-search").addEventListener("input", (e) => {
+      state.logSearch = e.target.value;
+      renderLogs();
+    });
+
+    $("btn-log-pause").addEventListener("click", (e) => {
+      state.logPaused = !state.logPaused;
+      e.target.setAttribute("aria-pressed", state.logPaused ? "true" : "false");
+      e.target.textContent = state.logPaused ? "Resume" : "Pause";
+      if (!state.logPaused) renderLogs();
+    });
+
+    $("btn-log-clear").addEventListener("click", () => {
+      state.logs = [];
+      renderLogs();
+    });
+
+    $("btn-update-dmrids").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "Updating…";
+      try {
+        const res = await apiJSON("/api/dmrids/update", { method: "POST" });
+        showToast(`DMR IDs updated (${(res.count || 0).toLocaleString()} entries)`, "ok");
+        refreshStatus();
+      } catch (err) {
+        showToast(`DMR ID update failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Update DMR IDs";
+      }
+    });
+
+    $("btn-restart-engine").addEventListener("click", async () => {
+      const ok = await confirmModal({
+        title: "Restart MonsDVM Engine?",
+        message: "This will briefly drop active RF and DMR master connections while the modem and network gateway re-initialize.",
+        confirmLabel: "Restart Engine",
+        danger: false,
+      });
+      if (!ok) return;
+      try {
+        await apiJSON("/api/system/restart", { method: "POST" });
+        showToast("Engine restart triggered", "ok");
+      } catch (err) {
+        showToast(`Restart failed: ${err.message}`, "err");
+      }
+    });
+
+    $("btn-reboot-pi").addEventListener("click", async () => {
+      const ok = await confirmModal({
+        title: "Reboot Raspberry Pi?",
+        message: "The hotspot will go offline for ~30–60 seconds while the operating system reboots.",
+        confirmLabel: "Reboot Now",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await apiJSON("/api/system/power", {
+          method: "POST",
+          body: JSON.stringify({ action: "reboot" }),
+        });
+        showToast("Reboot command sent", "ok");
+      } catch (err) {
+        showToast(`Reboot failed: ${err.message}`, "err");
+      }
+    });
+
+    $("btn-shutdown-pi").addEventListener("click", async () => {
+      const ok = await confirmModal({
+        title: "Shutdown Raspberry Pi?",
+        message: "The hotspot will power off completely. You will need to cycle physical power to start it again.",
+        confirmLabel: "Shutdown Now",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await apiJSON("/api/system/power", {
+          method: "POST",
+          body: JSON.stringify({ action: "shutdown" }),
+        });
+        showToast("Shutdown command sent", "ok");
+      } catch (err) {
+        showToast(`Shutdown failed: ${err.message}`, "err");
+      }
+    });
+  }
+
+  // ==================== SELF-CARE (BRANDMEISTER & TGIF) ====================
+  function makeEmptyRow(colSpan, text) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = colSpan;
+    td.className = "empty-cell";
+    td.textContent = text;
+    tr.appendChild(td);
+    return tr;
+  }
+
+  function makeSlotPill(slot) {
+    const sp = document.createElement("span");
+    sp.className = "pill pill-cc mono";
+    sp.textContent = slot === 1 ? "TS1" : "TS2";
+    return sp;
+  }
+
+  let bmProfileLoading = false;
+  let bmProfilePending = false;
+  let tgifSessionLoading = false;
+
+  function formatDynamicTimeout(remSec) {
+    if (remSec >= 60) {
+      return `${Math.floor(remSec / 60)}m ${String(remSec % 60).padStart(2, "0")}s`;
+    }
+    if (remSec > 0) {
+      return `${remSec}s`;
+    }
+    return "—";
+  }
+
+  async function loadBMProfile(silent = false) {
+    if (bmProfileLoading) {
+      bmProfilePending = true;
+      return;
+    }
+    bmProfileLoading = true;
+    const btn = $("btn-bm-refresh");
+    if (btn && !silent) btn.disabled = true;
+    try {
+      const prof = await apiJSON("/api/bm/profile");
+      renderBMProfile(prof);
+    } catch (err) {
+      const badge = $("bm-key-badge");
+      if (badge) {
+        badge.className = "state-pill state-down";
+        badge.textContent = "Error";
+      }
+      if (!silent) showToast(`BrandMeister profile error: ${err.message}`, "err");
+    } finally {
+      bmProfileLoading = false;
+      if (btn && !silent) btn.disabled = false;
+      if (bmProfilePending) {
+        bmProfilePending = false;
+        loadBMProfile(true);
+      }
+    }
+  }
+
+  function renderBMProfile(prof) {
+    if (!prof) return;
+    $("bm-dmrid").textContent = prof.dmr_id ? String(prof.dmr_id) : "—";
+
+    const badge = $("bm-key-badge");
+    const notice = $("bm-key-notice");
+    if (prof.has_api_key) {
+      badge.className = "state-pill state-connected";
+      badge.textContent = "API Key Active";
+      notice.hidden = true;
+    } else {
+      badge.className = "state-pill state-pending";
+      badge.textContent = "Read-Only / Set Key in Config";
+      notice.hidden = false;
+    }
+
+    // Static subscriptions
+    const statics = Array.isArray(prof.static) ? prof.static : [];
+    $("bm-static-count").textContent = String(statics.length);
+    const staticTbody = $("bm-static-tbody");
+    if (statics.length === 0) {
+      staticTbody.replaceChildren(makeEmptyRow(4, "No static talkgroups linked."));
+    } else {
+      const frag = document.createDocumentFragment();
+      for (const item of statics) {
+        const tr = document.createElement("tr");
+        const tdSlot = document.createElement("td");
+        tdSlot.appendChild(makeSlotPill(item.slot));
+
+        const tdTG = document.createElement("td");
+        tdTG.className = "mono";
+        tdTG.textContent = `TG ${item.talkgroup}`;
+
+        const tdName = document.createElement("td");
+        tdName.textContent = item.name || "—";
+
+        const tdAct = document.createElement("td");
+        tdAct.className = "action-cell";
+        const dropBtn = document.createElement("button");
+        dropBtn.type = "button";
+        dropBtn.className = "btn btn-danger btn-sm";
+        dropBtn.textContent = "Drop";
+        dropBtn.addEventListener("click", async () => {
+          dropBtn.disabled = true;
+          try {
+            await apiJSON(`/api/bm/static/${encodeURIComponent(item.slot)}/${encodeURIComponent(item.talkgroup)}`, {
+              method: "DELETE",
+            });
+            showToast(`Dropped static TG ${item.talkgroup} on TS${item.slot}`, "ok");
+            loadBMProfile();
+          } catch (err) {
+            showToast(`Drop failed: ${err.message}`, "err");
+            dropBtn.disabled = false;
+          }
+        });
+        tdAct.appendChild(dropBtn);
+        tr.append(tdSlot, tdTG, tdName, tdAct);
+        frag.appendChild(tr);
+      }
+      staticTbody.replaceChildren(frag);
+    }
+
+    // Dynamic subscriptions
+    const dynamics = Array.isArray(prof.dynamic) ? prof.dynamic : [];
+    $("bm-dynamic-count").textContent = String(dynamics.length);
+    const dynTbody = $("bm-dynamic-tbody");
+    if (dynamics.length === 0) {
+      dynTbody.replaceChildren(makeEmptyRow(4, "No active dynamic talkgroups."));
+    } else {
+      const frag = document.createDocumentFragment();
+      for (const item of dynamics) {
+        const tr = document.createElement("tr");
+        const tdSlot = document.createElement("td");
+        tdSlot.appendChild(makeSlotPill(item.slot));
+
+        const tdTG = document.createElement("td");
+        tdTG.className = "mono";
+        tdTG.textContent = `TG ${item.talkgroup}`;
+
+        const tdName = document.createElement("td");
+        tdName.textContent = item.name || "—";
+
+        const tdTimeout = document.createElement("td");
+        tdTimeout.className = "mono num";
+        let remSec = item.timeout || 0;
+        if (remSec > 1000000000) {
+          tdTimeout.dataset.timeoutEpoch = String(remSec);
+          remSec = Math.max(0, remSec - Math.floor(Date.now() / 1000));
+        }
+        tdTimeout.textContent = formatDynamicTimeout(remSec);
+
+        tr.append(tdSlot, tdTG, tdName, tdTimeout);
+        frag.appendChild(tr);
+      }
+      dynTbody.replaceChildren(frag);
+    }
+
+    // Favorites
+    const favs = Array.isArray(prof.favorites) ? prof.favorites : [];
+    $("bm-fav-count").textContent = String(favs.length);
+    const favTbody = $("bm-fav-tbody");
+    if (favs.length === 0) {
+      favTbody.replaceChildren(makeEmptyRow(5, "No favorite talkgroups saved yet."));
+    } else {
+      const frag = document.createDocumentFragment();
+      for (const item of favs) {
+        const tr = document.createElement("tr");
+        const tdSlot = document.createElement("td");
+        tdSlot.appendChild(makeSlotPill(item.slot));
+
+        const tdTG = document.createElement("td");
+        tdTG.className = "mono";
+        tdTG.textContent = `TG ${item.talkgroup}`;
+
+        const tdName = document.createElement("td");
+        tdName.textContent = item.name || "—";
+
+        const tdStatus = document.createElement("td");
+        const stPill = document.createElement("span");
+        stPill.className = `state-pill ${item.linked ? "state-connected" : "state-disabled"}`;
+        stPill.textContent = item.linked ? "Linked" : "Unlinked";
+        tdStatus.appendChild(stPill);
+
+        const tdAct = document.createElement("td");
+        tdAct.className = "action-cell";
+
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = `btn btn-sm ${item.linked ? "btn-secondary" : "btn-primary"}`;
+        toggleBtn.textContent = item.linked ? "Drop" : "Link";
+        toggleBtn.addEventListener("click", async () => {
+          toggleBtn.disabled = true;
+          try {
+            if (item.linked) {
+              await apiJSON(`/api/bm/static/${encodeURIComponent(item.slot)}/${encodeURIComponent(item.talkgroup)}`, {
+                method: "DELETE",
+              });
+              showToast(`Dropped favorite TG ${item.talkgroup} (TS${item.slot})`, "ok");
+            } else {
+              await apiJSON("/api/bm/static", {
+                method: "POST",
+                body: JSON.stringify({ slot: item.slot, tg: item.talkgroup }),
+              });
+              showToast(`Linked favorite TG ${item.talkgroup} (TS${item.slot})`, "ok");
+            }
+            loadBMProfile();
+          } catch (err) {
+            showToast(`Action failed: ${err.message}`, "err");
+            toggleBtn.disabled = false;
+          }
+        });
+
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.className = "btn btn-danger btn-sm";
+        rmBtn.textContent = "Remove";
+        rmBtn.addEventListener("click", async () => {
+          rmBtn.disabled = true;
+          try {
+            await apiJSON(`/api/bm/favorites/${encodeURIComponent(item.slot)}/${encodeURIComponent(item.talkgroup)}`, {
+              method: "DELETE",
+            });
+            showToast(`Removed favorite TG ${item.talkgroup} (TS${item.slot})`, "ok");
+            loadBMProfile();
+          } catch (err) {
+            showToast(`Remove favorite failed: ${err.message}`, "err");
+            rmBtn.disabled = false;
+          }
+        });
+
+        tdAct.append(toggleBtn, rmBtn);
+        tr.append(tdSlot, tdTG, tdName, tdStatus, tdAct);
+        frag.appendChild(tr);
+      }
+      favTbody.replaceChildren(frag);
+    }
+  }
+
+  async function loadTGIFSession(silent = false) {
+    if (tgifSessionLoading) return;
+    tgifSessionLoading = true;
+    const btn = $("btn-tgif-refresh");
+    if (btn && !silent) btn.disabled = true;
+    try {
+      const sess = await apiJSON("/api/tgif/session");
+      renderTGIFSession(sess);
+    } catch (err) {
+      const badge = $("tgif-status-badge");
+      if (badge) {
+        badge.className = "state-pill state-down";
+        badge.textContent = "Error";
+      }
+      if (!silent) showToast(`TGIF session error: ${err.message}`, "err");
+    } finally {
+      tgifSessionLoading = false;
+      if (btn && !silent) btn.disabled = false;
+    }
+  }
+
+  function renderTGIFSession(sess) {
+    if (!sess) return;
+    $("tgif-dmrid").textContent = sess.dmr_id ? String(sess.dmr_id) : "—";
+    const badge = $("tgif-status-badge");
+    if (sess.found) {
+      badge.className = "state-pill state-connected";
+      badge.textContent = "Session Active";
+    } else {
+      badge.className = "state-pill state-disabled";
+      badge.textContent = "Not Connected";
+    }
+
+    const renderTGIFSlot = (slotNum, tg, name) => {
+      const tgEl = $(`tgif-ts${slotNum}-tg`);
+      const nameEl = $(`tgif-ts${slotNum}-name`);
+      if (!tg || tg === 4000) {
+        tgEl.textContent = tg === 4000 ? "TG 4000" : "—";
+        nameEl.textContent = "Unlinked";
+      } else {
+        tgEl.textContent = `TG ${tg}`;
+        nameEl.textContent = name || "Linked Talkgroup";
+      }
+    };
+    renderTGIFSlot(1, sess.slot1_tg, sess.slot1_name);
+    renderTGIFSlot(2, sess.slot2_tg, sess.slot2_name);
+  }
+
+  function initSelfCare() {
+    $("btn-bm-refresh").addEventListener("click", () => loadBMProfile(false));
+    $("btn-tgif-refresh").addEventListener("click", () => loadTGIFSession(false));
+
+    $("bm-link-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const slot = parseInt($("bm-slot").value, 10);
+      const tg = parseInt($("bm-tg").value, 10);
+      if (!tg || tg <= 0) {
+        showToast("Enter a valid talkgroup number", "err");
+        return;
+      }
+      const btn = $("btn-bm-link-static");
+      btn.disabled = true;
+      try {
+        await apiJSON("/api/bm/static", {
+          method: "POST",
+          body: JSON.stringify({ slot, tg }),
+        });
+        showToast(`Linked BrandMeister static TG ${tg} on TS${slot}`, "ok");
+        $("bm-tg").value = "";
+        loadBMProfile();
+      } catch (err) {
+        showToast(`Link static failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("btn-bm-save-fav").addEventListener("click", async () => {
+      const slot = parseInt($("bm-slot").value, 10);
+      const tg = parseInt($("bm-tg").value, 10);
+      if (!tg || tg <= 0) {
+        showToast("Enter a valid talkgroup number", "err");
+        return;
+      }
+      const btn = $("btn-bm-save-fav");
+      btn.disabled = true;
+      try {
+        await apiJSON("/api/bm/favorites", {
+          method: "POST",
+          body: JSON.stringify({ slot, tg, link_now: true }),
+        });
+        showToast(`Saved & linked favorite TG ${tg} on TS${slot}`, "ok");
+        $("bm-tg").value = "";
+        loadBMProfile();
+      } catch (err) {
+        showToast(`Save favorite failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    const bindBMDropDynamic = (id, slot, label) => {
+      $(id).addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          await apiJSON("/api/bm/drop-dynamic", {
+            method: "POST",
+            body: JSON.stringify({ slot }),
+          });
+          showToast(`Dropped dynamic TGs (${label})`, "ok");
+          loadBMProfile();
+        } catch (err) {
+          showToast(`Drop dynamic failed: ${err.message}`, "err");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    };
+    bindBMDropDynamic("btn-bm-drop-dyn-1", 1, "TS1");
+    bindBMDropDynamic("btn-bm-drop-dyn-2", 2, "TS2");
+    bindBMDropDynamic("btn-bm-drop-dyn-0", 0, "All Slots");
+
+    const bindBMDropQSO = (id, slot) => {
+      $(id).addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          await apiJSON("/api/bm/drop-qso", {
+            method: "POST",
+            body: JSON.stringify({ slot }),
+          });
+          showToast(`Dropped active QSO on TS${slot}`, "ok");
+        } catch (err) {
+          showToast(`Drop QSO failed: ${err.message}`, "err");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    };
+    bindBMDropQSO("btn-bm-drop-qso-1", 1);
+    bindBMDropQSO("btn-bm-drop-qso-2", 2);
+
+    $("btn-bm-link-favs").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await apiJSON("/api/bm/favorites/link-all", { method: "POST" });
+        showToast("Linked all favorite BrandMeister talkgroups", "ok");
+        loadBMProfile();
+      } catch (err) {
+        showToast(`Link all favorites failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("btn-bm-drop-all-static").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const ok = await confirmModal({
+        title: "Drop All Static Talkgroups?",
+        message: "This will unlink all static BrandMeister talkgroups on both TS1 and TS2. Your saved favorites list will remain intact.",
+        confirmLabel: "Drop All Static",
+        danger: true,
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        await apiJSON("/api/bm/static/drop-all", {
+          method: "POST",
+          body: JSON.stringify({ clear_favorites: false }),
+        });
+        showToast("Dropped all static BrandMeister talkgroups", "ok");
+        loadBMProfile();
+      } catch (err) {
+        showToast(`Drop all static failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("tgif-link-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const slot = parseInt($("tgif-slot").value, 10);
+      const tg = parseInt($("tgif-tg").value, 10);
+      if (!tg || tg <= 0) {
+        showToast("Enter a valid TGIF talkgroup number", "err");
+        return;
+      }
+      const btn = $("btn-tgif-link");
+      btn.disabled = true;
+      try {
+        await apiJSON("/api/tgif/link", {
+          method: "POST",
+          body: JSON.stringify({ slot, tg }),
+        });
+        showToast(`Linked TGIF TG ${tg} on TS${slot}`, "ok");
+        $("tgif-tg").value = "";
+        loadTGIFSession();
+      } catch (err) {
+        showToast(`TGIF link failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    const bindTGIFUnlink = (id, slot) => {
+      $(id).addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          await apiJSON("/api/tgif/unlink", {
+            method: "POST",
+            body: JSON.stringify({ slot }),
+          });
+          showToast(`Unlinked TGIF TS${slot} (TG 4000)`, "ok");
+          loadTGIFSession();
+        } catch (err) {
+          showToast(`TGIF unlink failed: ${err.message}`, "err");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    };
+    bindTGIFUnlink("btn-tgif-unlink-1", 1);
+    bindTGIFUnlink("btn-tgif-unlink-2", 2);
+  }
+
+  // ==================== WI-FI MANAGER ====================
+  function signalFillClass(pct) {
+    if (pct >= 60) return "signal-meter-fill";
+    if (pct >= 30) return "signal-meter-fill sig-warn";
+    return "signal-meter-fill sig-bad";
+  }
+
+  function securityBadgeClass(sec) {
+    const s = String(sec || "OPEN").toUpperCase();
+    if (s.includes("WPA3") || s.includes("SAE")) return "sec-badge sec-wpa3";
+    if (s.includes("WPA2") || s.includes("PSK")) return "sec-badge sec-wpa2";
+    if (s.includes("WPA") || s.includes("WEP")) return "sec-badge sec-wpa";
+    return "sec-badge sec-open";
+  }
+
+  async function loadWiFiStatus() {
+    const btn = $("btn-wifi-refresh");
+    if (btn) btn.disabled = true;
+    try {
+      const st = await apiJSON("/api/wifi/status");
+      renderWiFiStatus(st);
+    } catch (err) {
+      showToast(`Wi-Fi status error: ${err.message}`, "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderWiFiStatus(st) {
+    if (!st) return;
+    $("wifi-iface-badge").textContent = st.interface || "wlan0";
+
+    const stBadge = $("wifi-state-badge");
+    if (!st.available) {
+      stBadge.className = "state-pill state-down";
+      stBadge.textContent = "UNAVAILABLE";
+    } else if (st.connected) {
+      stBadge.className = "state-pill state-connected";
+      stBadge.textContent = st.state || "CONNECTED";
+    } else {
+      stBadge.className = "state-pill state-pending";
+      stBadge.textContent = st.state || "DISCONNECTED";
+    }
+
+    $("wifi-ssid").textContent = st.ssid || "—";
+    $("wifi-ip").textContent = st.ip_address || "—";
+    $("wifi-bssid").textContent = st.bssid || "—";
+    if (st.freq_mhz > 0) {
+      const ch = st.channel > 0 ? ` · Ch ${st.channel}` : "";
+      $("wifi-freq").textContent = `${st.freq_mhz} MHz${ch}`;
+    } else {
+      $("wifi-freq").textContent = "—";
+    }
+
+    const pct = Math.max(0, Math.min(100, Number(st.signal_percent) || 0));
+    const fill = $("wifi-signal-fill");
+    fill.style.width = `${pct}%`;
+    fill.className = signalFillClass(pct);
+    $("wifi-signal-bar").setAttribute("aria-valuenow", String(pct));
+    if (st.rssi_dbm && st.rssi_dbm < 0) {
+      $("wifi-signal-text").textContent = `${st.rssi_dbm} dBm (${pct}%)`;
+    } else if (pct > 0) {
+      $("wifi-signal-text").textContent = `${pct}%`;
+    } else {
+      $("wifi-signal-text").textContent = "—";
+    }
+
+    if (st.country) {
+      const code = String(st.country).toUpperCase();
+      const sel = $("wifi-country");
+      if (!Array.from(sel.options).some((o) => o.value === code)) {
+        const opt = document.createElement("option");
+        opt.value = code;
+        opt.textContent = code;
+        sel.appendChild(opt);
+      }
+      sel.value = code;
+    }
+  }
+
+  async function scanWiFi() {
+    const btn = $("btn-wifi-scan");
+    btn.disabled = true;
+    btn.textContent = "Scanning…";
+    try {
+      const res = await apiJSON("/api/wifi/scan");
+      const nets = Array.isArray(res && res.networks) ? res.networks : [];
+      renderWiFiScan(nets);
+    } catch (err) {
+      showToast(`Wi-Fi scan failed: ${err.message}`, "err");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Scan Wi-Fi";
+    }
+  }
+
+  function renderWiFiScan(aps) {
+    $("wifi-scan-count").textContent = String(aps.length);
+    const tbody = $("wifi-scan-tbody");
+    if (aps.length === 0) {
+      tbody.replaceChildren(makeEmptyRow(5, "No nearby Wi-Fi networks detected."));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const ap of aps) {
+      const tr = document.createElement("tr");
+
+      const tdSSID = document.createElement("td");
+      const ssidSpan = document.createElement("strong");
+      ssidSpan.textContent = ap.ssid || "(Hidden SSID)";
+      tdSSID.appendChild(ssidSpan);
+      if (ap.connected) {
+        tdSSID.append(" ");
+        const connPill = document.createElement("span");
+        connPill.className = "state-pill state-connected";
+        connPill.textContent = "Connected";
+        tdSSID.appendChild(connPill);
+      }
+
+      const tdSec = document.createElement("td");
+      const secSpan = document.createElement("span");
+      const secLabel = ap.security || "OPEN";
+      secSpan.className = securityBadgeClass(secLabel);
+      secSpan.textContent = secLabel;
+      tdSec.appendChild(secSpan);
+
+      const tdCh = document.createElement("td");
+      tdCh.className = "mono";
+      const chPart = ap.channel > 0 ? `Ch ${ap.channel}` : "—";
+      const freqPart = ap.freq_mhz > 0 ? ` (${ap.freq_mhz} MHz)` : "";
+      tdCh.textContent = `${chPart}${freqPart}`;
+
+      const tdSig = document.createElement("td");
+      const sigWrap = document.createElement("div");
+      sigWrap.className = "signal-cell";
+      const meter = document.createElement("div");
+      meter.className = "signal-meter";
+      const pct = Math.max(0, Math.min(100, Number(ap.signal_percent) || 0));
+      const fill = document.createElement("div");
+      fill.className = signalFillClass(pct);
+      fill.style.width = `${pct}%`;
+      meter.appendChild(fill);
+      const val = document.createElement("span");
+      val.className = "mono signal-val";
+      val.textContent = ap.rssi_dbm ? `${ap.rssi_dbm} dBm (${pct}%)` : `${pct}%`;
+      sigWrap.append(meter, val);
+      tdSig.appendChild(sigWrap);
+
+      const tdAct = document.createElement("td");
+      tdAct.className = "action-cell";
+      const selBtn = document.createElement("button");
+      selBtn.type = "button";
+      selBtn.className = "btn btn-secondary btn-sm";
+      selBtn.textContent = "Select";
+      selBtn.addEventListener("click", () => {
+        $("wifi-add-ssid").value = ap.ssid || "";
+        $("wifi-add-psk").value = "";
+        $("wifi-add-hidden").checked = !ap.ssid;
+        $("wifi-add-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        if (secLabel === "OPEN") {
+          $("btn-wifi-save").focus();
+        } else {
+          $("wifi-add-psk").focus();
+        }
+      });
+      tdAct.appendChild(selBtn);
+
+      tr.append(tdSSID, tdSec, tdCh, tdSig, tdAct);
+      frag.appendChild(tr);
+    }
+    tbody.replaceChildren(frag);
+  }
+
+  async function loadWiFiSaved() {
+    const btn = $("btn-wifi-saved-refresh");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await apiJSON("/api/wifi/networks");
+      const saved = Array.isArray(res && res.networks) ? res.networks : [];
+      renderWiFiSaved(saved);
+    } catch (err) {
+      showToast(`Load saved Wi-Fi networks failed: ${err.message}`, "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderWiFiSaved(nets) {
+    $("wifi-saved-count").textContent = String(nets.length);
+    const tbody = $("wifi-saved-tbody");
+    if (nets.length === 0) {
+      tbody.replaceChildren(makeEmptyRow(4, "No saved Wi-Fi networks configured."));
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const net of nets) {
+      const tr = document.createElement("tr");
+
+      const tdSSID = document.createElement("td");
+      const nameEl = document.createElement("strong");
+      nameEl.textContent = net.ssid;
+      tdSSID.appendChild(nameEl);
+      if (net.hidden) {
+        tdSSID.append(" ");
+        const hPill = document.createElement("span");
+        hPill.className = "pill pill-cc";
+        hPill.textContent = "Hidden";
+        tdSSID.appendChild(hPill);
+      }
+
+      const tdSec = document.createElement("td");
+      const secSpan = document.createElement("span");
+      const secText = net.key_mgmt === "NONE" || !net.has_psk ? "OPEN" : (net.key_mgmt || "WPA-PSK");
+      secSpan.className = securityBadgeClass(secText);
+      secSpan.textContent = secText;
+      tdSec.appendChild(secSpan);
+
+      const tdPri = document.createElement("td");
+      tdPri.className = "mono num";
+      tdPri.textContent = String(net.priority ?? 0);
+
+      const tdAct = document.createElement("td");
+      tdAct.className = "action-cell";
+
+      const connBtn = document.createElement("button");
+      connBtn.type = "button";
+      connBtn.className = "btn btn-primary btn-sm";
+      connBtn.textContent = "Connect";
+      connBtn.addEventListener("click", async () => {
+        connBtn.disabled = true;
+        try {
+          await apiJSON("/api/wifi/connect", {
+            method: "POST",
+            body: JSON.stringify({ ssid: net.ssid }),
+          });
+          showToast(`Connecting to ${net.ssid}…`, "ok");
+          setTimeout(loadWiFiStatus, 1500);
+        } catch (err) {
+          showToast(`Connect failed: ${err.message}`, "err");
+        } finally {
+          connBtn.disabled = false;
+        }
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-danger btn-sm";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        const ok = await confirmModal({
+          title: `Delete Wi-Fi "${net.ssid}"?`,
+          message: `Remove "${net.ssid}" from wpa_supplicant.conf? If currently connected to this network, the hotspot may disconnect.`,
+          confirmLabel: "Delete Network",
+          danger: true,
+        });
+        if (!ok) return;
+        delBtn.disabled = true;
+        try {
+          await apiJSON(`/api/wifi/networks/${encodeURIComponent(net.ssid)}`, {
+            method: "DELETE",
+          });
+          showToast(`Deleted Wi-Fi network ${net.ssid}`, "ok");
+          loadWiFiSaved();
+          loadWiFiStatus();
+        } catch (err) {
+          showToast(`Delete failed: ${err.message}`, "err");
+          delBtn.disabled = false;
+        }
+      });
+
+      tdAct.append(connBtn, delBtn);
+      tr.append(tdSSID, tdSec, tdPri, tdAct);
+      frag.appendChild(tr);
+    }
+    tbody.replaceChildren(frag);
+  }
+
+  function initWiFi() {
+    $("btn-wifi-refresh").addEventListener("click", loadWiFiStatus);
+    $("btn-wifi-scan").addEventListener("click", scanWiFi);
+    $("btn-wifi-saved-refresh").addEventListener("click", loadWiFiSaved);
+
+    $("wifi-country-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const country = $("wifi-country").value;
+      const btn = $("btn-wifi-country");
+      btn.disabled = true;
+      try {
+        await apiJSON("/api/wifi/country", {
+          method: "POST",
+          body: JSON.stringify({ country }),
+        });
+        showToast(`Wi-Fi regulatory country set to ${country}`, "ok");
+        loadWiFiStatus();
+      } catch (err) {
+        showToast(`Save country failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("wifi-add-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const ssid = $("wifi-add-ssid").value.trim();
+      const psk = $("wifi-add-psk").value;
+      const priority = parseInt($("wifi-add-priority").value, 10) || 0;
+      const hidden = $("wifi-add-hidden").checked;
+      if (!ssid) {
+        showToast("SSID is required", "err");
+        return;
+      }
+      const btn = $("btn-wifi-save");
+      btn.disabled = true;
+      try {
+        await apiJSON("/api/wifi/networks", {
+          method: "POST",
+          body: JSON.stringify({ ssid, psk, priority, hidden }),
+        });
+        showToast(`Saved Wi-Fi "${ssid}" and reconfiguring…`, "ok");
+        $("wifi-add-psk").value = "";
+        loadWiFiSaved();
+        setTimeout(loadWiFiStatus, 1500);
+      } catch (err) {
+        showToast(`Save Wi-Fi failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    initWiFiAP();
+  }
+
+  async function loadWiFiAPStatus() {
+    const btn = $("btn-ap-refresh");
+    if (btn) btn.disabled = true;
+    try {
+      const st = await apiJSON("/api/wifi/ap");
+      renderWiFiAPStatus(st);
+    } catch (err) {
+      showToast(`Captive portal status error: ${err.message}`, "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderWiFiAPStatus(st) {
+    if (!st) return;
+    const cfg = st.config || {};
+    const badge = $("ap-state-badge");
+    if (badge) {
+      if (st.active) {
+        badge.className = "state-pill state-connected";
+        badge.textContent = "AP ACTIVE";
+      } else if (cfg.enabled) {
+        badge.className = "state-pill state-pending";
+        badge.textContent = "STANDBY";
+      } else {
+        badge.className = "state-pill state-disabled";
+        badge.textContent = "DISABLED";
+      }
+    }
+    const urlEl = $("ap-portal-url");
+    if (urlEl) urlEl.textContent = st.portal_url || `http://${cfg.ip || "192.168.50.1"}/portal`;
+
+    const startBtn = $("btn-ap-start");
+    const stopBtn = $("btn-ap-stop");
+    if (startBtn) startBtn.hidden = Boolean(st.active);
+    if (stopBtn) stopBtn.hidden = !st.active;
+
+    $("ap-enabled").checked = Boolean(cfg.enabled);
+    $("ap-ssid").value = cfg.ssid || "MonsDVM-Setup";
+    $("ap-password").value = cfg.password || "";
+    $("ap-channel").value = String(cfg.channel || 6);
+    $("ap-ip").value = cfg.ip || "192.168.50.1";
+    $("ap-timeout").value = String(cfg.timeout_sec || 60);
+    $("ap-retry").value = String(cfg.retry_interval_sec || 0);
+
+    const meta = $("ap-meta");
+    if (meta) {
+      if (st.active) {
+        meta.textContent = `Broadcasting "${cfg.ssid}" · ${st.lease_count || 0} client(s) connected`;
+      } else if (st.last_error) {
+        meta.textContent = `Last error: ${st.last_error}`;
+      } else {
+        meta.textContent = cfg.enabled
+          ? `Triggers after ${cfg.timeout_sec || 60}s offline`
+          : "Auto-AP fallback disabled";
+      }
+    }
+  }
+
+  function initWiFiAP() {
+    const refBtn = $("btn-ap-refresh");
+    if (refBtn) refBtn.addEventListener("click", loadWiFiAPStatus);
+
+    const form = $("wifi-ap-form");
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = $("btn-ap-save");
+        btn.disabled = true;
+        try {
+          const payload = {
+            enabled: $("ap-enabled").checked,
+            ssid: $("ap-ssid").value.trim(),
+            password: $("ap-password").value,
+            channel: parseInt($("ap-channel").value, 10) || 6,
+            ip: $("ap-ip").value.trim() || "192.168.50.1",
+            timeout_sec: parseInt($("ap-timeout").value, 10) || 60,
+            retry_interval_sec: parseInt($("ap-retry").value, 10) || 0,
+          };
+          const st = await apiJSON("/api/wifi/ap", {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+          state.configLoaded = false;
+          renderWiFiAPStatus(st);
+          showToast("Setup Captive Portal settings saved & committed", "ok");
+        } catch (err) {
+          showToast(`Save portal settings failed: ${err.message}`, "err");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
+    const startBtn = $("btn-ap-start");
+    if (startBtn) {
+      startBtn.addEventListener("click", async () => {
+        const ssid = $("ap-ssid").value.trim() || "MonsDVM-Setup";
+        const ip = $("ap-ip").value.trim() || "192.168.50.1";
+        const ok = await confirmModal({
+          title: "Start Setup AP Now?",
+          message: `This will temporarily disconnect the hotspot from your current Wi-Fi and broadcast "${ssid}" (${ip}). Connect your phone or laptop to "${ssid}" to open the setup portal.`,
+          confirmLabel: "Start Setup AP",
+          danger: true,
+        });
+        if (!ok) return;
+        startBtn.disabled = true;
+        try {
+          const res = await apiJSON("/api/wifi/ap/start", { method: "POST" });
+          showToast(`Starting Setup AP "${res.ssid || ssid}" (${res.portal_url || ip})…`, "ok");
+          setTimeout(loadWiFiAPStatus, 1500);
+        } catch (err) {
+          showToast(`Start Setup AP failed: ${err.message}`, "err");
+        } finally {
+          startBtn.disabled = false;
+        }
+      });
+    }
+
+    const stopBtn = $("btn-ap-stop");
+    if (stopBtn) {
+      stopBtn.addEventListener("click", async () => {
+        stopBtn.disabled = true;
+        try {
+          await apiJSON("/api/wifi/ap/stop", { method: "POST" });
+          showToast("Stopping Setup AP and reconnecting to saved Wi-Fi…", "ok");
+          setTimeout(() => { loadWiFiAPStatus(); loadWiFiStatus(); }, 1500);
+        } catch (err) {
+          showToast(`Stop Setup AP failed: ${err.message}`, "err");
+        } finally {
+          stopBtn.disabled = false;
+        }
+      });
+    }
+  }
+
+  // ==================== STM32 MODEM FIRMWARE FLASHER ====================
+  const FLASH_STAGES = ["entering_bootloader", "erasing", "writing", "verifying", "rebooting", "done"];
+
+  function fmtByteSize(bytes) {
+    if (bytes == null || bytes < 0) return "0 B";
+    if (bytes < 1024) return `${bytes} B`;
+    return `${bytes.toLocaleString()} B (${(bytes / 1024).toFixed(1)} KB)`;
+  }
+
+  async function loadFlasherStatus() {
+    const btn = $("btn-flash-refresh");
+    if (btn) btn.disabled = true;
+    try {
+      const st = await apiJSON("/api/flasher/status");
+      state.flasherLoaded = true;
+      renderFlasherStatus(st);
+    } catch (err) {
+      const badge = $("flash-avail-badge");
+      if (badge) {
+        badge.className = "state-pill state-down";
+        badge.textContent = "Unavailable";
+      }
+      showToast(`Flasher status error: ${err.message}`, "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderFlasherStatus(st) {
+    if (!st) return;
+    state.flashing = Boolean(st.flashing);
+    state.flasherAvailable = Boolean(st.available);
+
+    const badge = $("flash-avail-badge");
+    const toolEl = $("flash-tool-path");
+    if (st.mock) {
+      badge.className = "state-pill state-pending";
+      badge.textContent = "Mock Mode";
+      toolEl.textContent = st.tool_path ? `Mock simulator (${st.tool_path})` : "Mock simulator active";
+    } else if (st.available) {
+      badge.className = "state-pill state-connected";
+      badge.textContent = "stm32flash Ready";
+      toolEl.textContent = st.tool_path ? `Tool: ${st.tool_path}` : "stm32flash detected in PATH";
+    } else {
+      badge.className = "state-pill state-down";
+      badge.textContent = "stm32flash Not Found";
+      toolEl.textContent = "Install stm32flash or configure its path in Configuration";
+    }
+
+    if (!state.flasherFormInitialized) {
+      state.flasherFormInitialized = true;
+      if (st.port) $("flash-port").value = st.port;
+      if (st.boot0_pin > 0) $("flash-boot0").value = String(st.boot0_pin);
+      if (st.reset_pin > 0) $("flash-reset").value = String(st.reset_pin);
+      $("flash-autoswap").checked = st.auto_swap_polarity !== false;
+    }
+
+    const startBtn = $("btn-flash-start");
+    startBtn.disabled = state.flashing || !st.available;
+
+    if (st.progress) {
+      renderFlashProgress(st.progress);
+    }
+  }
+
+  function renderFlashProgress(prog) {
+    if (!prog) return;
+    const stage = String(prog.stage || "idle").toLowerCase();
+    const pct = Math.max(0, Math.min(100, Number(prog.percent) || 0));
+
+    const stageBadge = $("flash-stage-badge");
+    stageBadge.textContent = stage.replace(/_/g, " ").toUpperCase();
+    if (stage === "done") {
+      stageBadge.className = "state-pill state-connected mono";
+    } else if (stage === "error") {
+      stageBadge.className = "state-pill state-down mono";
+    } else if (stage === "idle") {
+      stageBadge.className = "state-pill state-disabled mono";
+    } else {
+      stageBadge.className = "state-pill state-pending mono";
+    }
+
+    const activeIdx = FLASH_STAGES.indexOf(stage);
+    const items = $("flash-stepper").querySelectorAll("li[data-flash-stage]");
+    items.forEach((li, idx) => {
+      li.className = "";
+      if (stage === "done") {
+        li.classList.add("step-done");
+      } else if (stage === "error") {
+        if (idx === Math.max(0, activeIdx)) li.classList.add("step-error");
+      } else if (activeIdx >= 0) {
+        if (idx < activeIdx) li.classList.add("step-done");
+        else if (idx === activeIdx) li.classList.add("step-active");
+      }
+    });
+
+    const fill = $("flash-progress-fill");
+    fill.style.width = `${pct}%`;
+    fill.classList.toggle("is-error", stage === "error");
+    fill.classList.toggle("is-active", stage !== "idle" && stage !== "done" && stage !== "error");
+    $("flash-progress-bar").setAttribute("aria-valuenow", String(pct));
+    $("flash-progress-pct").textContent = `${pct}%`;
+
+    $("flash-chip-name").textContent = prog.chip_name || "—";
+    $("flash-chip-id").textContent = prog.chip_id ? `0x${prog.chip_id.toString(16).toUpperCase().padStart(4, "0")}` : "—";
+    $("flash-bl-ver").textContent = prog.bootloader_ver || "—";
+    if (prog.total_bytes > 0) {
+      $("flash-bytes").textContent = `${(prog.bytes_written || 0).toLocaleString()} / ${prog.total_bytes.toLocaleString()} B`;
+    } else {
+      $("flash-bytes").textContent = "—";
+    }
+
+    $("flash-message").textContent = prog.message || (stage === "idle" ? "Ready to flash modem firmware." : stage);
+
+    const errBox = $("flash-error");
+    if (prog.error) {
+      errBox.textContent = prog.error;
+      errBox.hidden = false;
+    } else {
+      errBox.textContent = "";
+      errBox.hidden = true;
+    }
+
+    const busy = stage !== "idle" && stage !== "done" && stage !== "error";
+    state.flashing = busy;
+    $("btn-flash-start").disabled = busy || !state.flasherAvailable;
+  }
+
+  function initFlasher() {
+    $("btn-flash-refresh").addEventListener("click", loadFlasherStatus);
+
+    $("flash-file").addEventListener("change", (e) => {
+      const f = e.target.files && e.target.files[0];
+      const info = $("flash-file-info");
+      if (!f) {
+        info.textContent = "No firmware file selected";
+        return;
+      }
+      info.textContent = `${f.name} · ${fmtByteSize(f.size)}`;
+    });
+
+    $("flash-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fileInput = $("flash-file");
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        showToast("Please choose a .bin or .hex firmware file first", "err");
+        return;
+      }
+      const port = $("flash-port").value.trim() || "/dev/ttyAMA0";
+      const boot0 = parseInt($("flash-boot0").value, 10) || 20;
+      const reset = parseInt($("flash-reset").value, 10) || 21;
+
+      const ok = await confirmModal({
+        title: "Flash STM32 Modem Firmware?",
+        message: `Flash "${file.name}" (${fmtByteSize(file.size)}) to ${port} using BOOT0=GPIO${boot0} / NRST=GPIO${reset}? Engine & RF will pause during flashing and restart automatically.`,
+        confirmLabel: "Flash Now",
+        danger: true,
+      });
+      if (!ok) return;
+
+      const fd = new FormData();
+      fd.append("firmware", file);
+      fd.append("port", port);
+      fd.append("boot0_pin", String(boot0));
+      fd.append("reset_pin", String(reset));
+      fd.append("auto_swap_polarity", $("flash-autoswap").checked ? "true" : "false");
+      fd.append("verify", $("flash-verify").checked ? "true" : "false");
+      fd.append("unlock", $("flash-unlock").checked ? "true" : "false");
+      fd.append("skip_vector_check", $("flash-skipvec").checked ? "true" : "false");
+
+      const btn = $("btn-flash-start");
+      btn.disabled = true;
+      btn.textContent = "Flashing…";
+      renderFlashProgress({
+        stage: "entering_bootloader",
+        percent: 2,
+        message: "Uploading firmware image and entering STM32 bootloader…",
+      });
+
+      try {
+        const resp = await fetch("/api/flasher/flash", {
+          method: "POST",
+          credentials: "same-origin",
+          body: fd,
+        });
+        let data = null;
+        try { data = await resp.json(); } catch (_) {}
+        if (!resp.ok) {
+          throw new Error((data && data.error) || `HTTP ${resp.status}`);
+        }
+        showToast(
+          `Firmware flashed successfully${data && data.chip_name ? ` (${data.chip_name})` : ""}`,
+          "ok",
+        );
+        await loadFlasherStatus();
+      } catch (err) {
+        renderFlashProgress({
+          stage: "error",
+          percent: 0,
+          message: "Firmware flash failed.",
+          error: err.message,
+        });
+        showToast(`Flash failed: ${err.message}`, "err");
+      } finally {
+        btn.textContent = "Flash Firmware";
+        btn.disabled = state.flashing || !state.flasherAvailable;
+      }
+    });
+  }
+
+  // ==================== API & SSE ====================
+  async function apiJSON(url, opts = {}) {
+    const headers = { ...(opts.headers || {}) };
+    if (opts.body && !headers["Content-Type"]) {
+      headers["Content-Type"] = "application/json";
+    }
+    const resp = await fetch(url, { credentials: "same-origin", ...opts, headers });
+    let data = null;
+    try { data = await resp.json(); } catch (_) {}
+    if (!resp.ok) {
+      throw new Error((data && data.error) || `HTTP ${resp.status}`);
+    }
+    return data;
+  }
+
+  async function refreshStatus() {
+    try {
+      const st = await apiJSON("/api/status");
+      applyStatus(st);
+    } catch (_) {}
+  }
+
+  async function refreshOLED() {
+    try {
+      const o = await apiJSON("/api/oled");
+      if (o && o.framebuffer) drawOLED(decodeBase64Bytes(o.framebuffer));
+    } catch (_) {}
+  }
+
+  function setSSEBadge(kind, text) {
+    const badge = $("sse-badge");
+    badge.dataset.state = kind;
+    $("sse-text").textContent = text;
+  }
+
+  let selfcareRefreshTimers = [];
+  let sseHasConnectedOnce = false;
+
+  function scheduleSelfCareRefresh(delaysMs) {
+    for (const id of selfcareRefreshTimers) clearTimeout(id);
+    selfcareRefreshTimers = [];
+    for (const ms of delaysMs) {
+      selfcareRefreshTimers.push(setTimeout(() => {
+        if (state.activeTab === "selfcare") {
+          loadBMProfile(true);
+          loadTGIFSession(true);
+        }
+      }, ms));
+    }
+  }
+
+  function startSelfCareTicker() {
+    let pollCounter = 0;
+    setInterval(() => {
+      if (state.activeTab !== "selfcare" || document.hidden) return;
+      const nowSec = Math.floor(Date.now() / 1000);
+      let anyExpired = false;
+      document.querySelectorAll("#bm-dynamic-tbody td[data-timeout-epoch]").forEach((td) => {
+        const exp = parseInt(td.dataset.timeoutEpoch, 10);
+        if (!Number.isNaN(exp) && exp > 0) {
+          const rem = Math.max(0, exp - nowSec);
+          td.textContent = formatDynamicTimeout(rem);
+          if (rem === 0 && td.dataset.expiredNotified !== "1") {
+            td.dataset.expiredNotified = "1";
+            anyExpired = true;
+          }
+        }
+      });
+      pollCounter++;
+      if (anyExpired || pollCounter >= 20) {
+        pollCounter = 0;
+        loadBMProfile(true);
+        loadTGIFSession(true);
+      }
+    }, 1000);
+  }
+
+  function connectSSE() {
+    if (state.sse) {
+      state.sse.close();
+      state.sse = null;
+    }
+    setSSEBadge("reconnecting", "CONNECTING");
+    const es = new EventSource("/api/events");
+    state.sse = es;
+
+    es.onopen = () => {
+      state.sseRetryMs = 1000;
+      setSSEBadge("live", "LIVE");
+      if (sseHasConnectedOnce && state.activeTab === "selfcare") {
+        loadBMProfile(true);
+        loadTGIFSession(true);
+      }
+      sseHasConnectedOnce = true;
+    };
+
+    es.addEventListener("status", (e) => {
+      try { applyStatus(JSON.parse(e.data)); } catch (_) {}
+    });
+
+    es.addEventListener("slot", (e) => {
+      try {
+        const slot = JSON.parse(e.data);
+        if (!state.status) state.status = { slots: [{}, {}] };
+        if (slot && (slot.slot === 1 || slot.slot === 2)) {
+          state.status.slots[slot.slot - 1] = slot;
+          renderSlot(slot.slot - 1, slot);
+        }
+      } catch (_) {}
+    });
+
+    es.addEventListener("last_heard", (e) => {
+      try {
+        const entry = JSON.parse(e.data);
+        upsertLastHeard(entry);
+        // Auto-refresh Self-Care after a completed RF transmission (fast check at
+        // 1.5s + follow-up at 6s for BM API lag) or after a BM 4000 reply.
+        if (entry && !entry.active && state.activeTab === "selfcare") {
+          const isRF = entry.direction === "RF";
+          const isUnlinkAck = entry.direction === "NET" && entry.src_id === 4000;
+          if (isUnlinkAck) {
+            scheduleSelfCareRefresh([1000, 4500]);
+          } else if (isRF) {
+            scheduleSelfCareRefresh([1500, 6000]);
+          }
+        }
+      } catch (_) {}
+    });
+
+    es.addEventListener("oled", (e) => {
+      try {
+        const payload = JSON.parse(e.data);
+        if (payload && payload.framebuffer) {
+          drawOLED(decodeBase64Bytes(payload.framebuffer));
+        }
+      } catch (_) {}
+    });
+
+    es.addEventListener("network", (e) => {
+      try {
+        const net = JSON.parse(e.data);
+        if (!state.status) return;
+        const list = Array.isArray(state.status.networks) ? state.status.networks : [];
+        const idx = list.findIndex((n) => n.name === net.name);
+        if (idx >= 0) list[idx] = net;
+        else list.push(net);
+        state.status.networks = list;
+        renderNetworks(list);
+      } catch (_) {}
+    });
+
+    es.addEventListener("modem", (e) => {
+      try {
+        const mod = JSON.parse(e.data);
+        if (!state.status) state.status = {};
+        state.status.modem = mod;
+        renderHeader(state.status);
+      } catch (_) {}
+    });
+
+    es.addEventListener("log", (e) => {
+      try { appendLog(JSON.parse(e.data)); } catch (_) {}
+    });
+
+    es.addEventListener("flash_progress", (e) => {
+      try { renderFlashProgress(JSON.parse(e.data)); } catch (_) {}
+    });
+
+    es.onerror = () => {
+      setSSEBadge("offline", "RECONNECTING");
+      es.close();
+      state.sse = null;
+      const delay = state.sseRetryMs;
+      state.sseRetryMs = Math.min(state.sseRetryMs * 2, 10000);
+      setTimeout(connectSSE, delay);
+    };
+  }
+
+  // ==================== BOOTSTRAP ====================
+  document.addEventListener("DOMContentLoaded", () => {
+    initTheme();
+    initDialogFallback();
+    initTabs();
+    initOLEDControls();
+    initLastHeardControls();
+    initSelfCare();
+    initWiFi();
+    initFlasher();
+    initConfigHandlers();
+    initLogsAndAdmin();
+    startSlotDurationTicker();
+    startSelfCareTicker();
+
+    refreshStatus();
+    refreshOLED();
+    connectSSE();
+  });
+})();

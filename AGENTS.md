@@ -1,0 +1,93 @@
+# MonsDVM — Project Memory & Engineering Guide
+
+## 1. Project Goal & Architecture
+**MonsDVM** is a single, zero-dependency, statically linked Go binary (`CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6`) targeting **Alpine Linux 3.25+ (`armhf`) on Raspberry Pi Zero W (`armv6l`, 512 MB RAM)**. It replaces the full WPSD / Pi-Star DMR hotspot stack (`MMDVMHost`, `DMRGateway`, `nginx`, `php-fpm`, `WPSD-Dashboard`, `hostapd`, `dnsmasq`, `pistar-watchdog`) in one ~7.8 MB static executable using ~12–18 MB RAM.
+
+### Core Design Constraints
+- **Zero external Go dependencies**: Go stdlib + Linux syscalls only (`go.mod` has no `require` block).
+- **Offline, zero-CDN Web UI**: HTML/CSS/JS embedded via `embed.FS` in `internal/web/static/`.
+- **Read-only SD Card protection**: Boots Alpine in diskless RAM mode with `/media/mmcblk0p1` mounted `ro`, `/var/log` and `/tmp` in `tmpfs`, and BusyBox `syslogd -t -C256`. Writes briefly `mount -o remount,rw`, run `lbu commit -d`, `sync`, and unconditionally `mount -o remount,ro`.
+- **License**: MonsDVM is GPL-2.0-only (`LICENSE`). Only add code under compatible terms; GPL-3.0-only and Apache-2.0 code are not compatible.
+- **Provenance**: `internal/dmr`, `internal/modem` and `internal/network` contain Go ports of G4KLX MMDVMHost/DMRGateway (GPL-2.0, some files version 2 only). Keep the copyright headers. Never copy WPSD code; use it as a functional reference only (its WebCode is GPL-3.0). Record any new third-party code, data, tool or service in `CREDITS.md`.
+- **Security**: No credentials, API keys, Wi-Fi passwords, or personal configs committed to source (`dist/`, `*.img`, `monsdvm.json`, `wpa_supplicant.conf`, `bmapi.key` are gitignored).
+
+---
+
+## 2. Package Map
+
+| Package | Responsibility |
+|---|---|
+| `cmd/monsdvm` | Single CLI entrypoint (`-config`, `-import-mmdvm`, `-import-dmrgw`, `-import-bmapi`, `-write-config`, `-listen`, `-mock-modem`, `-no-oled`, `-version`, `SIGHUP` reload). |
+| `internal/config` | Unified JSON config + WPSD `/etc/mmdvmhost` & `/etc/dmrgateway` INI importer. `SlotList` custom JSON type marshals `[1,2]` and accepts legacy base64 `"AQI="`. |
+| `internal/model` | Shared domain structs (`DMRFrame`, `SlotActivity` with `SrcCountry`/`DstName`, `LastHeardEntry`, `ModemStatus` with `Slot1`/`Slot2`, `NetworkStatus`, `SystemStatus`, `EventBus`). |
+| `internal/modem` | Pure-Go Linux `termios` UART driver, MMDVM v1/v2 serial protocol, auto-`ModeDMR` before `WriteDMRStart(true)` (Duplex) and TX/RX (Simplex), `ProbePort`/`DetectModems`, satellite-band NAK diagnostics. |
+| `internal/dmr` | Full Duplex TS1/TS2 + Simplex DMR RF/Net controller, ETSI TS 102 361 FEC, Talker Alias (7-bit/ISO-8/UTF-8/UTF-16), Duplex BS wakeup on TS1 & TS2, Simplex TS1 hardware bridging (`DATA2` → `slots[0]`), `RefreshNames()` async startup backfill. |
+| `internal/network` | DMR Homebrew UDP (`RPTL`, `RPTK`, 302-byte `RPTC` with `YYYYMMDD` `SoftwareID`, `RPTO`, `RPTPING`/`MSTPONG`, 55-byte `DMRD`), full DMRGateway rewrite engine (`TGRewrite`, `PCRewrite`, `TypeRewrite`, `SrcRewrite`, `PassAllTG`, `PassAllPC`), 60ms-paced 7-frame DMRD control kerchunk (`SendDynamicTG`/`SendUnlink`), 9-digit ESSID `subscriberID()` stripping. |
+| `internal/dmrid` | Arena-packed 16-byte/entry lookup (~12 MB RAM for 320k+ full RadioID `user.csv` rows), configurable `dmr.dmr_id_url`, full 190-country RadioID name → ISO-3166-1 alpha-2 map + ITU E.212 DMR MCC fallback (`country.go`). |
+| `internal/tglist` | Per-network talkgroup directory manager in RAM (`BrandMeister`, `TGIF`, `FreeDMR`, plus custom `tg_list_url`), rewrite-prefix-aware resolution (e.g., TGIF `5047505` → `47505`), 30s TLS handshake timeout + boot retry backoff + 6h periodic refresh. |
+| `internal/rssi` | Piecewise-linear `RSSI.dat` interpolator + `MMDVM_HS` default table. |
+| `internal/display` | Pure-Go `/dev/i2c-1` SSD1306 (Type 3) & SH1106 (Type 6) OLED driver. Anti-burn-in screensaver with `RX`/`TX` MHz + `CC` + `DUP`/`SIM` + IP; spacious single-active-TS TX/RX screen (2× hero callsign, name, TG + metrics, TG name) alternating every 3s when both slots are active simultaneously; 1024-byte `Snapshot()` for Virtual OLED mirror. |
+| `internal/brandmeister` | BrandMeister API v2 Self-Care (`profile`, link/drop static, drop dynamic, drop QSO, favorites, `/etc/bmapi.key`). Transparently maps user's TS1/TS2 choice to BM's wire `slot=0` on Simplex and calls `dropCallRoute` when dropping static/dynamic TGs so in-progress QSOs stop immediately. |
+| `internal/tgif` | TGIF Self-Care client + live UDP gateway fallback + HTTP+DMRD link/unlink. |
+| `internal/wifi` | Station Wi-Fi manager (`wpa_supplicant.conf`, `wpa_cli`/`iw`) + zero-dependency **Auto-AP Captive Portal** using Alpine's built-in `wpa_supplicant` `mode=2` SoftAP + pure-Go RFC 2131 DHCPv4 (`dhcp.go`, RFC 8910 Option 114) + pure-Go RFC 1035 wildcard DNS (`dns.go`) + background watchdog (`ap.go`). |
+| `internal/flasher` | Wraps `stm32flash` with WPSD GPIO 20/21 BOOT0/NRST sequence, swapped-polarity fallback, Linux `gpiochip*` base offset detection, `.bin`/`.hex` validation, live SSE progress. |
+| `internal/hardware` | 53 Pi-Star/WPSD board presets (Simplex & Duplex) + 8 LCD/OLED presets, firmware auto-matching, per-board default LCD with override. |
+| `internal/persist` | Detects `alpine-ram-ro` / `root-ro` / `rw`; `WithWrite(fn)` unlocks `remount,rw` before running `fn()`, runs `lbu commit -d`, syncs, and unconditionally relocks `remount,ro`. |
+| `internal/sysinfo` | Host telemetry (IP, CPU temp, system RAM, process alloc MB, loadavg, uptime). |
+| `internal/engine` | Coordinates all subsystems; dedicated 5ms real-time RF goroutine isolated from 150ms I2C OLED ticks and disk/network I/O. |
+| `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = full tabbed dashboard; `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
+| `alpine/` | Diskless Alpine 3.25.1 `armhf` Raspberry Pi Zero W image builder (`build-sd-image.sh`, `usercfg.txt`, `cmdline.txt`, `init.d/monsdvm`). |
+
+---
+
+## 3. Hard-Won Technical Lessons (Do Not Regress!)
+
+1. **Go `[]uint8` JSON Base64 Trap**: Never use raw `[]uint8` in JSON config structs — Go encodes it as base64 (`"AQI="`) instead of `[1,2]`. Always use `config.SlotList` (`MarshalJSON` → JSON int array; `UnmarshalJSON` → array or legacy base64).
+2. **DOM `e.currentTarget` After `await`**: Always capture `const btn = e.currentTarget` *before* `await confirmModal(...)` or any `await`, because browsers clear `e.currentTarget` to `null` once synchronous event dispatch ends.
+3. **Mutex Re-Entry in `Engine`**: Never fire `Engine` state-change callbacks from inside `initFeatureManagersLocked` (which holds `e.mu.Lock()`). `APController.UpdateConfig` must NOT invoke `onStateChange`.
+4. **Pi Zero W 5ms RT Loop Isolation**: Never perform I2C OLED flushes or disk I/O on the 5ms modem/DMR goroutine; gate RF ticks on `m.IsOpen()` (not `Connected`), clamp per-tick elapsed to 100ms, and keep modem `inactivityMs = 5000`.
+5. **Pi Zero W Boot Contention**: Parsing 320k `DMRIds.dat` takes ~20s on single-core ARMv6. Give `tglist` HTTP client `TLSHandshakeTimeout: 30s` + boot retries, and call `dmrCtrl.RefreshNames()` after both `dmrid.Load()` and `tglist` complete to backfill any in-flight QSO.
+6. **MMDVM_HS Hardware & Firmware Quirks**:
+   - `MMDVM_HS_Dual_Hat` in `MODE_IDLE` NAKs `CMD_DMR_START(true)` unless `CMD_SET_MODE(ModeDMR)` is sent first.
+   - `MMDVM_HS` firmware hard-blocks amateur satellite sub-bands **`145.800–146.000 MHz`** and **`435.000–438.000 MHz`** (`NAK cmd=0x04 reason=4`).
+   - `#define SEND_RSSI_DATA` is a compile-time flag in `MMDVM_HS` `Config.h`; stock builds without it send 35-byte `DMR_DATA` frames with no RSSI trailer (WPSD builds enable it).
+   - Simplex `MMDVM_HS` firmware always uses `CMD_DMR_DATA2` on serial; `dmr/controller.go` bridges `DATA2` to `slots[0]` when `!duplex && slot1 && !slot2`.
+7. **BrandMeister Quirks**:
+   - `RPTC` `SoftwareID` MUST begin with `YYYYMMDD` (e.g., `20261228_MonsDVM`) or BM responds with `MSTNAK`.
+   - BM API v2 requires `slot=0` for Simplex hotspots; MonsDVM hides `slot=0` in `engine/features.go` so users only ever see/select `TS1` or `TS2`.
+   - BM does not interrupt an already-active transmission when a static TG is deleted unless `dropCallRoute` (`DropQSO`) is also called.
+   - Running multiple hotspots on the same DMR ID requires 9-digit ESSIDs (e.g. `3188531` and `318853102`); `validateSrcID` handles `SelfOnly` by dividing 9-digit IDs by 100, and `client.subscriberID()` strips ESSID for 24-bit `DMRD` `SrcID`.
+8. **Alpine 3.25 Diskless RPi Quirks**:
+   - Never overwrite `config.txt`; put hardware overrides in `usercfg.txt`.
+   - Normalize `wpa_supplicant.conf` to `ctrl_interface=/var/run/wpa_supplicant` (remove `GROUP=netdev`).
+   - Always `chmod 0755 "${STAGE}"` before packing `.apkovl.tar.gz` so `/` isn't `0700`.
+   - Persist `/usr/local/bin/monsdvm`, `/etc/monsdvm`, and `/etc/wpa_supplicant` via `/etc/apk/protected_paths.d/lbu.list` (`+` prefix format for `apk-tools 3`).
+   - Alpine's `openssh-server` has no `scp`; deploy binaries by streaming `gzip` over `ssh` (`gunzip -c > /tmp/monsdvm.new && ...`).
+   - Alpine's `wpa_supplicant v2.12.2` includes `CONFIG_AP` (`mode=2`), enabling SoftAP on Pi Zero W `brcmfmac` with zero extra packages.
+
+---
+
+## 4. Build, Test & Deploy Commands
+
+```bash
+# Vet (native + ARMv6) and run race tests
+go vet ./...
+GOOS=linux GOARCH=arm GOARM=6 go vet ./...
+go test -race -count=1 ./...
+
+# Validate embedded JS syntax
+node -e 'const vm=require("vm"), fs=require("fs"); new vm.Script(fs.readFileSync("internal/web/static/app.js","utf8"));'
+
+# Build static ARMv6 binary for Raspberry Pi Zero W
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" -o dist/monsdvm-linux-armv6 ./cmd/monsdvm
+```
+
+- **Note**: Loopback HTTP/UDP tests (`internal/brandmeister`, `internal/tgif`, `internal/network`), live SSH deploy, and macOS `hdiutil` `.img` packing require network / DiskArbitration access outside the sandbox.
+- **Note**: Do **not** rebuild `.img` files during iterative development unless the user explicitly asks; deploy the ARMv6 binary directly to live test units and commit via `lbu commit -d`.
+
+---
+
+## 5. Planned / Future Roadmap Items
+- Further Web GUI polish/redesign as requested by the user.
+- Rebuild final production SD card `.img` files (and optionally clean/harden default credentials & SSH keys) when user requests an image build.
+- Initialize git repository and commit clean source when ready.

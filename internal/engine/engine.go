@@ -1,0 +1,722 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"monsdvm/internal/brandmeister"
+	"monsdvm/internal/config"
+	"monsdvm/internal/display"
+	"monsdvm/internal/dmr"
+	"monsdvm/internal/dmrid"
+	"monsdvm/internal/flasher"
+	"monsdvm/internal/model"
+	"monsdvm/internal/modem"
+	"monsdvm/internal/network"
+	"monsdvm/internal/persist"
+	"monsdvm/internal/rssi"
+	"monsdvm/internal/sysinfo"
+	"monsdvm/internal/tgif"
+	"monsdvm/internal/tglist"
+	"monsdvm/internal/web"
+	"monsdvm/internal/wifi"
+)
+
+const maxLogRing = 500
+
+// Options configures optional runtime overrides for the Engine.
+type Options struct {
+	ConfigPath string
+	Version    string
+	MockModem  bool
+	DisableI2C bool
+	ModemTx    modem.Transport // Optional custom modem transport (for tests)
+	OLEDBus    display.Bus     // Optional custom OLED I2C bus (for tests)
+}
+
+// Engine coordinates the MMDVM modem, DMR RF controller, multi-network DMR
+// gateway, I2C OLED display, DMR ID database, and embedded web dashboard.
+type Engine struct {
+	mu       sync.RWMutex
+	cfg      *config.Config
+	opts     Options
+	bus      *model.EventBus
+	dmrIDs   *dmrid.Lookup
+	rssiMap  *rssi.Interpolator
+	modem    *modem.Modem
+	dmrCtrl  *dmr.Controller
+	gateway  *network.Gateway
+	oled     *display.OLED
+	bm       *brandmeister.Client
+	tgif     *tgif.Client
+	tgLists  *tglist.Manager
+	wifiMgr  *wifi.Manager
+	wifiAP   *wifi.APController
+	started  bool
+	runCtx   context.Context
+	runStop  context.CancelFunc
+	loopDone chan struct{}
+
+	flashMu       sync.Mutex
+	flashing      bool
+	flashProgress flasher.Progress
+
+	logMu   sync.RWMutex
+	logRing []model.LogEntry
+}
+
+// Compile-time check that *Engine implements web.Backend.
+var _ web.Backend = (*Engine)(nil)
+
+func New(cfg *config.Config, opts Options) *Engine {
+	if cfg == nil {
+		cfg = config.DefaultConfig()
+	}
+	cfg.Normalize()
+	if opts.Version == "" {
+		opts.Version = "dev"
+	}
+	return &Engine{
+		cfg:     cfg,
+		opts:    opts,
+		bus:     model.NewEventBus(),
+		logRing: make([]model.LogEntry, 0, maxLogRing),
+	}
+}
+
+func (e *Engine) logf(level, source, format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	entry := model.LogEntry{
+		Time:    time.Now(),
+		Level:   level,
+		Source:  source,
+		Message: msg,
+	}
+	e.logMu.Lock()
+	if len(e.logRing) >= maxLogRing {
+		copy(e.logRing, e.logRing[1:])
+		e.logRing[len(e.logRing)-1] = entry
+	} else {
+		e.logRing = append(e.logRing, entry)
+	}
+	e.logMu.Unlock()
+
+	log.Printf("[%s] [%s] %s", level, source, msg)
+	e.bus.Publish(model.Event{Type: "log", Data: entry})
+}
+
+// Start initializes and launches all hotspot subsystems.
+func (e *Engine) Start(parentCtx context.Context) error {
+	e.mu.Lock()
+	if e.started {
+		e.mu.Unlock()
+		return nil
+	}
+	cfg := e.cloneConfigLocked()
+	e.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(parentCtx)
+
+	// 1. RSSI mapping
+	rssiMap, err := rssi.LoadFile(cfg.Modem.RSSIMappingFile)
+	if err != nil {
+		e.logf("WARN", "rssi", "Using default MMDVM_HS RSSI table (%v)", err)
+	} else {
+		e.logf("INFO", "rssi", "Loaded RSSI mapping table")
+	}
+
+	// 2. DMR ID lookup (load asynchronously so hotspot boots instantaneously)
+	lookup := dmrid.NewLookup(cfg.DMR.DMRIdFile)
+	if cfg.DMR.DMRIdFile != "" {
+		go func() {
+			start := time.Now()
+			if err := lookup.Load(); err != nil {
+				e.logf("WARN", "dmrid", "Could not load %s: %v", cfg.DMR.DMRIdFile, err)
+				return
+			}
+			e.logf("INFO", "dmrid", "Loaded %d DMR IDs in %s", lookup.Count(), time.Since(start).Round(time.Millisecond))
+			e.refreshDMRNames()
+		}()
+	}
+
+	// 3. OLED Display
+	oledBus := e.opts.OLEDBus
+	if oledBus == nil && e.opts.DisableI2C {
+		oledBus = display.NopBus{}
+	}
+	oled := display.New(cfg.OLED, oledBus)
+	oled.OnChange(func(frame [1024]byte) {
+		e.bus.Publish(model.Event{Type: "oled", Data: frame})
+	})
+	if cfg.OLED.Enable {
+		if err := oled.Open(); err != nil {
+			e.logf("WARN", "oled", "OLED init failed on %s (continuing with virtual OLED mirror): %v", cfg.OLED.I2CBus, err)
+		} else {
+			e.logf("INFO", "oled", "OLED Type=%d initialized on %s (0x%02X)", cfg.OLED.Type, cfg.OLED.I2CBus, cfg.OLED.I2CAddress)
+		}
+	}
+	si := sysinfo.Collect()
+	oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, "Starting...")
+	oled.SetCPUTemp(si.CPUTempC)
+	oled.ShowSplash(3 * time.Second)
+	oled.Tick()
+
+	// 4. MMDVM Modem
+	modemCfg := cfg
+	if e.opts.MockModem {
+		modemCfg.Modem.Protocol = "mock"
+	}
+	m := modem.New(modemCfg, e.opts.ModemTx)
+	m.SetDebugHandler(func(msg string) {
+		e.logf("DEBUG", "modem", "%s", msg)
+	})
+	if err := m.Open(); err != nil {
+		e.logf("ERROR", "modem", "Failed to open MMDVM modem on %s: %v", modemCfg.Modem.Port, err)
+		oled.SetMessage("MODEM ERROR", modemCfg.Modem.Port)
+		oled.Tick()
+	} else {
+		ms := m.Status()
+		e.logf("INFO", "modem", "Opened MMDVM v%d: %s", ms.ProtocolVersion, ms.Firmware)
+		oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, ms.Firmware)
+		if cfg.DMR.Enable {
+			if err := m.SetMode(modem.ModeDMR); err != nil {
+				e.logf("WARN", "modem", "SetMode(DMR) failed: %v", err)
+			}
+		}
+	}
+
+	// 5. DMR Multi-Network Gateway & Talkgroup Name Directories
+	gw := network.NewGateway(cfg, e.bus)
+	tgMgr := tglist.NewManager(cfg.Networks)
+	go func() {
+		logRefresh := func(counts map[string]int, errs map[string]error) {
+			if len(counts) > 0 {
+				var parts []string
+				for name, n := range counts {
+					parts = append(parts, fmt.Sprintf("%s=%d", name, n))
+				}
+				e.logf("INFO", "tglist", "Loaded talkgroup names (%s)", strings.Join(parts, ", "))
+				e.refreshDMRNames()
+			}
+			for name, err := range errs {
+				if ctx.Err() == nil {
+					e.logf("WARN", "tglist", "Could not fetch TG list for %s: %v", name, err)
+				}
+			}
+		}
+
+		counts, errs := tgMgr.RefreshEnabled(ctx)
+		logRefresh(counts, errs)
+
+		// Retry any networks that failed during boot (e.g. Pi Zero W CPU load from
+		// DMRIds.dat parsing or Wi-Fi/DNS settling right after boot).
+		for _, delay := range []time.Duration{20 * time.Second, 40 * time.Second, 60 * time.Second} {
+			if len(errs) == 0 || ctx.Err() != nil {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
+			counts, errs = tgMgr.RefreshMissing(ctx)
+			logRefresh(counts, errs)
+		}
+
+		// Periodically refresh talkgroup directories every 6 hours.
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				c, er := tgMgr.RefreshEnabled(ctx)
+				logRefresh(c, er)
+			}
+		}
+	}()
+
+	// 6. DMR RF/Net Controller
+	dmrCtrl := dmr.NewController(cfg, m, lookup, rssiMap, e.bus, func(frame *model.DMRFrame) {
+		gw.WriteRF(frame)
+	})
+	dmrCtrl.SetTGResolver(tgMgr.Resolve)
+	gw.OnNetFrame(func(frame *model.DMRFrame) {
+		dmrCtrl.WriteNetFrame(frame)
+	})
+	gw.OnBeacon(func() {
+		e.logf("INFO", "dmr", "Network beacon requested")
+	})
+
+	if err := gw.Start(ctx); err != nil {
+		e.logf("ERROR", "network", "Gateway start error: %v", err)
+	} else {
+		enabledCount := 0
+		for _, n := range cfg.Networks {
+			if n.Enabled {
+				enabledCount++
+			}
+		}
+		e.logf("INFO", "network", "DMR Gateway started (%d/%d networks enabled)", enabledCount, len(cfg.Networks))
+	}
+
+	loopDone := make(chan struct{})
+	e.mu.Lock()
+	e.rssiMap = rssiMap
+	e.dmrIDs = lookup
+	e.modem = m
+	e.dmrCtrl = dmrCtrl
+	e.gateway = gw
+	e.tgLists = tgMgr
+	e.oled = oled
+	e.initFeatureManagersLocked(cfg)
+	apCtrl := e.wifiAP
+	e.runCtx = ctx
+	e.runStop = cancel
+	e.loopDone = loopDone
+	e.started = true
+	e.mu.Unlock()
+
+	if apCtrl != nil {
+		apCtrl.StartWatchdog(ctx)
+	}
+
+	go e.runLoops(ctx, m, dmrCtrl, gw, oled, lookup, loopDone)
+	return nil
+}
+
+func (e *Engine) runLoops(
+	ctx context.Context,
+	m *modem.Modem,
+	dmrCtrl *dmr.Controller,
+	gw *network.Gateway,
+	oled *display.OLED,
+	lookup *dmrid.Lookup,
+	done chan struct{},
+) {
+	defer close(done)
+
+	// Dedicated 5ms real-time Modem + DMR RF goroutine (completely isolated from I2C OLED & disk I/O!)
+	rfDone := make(chan struct{})
+	go func() {
+		defer close(rfDone)
+		rfTicker := time.NewTicker(5 * time.Millisecond)
+		defer rfTicker.Stop()
+		lastTick := time.Now()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-rfTicker.C:
+				elapsed := uint32(now.Sub(lastTick).Milliseconds())
+				if elapsed == 0 {
+					elapsed = 1
+				} else if elapsed > 100 {
+					elapsed = 100
+				}
+				lastTick = now
+
+				if m.IsOpen() {
+					if err := m.Clock(elapsed); err != nil {
+						e.logf("WARN", "modem", "Modem clock error: %v", err)
+					}
+					dmrCtrl.Clock()
+				}
+			}
+		}
+	}()
+	defer func() { <-rfDone }()
+
+	// Subscribe to live slot/last_heard/network events (non-RT goroutine; safe for OLED I2C flushes)
+	subID, subCh := e.bus.Subscribe(128)
+	defer e.bus.Unsubscribe(subID)
+
+	// 150ms OLED scroll / refresh ticker
+	oledTicker := time.NewTicker(150 * time.Millisecond)
+	defer oledTicker.Stop()
+
+	// 5s telemetry & network status refresh ticker
+	sysTicker := time.NewTicker(5 * time.Second)
+	defer sysTicker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+
+		case ev, ok := <-subCh:
+			if !ok {
+				return
+			}
+			switch ev.Type {
+			case "slot":
+				if sa, ok := ev.Data.(model.SlotActivity); ok {
+					oled.SetSlot(sa)
+				}
+			case "last_heard":
+				if lh, ok := ev.Data.(model.LastHeardEntry); ok && !lh.Active {
+					e.logf(string(lh.Direction), "dmr", "TS%d %s (%d) -> TG %d [%s] %.1fs loss=%.0f%% BER=%.1f%%",
+						lh.Slot, lh.SrcCallsign, lh.SrcID, lh.DstID, lh.Network, lh.DurationSec, lh.LossPercent, lh.BERPercent)
+				}
+			case "network":
+				e.updateOLEDNetworkCount(gw, oled)
+			}
+
+		case <-oledTicker.C:
+			oled.Tick()
+
+		case <-sysTicker.C:
+			si := sysinfo.Collect()
+			ms := m.Status()
+			e.mu.RLock()
+			cfg := e.cfg
+			e.mu.RUnlock()
+			ms.Slot1 = cfg.DMR.Slot1
+			ms.Slot2 = cfg.DMR.Slot2
+			oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, ms.Firmware)
+			oled.SetCPUTemp(si.CPUTempC)
+			e.updateOLEDNetworkCount(gw, oled)
+			e.bus.Publish(model.Event{Type: "modem", Data: ms})
+		}
+	}
+}
+
+func (e *Engine) refreshDMRNames() {
+	e.mu.RLock()
+	ctrl := e.dmrCtrl
+	e.mu.RUnlock()
+	if ctrl != nil {
+		ctrl.RefreshNames()
+	}
+}
+
+func (e *Engine) updateOLEDNetworkCount(gw *network.Gateway, oled *display.OLED) {
+	if gw == nil || oled == nil {
+		return
+	}
+	statuses := gw.Statuses()
+	conn, total := 0, 0
+	for _, s := range statuses {
+		if s.Enabled {
+			total++
+			if s.Connected {
+				conn++
+			}
+		}
+	}
+	oled.SetNetworks(conn, total)
+}
+
+// Stop gracefully shuts down modem, gateway, OLED, and background loops.
+func (e *Engine) Stop() {
+	e.mu.Lock()
+	if !e.started {
+		e.mu.Unlock()
+		return
+	}
+	cancel := e.runStop
+	done := e.loopDone
+	m := e.modem
+	gw := e.gateway
+	oled := e.oled
+	apCtrl := e.wifiAP
+	e.started = false
+	e.mu.Unlock()
+
+	if apCtrl != nil {
+		apCtrl.Stop()
+	}
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
+	if gw != nil {
+		gw.Stop()
+	}
+	if m != nil {
+		_ = m.WriteDMRStart(false)
+		_ = m.SetMode(modem.ModeIdle)
+		_ = m.Close()
+	}
+	if oled != nil {
+		oled.SetMessage("MonsDVM", "Stopped")
+		oled.Tick()
+		_ = oled.Close()
+	}
+}
+
+func (e *Engine) cloneConfigLocked() *config.Config {
+	cp := *e.cfg
+	if e.cfg.Networks != nil {
+		cp.Networks = make([]config.NetworkConfig, len(e.cfg.Networks))
+		for i, n := range e.cfg.Networks {
+			cp.Networks[i] = n
+			cp.Networks[i].TGRewrites = append([]config.RewriteRule(nil), n.TGRewrites...)
+			cp.Networks[i].PCRewrites = append([]config.RewriteRule(nil), n.PCRewrites...)
+			cp.Networks[i].TypeRewrites = append([]config.RewriteRule(nil), n.TypeRewrites...)
+			cp.Networks[i].SrcRewrites = append([]config.RewriteRule(nil), n.SrcRewrites...)
+			cp.Networks[i].PassAllTG = append(config.SlotList(nil), n.PassAllTG...)
+			cp.Networks[i].PassAllPC = append(config.SlotList(nil), n.PassAllPC...)
+		}
+	}
+	return &cp
+}
+
+// --- web.Backend implementation ---
+
+func (e *Engine) Status() model.FullStatus {
+	e.mu.RLock()
+	cfg := e.cfg
+	m := e.modem
+	dmrCtrl := e.dmrCtrl
+	gw := e.gateway
+	tgMgr := e.tgLists
+	lookup := e.dmrIDs
+	e.mu.RUnlock()
+
+	si := sysinfo.Collect()
+	fsSt := persist.Detect()
+	var ms model.ModemStatus
+	if m != nil {
+		ms = m.Status()
+	}
+	ms.Slot1 = cfg.DMR.Slot1
+	ms.Slot2 = cfg.DMR.Slot2
+	var slots [2]model.SlotActivity
+	var lh []model.LastHeardEntry
+	if dmrCtrl != nil {
+		slots = dmrCtrl.Slots()
+		lh = dmrCtrl.LastHeard()
+	}
+	var nets []model.NetworkStatus
+	if gw != nil {
+		nets = gw.Statuses()
+	}
+	if tgMgr != nil {
+		for i := range slots {
+			if slots[i].Active && slots[i].DstName == "" && slots[i].DstID != 0 {
+				slots[i].DstName = tgMgr.Resolve(slots[i].Network, slots[i].Slot, slots[i].DstID)
+			}
+		}
+		for i := range lh {
+			if lh[i].DstName == "" && lh[i].DstID != 0 {
+				lh[i].DstName = tgMgr.Resolve(lh[i].Network, lh[i].Slot, lh[i].DstID)
+			}
+		}
+		for i := range nets {
+			if nets[i].Slot1TG != 0 && nets[i].Slot1TGName == "" {
+				nets[i].Slot1TGName = tgMgr.ResolveNative(nets[i].Name, nets[i].Slot1TG)
+			}
+			if nets[i].Slot2TG != 0 && nets[i].Slot2TGName == "" {
+				nets[i].Slot2TGName = tgMgr.ResolveNative(nets[i].Name, nets[i].Slot2TG)
+			}
+		}
+	}
+	dmrCount := 0
+	if lookup != nil {
+		dmrCount = lookup.Count()
+	}
+
+	return model.FullStatus{
+		System: model.SystemStatus{
+			Hostname:    si.Hostname,
+			Callsign:    cfg.General.Callsign,
+			DMRId:       cfg.General.ID,
+			Version:     e.opts.Version,
+			IPAddress:   si.IPAddress,
+			Interface:   si.Interface,
+			CPUTempC:    si.CPUTempC,
+			MemUsedMB:   si.MemUsedMB,
+			MemTotalMB:  si.MemTotalMB,
+			ProcMemMB:   si.ProcMemMB,
+			LoadAvg1:    si.LoadAvg1,
+			UptimeSec:   si.UptimeSec,
+			DMRIdCount:  dmrCount,
+			OLEDEnabled: cfg.OLED.Enable,
+			OLEDType:    cfg.OLED.Type,
+			FSMode:      string(fsSt.Mode),
+			FSReadOnly:  fsSt.ReadOnly,
+		},
+		Modem:     ms,
+		Slots:     slots,
+		Networks:  nets,
+		LastHeard: lh,
+	}
+}
+
+func (e *Engine) Config() *config.Config {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.cloneConfigLocked()
+}
+
+func (e *Engine) SaveConfig(cfg *config.Config) error {
+	if cfg == nil {
+		return errors.New("nil config")
+	}
+	cfg.Normalize()
+
+	if e.opts.ConfigPath != "" {
+		if err := persist.WithWrite(func() error {
+			return config.SaveJSON(e.opts.ConfigPath, cfg)
+		}); err != nil {
+			return err
+		}
+	}
+
+	e.mu.Lock()
+	e.cfg = cfg
+	e.initFeatureManagersLocked(cfg)
+	oled := e.oled
+	e.mu.Unlock()
+
+	if oled != nil {
+		oled.UpdateConfig(cfg.OLED)
+	}
+	e.logf("INFO", "config", "Configuration saved; restarting engine")
+	return e.RestartEngine()
+}
+
+func (e *Engine) OLEDSnapshot() [1024]byte {
+	e.mu.RLock()
+	oled := e.oled
+	e.mu.RUnlock()
+	if oled == nil {
+		return [1024]byte{}
+	}
+	return oled.Snapshot()
+}
+
+func (e *Engine) RecentLogs(limit int) []model.LogEntry {
+	e.logMu.RLock()
+	defer e.logMu.RUnlock()
+	n := len(e.logRing)
+	if limit <= 0 || limit > n {
+		limit = n
+	}
+	out := make([]model.LogEntry, limit)
+	copy(out, e.logRing[n-limit:])
+	return out
+}
+
+func (e *Engine) Subscribe() (uint64, <-chan model.Event) {
+	return e.bus.Subscribe(64)
+}
+
+func (e *Engine) Unsubscribe(id uint64) {
+	e.bus.Unsubscribe(id)
+}
+
+func (e *Engine) SetNetworkEnabled(name string, enabled bool) error {
+	e.mu.RLock()
+	gw := e.gateway
+	e.mu.RUnlock()
+	if gw == nil {
+		return errors.New("gateway not running")
+	}
+	if err := gw.SetNetworkEnabled(name, enabled); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return web.ErrNotFound
+		}
+		return err
+	}
+	e.mu.Lock()
+	for i := range e.cfg.Networks {
+		if e.cfg.Networks[i].Name == name {
+			e.cfg.Networks[i].Enabled = enabled
+		}
+	}
+	if e.opts.ConfigPath != "" {
+		_ = persist.WithWrite(func() error {
+			return config.SaveJSON(e.opts.ConfigPath, e.cfg)
+		})
+	}
+	e.mu.Unlock()
+	e.logf("INFO", "network", "Set network %s enabled=%v", name, enabled)
+	return nil
+}
+
+func (e *Engine) UnlinkNetwork(name string, slot uint8) error {
+	e.mu.RLock()
+	gw := e.gateway
+	e.mu.RUnlock()
+	if gw == nil {
+		return errors.New("gateway not running")
+	}
+	if err := gw.UnlinkNetwork(name, slot); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return web.ErrNotFound
+		}
+		return err
+	}
+	e.logf("INFO", "network", "Sent TG 4000 unlink to %s on TS%d", name, slot)
+	return nil
+}
+
+func (e *Engine) UpdateDMRIDs(ctx context.Context) (int, error) {
+	e.mu.RLock()
+	lookup := e.dmrIDs
+	url := e.cfg.DMR.DMRIdURL
+	e.mu.RUnlock()
+	if lookup == nil {
+		return 0, errors.New("DMR ID lookup not initialized")
+	}
+	e.logf("INFO", "dmrid", "Downloading latest DMR ID database from %s...", url)
+	var n int
+	var err error
+	pErr := persist.WithWrite(func() error {
+		n, err = lookup.UpdateFromURL(ctx, url)
+		return err
+	})
+	if err != nil {
+		e.logf("ERROR", "dmrid", "DMR ID update failed: %v", err)
+		return 0, err
+	}
+	if pErr != nil {
+		e.logf("WARN", "persist", "DMR IDs updated in RAM but SD commit failed: %v", pErr)
+	}
+	e.logf("INFO", "dmrid", "Updated DMR ID database: %d records", n)
+	return n, nil
+}
+
+func (e *Engine) RestartEngine() error {
+	e.Stop()
+	return e.Start(context.Background())
+}
+
+func (e *Engine) SystemPower(action string) error {
+	if runtime.GOOS != "linux" {
+		return fmt.Errorf("system %s is only supported on Linux", action)
+	}
+	var bin string
+	switch action {
+	case "reboot":
+		bin = "/sbin/reboot"
+	case "shutdown":
+		bin = "/sbin/poweroff"
+	default:
+		return fmt.Errorf("invalid power action: %s", action)
+	}
+	e.logf("WARN", "system", "Executing %s in 1 second...", action)
+	go func() {
+		time.Sleep(1 * time.Second)
+		e.Stop()
+		if _, err := os.Stat(bin); err == nil {
+			_ = exec.Command(bin).Run()
+		} else {
+			_ = exec.Command(action).Run()
+		}
+	}()
+	return nil
+}
