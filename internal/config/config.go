@@ -203,7 +203,7 @@ type WiFiConfig struct {
 	ConfPath           string `json:"conf_path,omitempty"`             // default "/etc/wpa_supplicant/wpa_supplicant.conf"
 	APEnable           *bool  `json:"ap_enable,omitempty"`             // nil or true = Auto-AP fallback enabled when Wi-Fi unreachable
 	APSSID             string `json:"ap_ssid,omitempty"`               // default "MonsDVM-Setup"
-	APPassword         string `json:"ap_password,omitempty"`           // default "monsdvm1" (8..63 chars for WPA2, "" for open)
+	APPassword         string `json:"ap_password"`                     // default "monsdvm1" (8..63 chars for WPA2, "" for open)
 	APChannel          int    `json:"ap_channel,omitempty"`            // default 6 (1..11)
 	APIP               string `json:"ap_ip,omitempty"`                 // default "192.168.50.1" (/24)
 	APTimeoutSec       int    `json:"ap_timeout_sec,omitempty"`        // default 60s before falling back to AP
@@ -355,8 +355,18 @@ func LoadJSON(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	// encoding/json decodes into existing slice elements, so a default network
+	// left in place would lend its password and rewrites to the user's first one.
+	defaultNetworks := cfg.Networks
+	cfg.Networks = nil
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)
+	}
+	var present struct {
+		Networks json.RawMessage `json:"networks"`
+	}
+	if err := json.Unmarshal(data, &present); err == nil && len(present.Networks) == 0 {
+		cfg.Networks = defaultNetworks
 	}
 	cfg.Normalize()
 	return cfg, nil
