@@ -62,6 +62,7 @@
    - Normalize `wpa_supplicant.conf` to `ctrl_interface=/var/run/wpa_supplicant` (remove `GROUP=netdev`).
    - Always `chmod 0755 "${STAGE}"` before packing `.apkovl.tar.gz` so `/` isn't `0700`.
    - Persist `/usr/local/bin/monsdvm`, `/etc/init.d/monsdvm` (apk saves only symlinks from `etc/init.d`, so it must be listed explicitly), `/etc/monsdvm`, and `/etc/wpa_supplicant` via `/etc/apk/protected_paths.d/lbu.list` (`+` prefix format for `apk-tools 3`).
+   - Stopping `dhcpcd` also stops every service that `need`s `net`. The MonsDVM service must only `use net`, and `ap.go` must call `rc-service --nodeps`, or Setup AP mode shuts MonsDVM down.
    - The service runs under `supervise-daemon` (restarts after a crash). OpenRC ignores `nice=`; priority is set with `supervise_daemon_args`.
    - Keep `wlan0` as `inet manual` in `/etc/network/interfaces`. The `dhcpcd` service handles DHCP (Setup AP mode stops and starts it); `inet dhcp` starts a second client that keeps running in AP mode.
    - `/etc/dhcpcd.conf` must use `clientid` (MAC address), not `duid`. The Pi has no clock and `/var/lib/dhcpcd` is in RAM, so a DUID is regenerated at each boot, often one second different, and the router then assigns a new IP.

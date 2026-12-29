@@ -18,7 +18,9 @@ error_log="/var/log/monsdvm.log"
 supervise_daemon_args="--nicelevel -5"
 
 depend() {
-	need localmount net
+	need localmount
+	# Not "need net": Setup AP mode stops dhcpcd, which would stop MonsDVM too
+	use net
 	after firewall chronyd
 }
 

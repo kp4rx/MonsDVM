@@ -399,8 +399,10 @@ func (a *APController) StartAP(ctx context.Context, reason string) error {
 	}
 
 	// Tear down client Wi-Fi daemons cleanly before switching wlan0 to AP mode.
-	_, _ = a.runner.Run(ctx, "rc-service", "dhcpcd", "stop")
-	_, _ = a.runner.Run(ctx, "rc-service", "wpa_supplicant", "stop")
+	// --nodeps: otherwise OpenRC also stops services that need the network,
+	// including MonsDVM itself.
+	_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "dhcpcd", "stop")
+	_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "wpa_supplicant", "stop")
 	_, _ = a.runner.Run(ctx, "pkill", "-f", a.apConfFile)
 	_, _ = a.runner.Run(ctx, "ip", "addr", "flush", "dev", a.iface)
 	if out, err := a.runner.Run(ctx, "ip", "addr", "add", cfg.IP+"/24", "dev", a.iface); err != nil {
@@ -416,8 +418,8 @@ func (a *APController) StartAP(ctx context.Context, reason string) error {
 		a.setErr(fmt.Sprintf("wpa_supplicant AP: %v (%s)", err, strings.TrimSpace(string(out))))
 		// Best-effort restore client services so device isn't stranded
 		_, _ = a.runner.Run(ctx, "ip", "addr", "flush", "dev", a.iface)
-		_, _ = a.runner.Run(ctx, "rc-service", "wpa_supplicant", "start")
-		_, _ = a.runner.Run(ctx, "rc-service", "dhcpcd", "start")
+		_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "wpa_supplicant", "start")
+		_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "dhcpcd", "start")
 		return fmt.Errorf("start wpa_supplicant AP: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 
@@ -504,8 +506,8 @@ func (a *APController) StopAP(ctx context.Context) error {
 		_ = os.Remove(a.apConfFile)
 		_ = os.Remove(a.apPIDFile)
 		_, _ = a.runner.Run(ctx, "ip", "addr", "flush", "dev", a.iface)
-		_, _ = a.runner.Run(ctx, "rc-service", "wpa_supplicant", "start")
-		_, _ = a.runner.Run(ctx, "rc-service", "dhcpcd", "start")
+		_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "wpa_supplicant", "start")
+		_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "dhcpcd", "start")
 	}
 
 	a.mu.Lock()
