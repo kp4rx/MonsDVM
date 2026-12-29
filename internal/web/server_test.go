@@ -352,7 +352,7 @@ func TestConfigGetRedactionAndPutValidation(t *testing.T) {
 	srv := NewServer(mb, ":0")
 	h := srv.Handler()
 
-	// Unredacted GET /api/config
+	// GET /api/config is always redacted
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/config", nil))
 	if rec.Code != http.StatusOK {
@@ -362,8 +362,8 @@ func TestConfigGetRedactionAndPutValidation(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &full); err != nil {
 		t.Fatalf("decode full config: %v", err)
 	}
-	if full.Networks[0].Password != "super-secret-password" {
-		t.Fatalf("expected unredacted password, got %q", full.Networks[0].Password)
+	if full.Networks[0].Password != redactedMask {
+		t.Fatalf("expected redacted password, got %q", full.Networks[0].Password)
 	}
 
 	// Redacted GET /api/config?redact=1

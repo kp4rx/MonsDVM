@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -236,13 +237,39 @@ func (s *Server) buildRouter() http.Handler {
 
 	s.registerExtensionRoutes(mux)
 
-	return s.securityHeaders(s.captivePortalMiddleware(mux))
+	return s.securityHeaders(s.captivePortalMiddleware(rejectCrossSiteWrites(mux)))
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// rejectCrossSiteWrites blocks state-changing requests that a browser sends on
+// behalf of another website. Browsers omit Sec-Fetch-Site on plain-HTTP hosts,
+// so Origin is checked as well. Clients that send neither (curl, scripts) are
+// not browsers and are allowed.
+func rejectCrossSiteWrites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		allowed := true
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+			allowed = site == "same-origin" || site == "none"
+		} else if origin := r.Header.Get("Origin"); origin != "" {
+			u, err := url.Parse(origin)
+			allowed = err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
+		}
+		if !allowed {
+			writeError(w, http.StatusForbidden, "cross-site request blocked")
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -444,9 +471,8 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	if cfg == nil {
 		cfg = config.DefaultConfig()
 	}
-	if q := r.URL.Query().Get("redact"); q == "1" || strings.EqualFold(q, "true") {
-		redactConfig(cfg)
-	}
+	// Secrets are write-only over HTTP: clients get masks, and PUT restores them.
+	redactConfig(cfg)
 	writeJSON(w, http.StatusOK, cfg)
 }
 
@@ -458,8 +484,9 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Preserve existing secrets if redacted placeholders were submitted.
-	if existing := s.backend.Config(); existing != nil {
-		restoreRedactedSecrets(&cfg, existing)
+	if err := restoreRedactedSecrets(&cfg, s.backend.Config()); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	if err := validateConfig(&cfg); err != nil {
@@ -473,9 +500,11 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	saved := cloneConfig(&cfg)
+	redactConfig(saved)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
-		"config": &cfg,
+		"config": saved,
 	})
 }
 
@@ -676,26 +705,69 @@ func redactConfig(cfg *config.Config) {
 	if cfg.Web.BrandMeisterKey != "" {
 		cfg.Web.BrandMeisterKey = redactedMask
 	}
+	if cfg.WiFi.APPassword != "" {
+		cfg.WiFi.APPassword = redactedMask
+	}
 }
 
-func restoreRedactedSecrets(dst, existing *config.Config) {
+// restoreRedactedSecrets replaces redaction masks in dst with the stored secrets.
+// It returns an error when a masked network password cannot be tied to exactly
+// one stored network, so a mask is never saved as if it were a password.
+func restoreRedactedSecrets(dst, existing *config.Config) error {
+	if existing == nil {
+		existing = &config.Config{}
+	}
 	if dst.Web.Password == redactedMask {
 		dst.Web.Password = existing.Web.Password
 	}
 	if dst.Web.BrandMeisterKey == redactedMask {
 		dst.Web.BrandMeisterKey = existing.Web.BrandMeisterKey
 	}
-	byName := make(map[string]string, len(existing.Networks))
-	for _, n := range existing.Networks {
-		byName[strings.ToLower(n.Name)] = n.Password
+	if dst.WiFi.APPassword == redactedMask {
+		dst.WiFi.APPassword = existing.WiFi.APPassword
 	}
+
+	sameName := func(a, b string) bool {
+		return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+	}
+	// Networks that kept their name claim their stored entry first.
+	claimed := make([]bool, len(existing.Networks))
+	match := make([]int, len(dst.Networks))
 	for i := range dst.Networks {
-		if dst.Networks[i].Password == redactedMask {
-			if prev, ok := byName[strings.ToLower(dst.Networks[i].Name)]; ok {
-				dst.Networks[i].Password = prev
+		match[i] = -1
+		for j := range existing.Networks {
+			if !claimed[j] && sameName(dst.Networks[i].Name, existing.Networks[j].Name) {
+				match[i], claimed[j] = j, true
+				break
 			}
 		}
 	}
+	for i := range dst.Networks {
+		n := &dst.Networks[i]
+		if n.Password != redactedMask {
+			continue
+		}
+		if match[i] < 0 {
+			// Renamed: accept only a single unclaimed entry for the same server, so
+			// a stored password is never sent somewhere it was not entered for.
+			candidates := 0
+			for j, old := range existing.Networks {
+				if !claimed[j] && strings.EqualFold(n.Address, old.Address) && n.Port == old.Port && n.ID == old.ID {
+					match[i] = j
+					candidates++
+				}
+			}
+			if candidates != 1 {
+				return fmt.Errorf("re-enter the password for network %q", n.Name)
+			}
+			claimed[match[i]] = true
+		}
+		n.Password = existing.Networks[match[i]].Password
+		if n.Password == redactedMask {
+			return fmt.Errorf("the saved password for network %q was lost; re-enter it", n.Name)
+		}
+	}
+	return nil
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
