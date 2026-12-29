@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"monsdvm/internal/brandmeister"
@@ -45,22 +46,24 @@ type Options struct {
 // Engine coordinates the MMDVM modem, DMR RF controller, multi-network DMR
 // gateway, I2C OLED display, DMR ID database, and embedded web dashboard.
 type Engine struct {
-	mu      sync.RWMutex
-	cfg     *config.Config
-	opts    Options
-	bus     *model.EventBus
-	dmrIDs  *dmrid.Lookup
-	rssiMap *rssi.Interpolator
-	modem   *modem.Modem
-	dmrCtrl *dmr.Controller
-	gateway *network.Gateway
-	oled    *display.OLED
-	bm      *brandmeister.Client
-	tgif    *tgif.Client
-	tgLists *tglist.Manager
-	wifiMgr *wifi.Manager
-	wifiAP  *wifi.APController
-	started bool
+	mu         sync.RWMutex
+	cfg        *config.Config
+	opts       Options
+	bus        *model.EventBus
+	dmrIDs     *dmrid.Lookup
+	idUpdateMu sync.Mutex   // held while a DMR ID update runs
+	logMin     atomic.Int32 // lowest logRank that is logged
+	rssiMap    *rssi.Interpolator
+	modem      *modem.Modem
+	dmrCtrl    *dmr.Controller
+	gateway    *network.Gateway
+	oled       *display.OLED
+	bm         *brandmeister.Client
+	tgif       *tgif.Client
+	tgLists    *tglist.Manager
+	wifiMgr    *wifi.Manager
+	wifiAP     *wifi.APController
+	started    bool
 
 	// lifeMu serializes start, stop and restart. While portHeld is set, the
 	// engine is stopped and the modem's serial port belongs to someone else
@@ -99,7 +102,23 @@ func New(cfg *config.Config, opts Options) *Engine {
 	}
 }
 
+// logRank orders log levels. Call activity (RF, NET) counts as info.
+func logRank(level string) int32 {
+	switch strings.ToUpper(level) {
+	case "DEBUG":
+		return 0
+	case "WARN":
+		return 2
+	case "ERROR":
+		return 3
+	}
+	return 1
+}
+
 func (e *Engine) logf(level, source, format string, args ...any) {
+	if logRank(level) < e.logMin.Load() {
+		return
+	}
 	msg := fmt.Sprintf(format, args...)
 	entry := model.LogEntry{
 		Time:    time.Now(),
@@ -178,6 +197,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 	}
 	cfg := e.cloneConfigLocked()
 	e.mu.Unlock()
+	e.logMin.Store(logRank(cfg.Log.Level))
 
 	ctx, cancel := context.WithCancel(parentCtx)
 
@@ -232,7 +252,11 @@ func (e *Engine) start(parentCtx context.Context) error {
 	}
 	m := modem.New(modemCfg, e.opts.ModemTx)
 	m.SetDebugHandler(func(msg string) {
-		e.logf("DEBUG", "modem", "%s", msg)
+		level := "DEBUG"
+		if strings.HasPrefix(msg, "MMDVM NAK") {
+			level = "WARN" // the modem rejected a command, e.g. a blocked frequency
+		}
+		e.logf(level, "modem", "%s", msg)
 	})
 	if err := m.Open(); err != nil {
 		e.logf("ERROR", "modem", "Failed to open MMDVM modem on %s: %v", modemCfg.Modem.Port, err)
@@ -347,6 +371,9 @@ func (e *Engine) start(parentCtx context.Context) error {
 	}
 
 	go e.runLoops(ctx, m, dmrCtrl, gw, oled, lookup, loopDone)
+	if cfg.DMR.DMRIdFile != "" && cfg.DMR.DMRIdReloadHrs > 0 {
+		go e.autoUpdateDMRIDs(ctx, cfg.DMR.DMRIdFile, cfg.DMR.DMRIdReloadHrs)
+	}
 	return nil
 }
 
@@ -789,22 +816,47 @@ func (e *Engine) UpdateDMRIDs(ctx context.Context) (int, error) {
 	if lookup == nil {
 		return 0, errors.New("DMR ID lookup not initialized")
 	}
+	if !e.idUpdateMu.TryLock() {
+		return 0, errors.New("DMR ID update already in progress")
+	}
+	defer e.idUpdateMu.Unlock()
 	e.logf("INFO", "dmrid", "Downloading latest DMR ID database from %s...", url)
-	var n int
-	var err error
-	pErr := persist.WithWrite(func() error {
-		n, err = lookup.UpdateFromURL(ctx, url)
-		return err
-	})
-	if err != nil {
+	n, err := lookup.UpdateFromURL(ctx, url, persist.WithWrite)
+	if errors.Is(err, dmrid.ErrNotSaved) {
+		e.logf("WARN", "dmrid", "%v", err)
+	} else if err != nil {
 		e.logf("ERROR", "dmrid", "DMR ID update failed: %v", err)
 		return 0, err
 	}
-	if pErr != nil {
-		e.logf("WARN", "persist", "DMR IDs updated in RAM but SD commit failed: %v", pErr)
-	}
 	e.logf("INFO", "dmrid", "Updated DMR ID database: %d records", n)
 	return n, nil
+}
+
+// dmrIDsDue reports whether the database file is missing or older than hours.
+// RadioID publishes daily, so anything below 24 h counts as 24 h.
+func dmrIDsDue(path string, hours int, now time.Time) bool {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	return now.Sub(fi.ModTime()) >= time.Duration(max(hours, 24))*time.Hour
+}
+
+// autoUpdateDMRIDs refreshes the DMR ID database when it is missing or old.
+// It first waits for Wi-Fi, the clock and the initial load to settle.
+func (e *Engine) autoUpdateDMRIDs(ctx context.Context, path string, hours int) {
+	wait := 2 * time.Minute
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = time.Hour
+		if dmrIDsDue(path, hours, time.Now()) {
+			_, _ = e.UpdateDMRIDs(ctx) // logs its own result
+		}
+	}
 }
 
 func (e *Engine) RestartEngine() error {

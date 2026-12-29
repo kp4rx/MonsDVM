@@ -3,6 +3,7 @@ package dmrid
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -247,8 +248,13 @@ func (l *Lookup) Count() int {
 	return len(l.entries)
 }
 
-// UpdateFromURL downloads a fresh DMR ID database (default RadioID user.csv) and reloads it.
-func (l *Lookup) UpdateFromURL(ctx context.Context, url string) (int, error) {
+// ErrNotSaved means the new database is in use but could not be written to disk.
+var ErrNotSaved = errors.New("DMR IDs updated in RAM but not saved")
+
+// UpdateFromURL downloads a fresh DMR ID database (default RadioID user.csv) and
+// reloads it. The download goes to the temp directory (RAM on the hotspot);
+// withWrite wraps only the final copy, so the SD card is unlocked briefly.
+func (l *Lookup) UpdateFromURL(ctx context.Context, url string, withWrite func(func() error) error) (int, error) {
 	if url == "" {
 		url = DefaultURL
 	}
@@ -276,32 +282,48 @@ func (l *Lookup) UpdateFromURL(ctx context.Context, url string) (int, error) {
 	}
 
 	// Validate the download before it replaces the working database.
-	if err := os.MkdirAll(filepath.Dir(l.path), 0o755); err != nil {
+	dl, err := os.CreateTemp("", "dmrids-*")
+	if err != nil {
 		return 0, err
+	}
+	defer os.Remove(dl.Name())
+	defer dl.Close()
+	db, err := parseDownload(io.TeeReader(resp.Body, dl))
+	if err != nil {
+		return 0, err
+	}
+	l.swap(db)
+	if err := withWrite(func() error { return l.save(dl) }); err != nil {
+		return len(db.entries), fmt.Errorf("%w: %v", ErrNotSaved, err)
+	}
+	return len(db.entries), nil
+}
+
+// save atomically replaces the database file with the contents of src.
+func (l *Lookup) save(src io.ReadSeeker) error {
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(l.path), 0o755); err != nil {
+		return err
 	}
 	tmp := l.path + ".tmp"
 	defer os.Remove(tmp) // no-op once renamed
 	out, err := os.Create(tmp)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	db, err := parseDownload(io.TeeReader(resp.Body, out))
+	_, err = io.Copy(out, src)
+	if err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
 	if err != nil {
-		out.Close()
-		return 0, err
+		return err
 	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		return 0, err
-	}
-	if err := out.Close(); err != nil {
-		return 0, err
-	}
-	if err := os.Rename(tmp, l.path); err != nil {
-		return 0, err
-	}
-	l.swap(db)
-	return len(db.entries), nil
+	return os.Rename(tmp, l.path)
 }
 
 // parseDownload parses a downloaded database and rejects content that is not

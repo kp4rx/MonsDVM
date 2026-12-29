@@ -849,14 +849,6 @@
                 <input type="number" id="cfg-timeout" class="mono" min="10" max="3600">
               </label>
               <label class="field">
-                <span>RF Mode Hang (s)</span>
-                <input type="number" id="cfg-rf-mode-hang" class="mono" min="0" max="3600">
-              </label>
-              <label class="field">
-                <span>Net Mode Hang (s)</span>
-                <input type="number" id="cfg-net-mode-hang" class="mono" min="0" max="3600">
-              </label>
-              <label class="field">
                 <span>Latitude</span>
                 <input type="number" id="cfg-lat" class="mono" step="0.0001">
               </label>
@@ -960,7 +952,6 @@
               <label class="check-field"><input type="checkbox" id="cfg-modem-txinvert"> <span>TX Invert</span></label>
               <label class="check-field"><input type="checkbox" id="cfg-modem-pttinvert"> <span>PTT Invert</span></label>
               <label class="check-field"><input type="checkbox" id="cfg-modem-cos"> <span>Use COS as Lockout</span></label>
-              <label class="check-field"><input type="checkbox" id="cfg-modem-trace"> <span>Trace</span></label>
               <label class="check-field"><input type="checkbox" id="cfg-modem-debug"> <span>Debug</span></label>
             </div>
           </fieldset>
@@ -990,10 +981,6 @@
                 <input type="number" id="cfg-dmr-txhang" class="mono" min="1" max="60">
               </label>
               <label class="field">
-                <span>Mode Hang (s)</span>
-                <input type="number" id="cfg-dmr-modehang" class="mono" min="1" max="300">
-              </label>
-              <label class="field">
                 <span>RF Timeout (s)</span>
                 <input type="number" id="cfg-dmr-rftimeout" class="mono" min="1" max="600">
               </label>
@@ -1011,7 +998,7 @@
                 </select>
               </label>
               <label class="field">
-                <span>DMR ID Reload (hrs)</span>
+                <span>DMR ID Auto-Update (hrs, 24 or more; 0 = off)</span>
                 <input type="number" id="cfg-dmr-reload" class="mono" min="0" max="720">
               </label>
               <label class="field span-2">

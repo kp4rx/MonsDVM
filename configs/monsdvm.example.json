@@ -3,9 +3,7 @@
     "callsign": "KP4RX",
     "id": 3188531,
     "timeout": 240,
-    "duplex": true,
-    "rf_mode_hang": 300,
-    "net_mode_hang": 300
+    "duplex": true
   },
   "info": {
     "rx_frequency": 439450000,
@@ -37,7 +35,6 @@
     "tx_dc_offset": 0,
     "use_cos_as_lockout": false,
     "rssi_mapping_file": "/etc/monsdvm/RSSI.dat",
-    "trace": false,
     "debug": false
   },
   "dmr": {
@@ -49,14 +46,10 @@
     "dump_ta_data": false,
     "call_hang": 3,
     "tx_hang": 4,
-    "mode_hang": 20,
     "slot1": true,
     "slot2": true,
     "jitter": 360,
     "ovcm": 0,
-    "beacons": 0,
-    "beacon_interval": 60,
-    "beacon_duration": 3,
     "dmr_id_file": "/var/lib/monsdvm/DMRIds.dat",
     "dmr_id_reload_hrs": 24,
     "rf_timeout": 20,

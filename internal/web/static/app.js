@@ -1077,8 +1077,6 @@
     $("cfg-general-id").value = g.id || "";
     $("cfg-timeout").value = g.timeout ?? 240;
     $("cfg-duplex").checked = Boolean(g.duplex);
-    $("cfg-rf-mode-hang").value = g.rf_mode_hang ?? 300;
-    $("cfg-net-mode-hang").value = g.net_mode_hang ?? 300;
 
     $("cfg-rx-mhz").value = info.rx_frequency ? (info.rx_frequency / 1e6).toFixed(6) : "";
     $("cfg-tx-mhz").value = info.tx_frequency ? (info.tx_frequency / 1e6).toFixed(6) : "";
@@ -1108,7 +1106,6 @@
     $("cfg-modem-txinvert").checked = Boolean(m.tx_invert);
     $("cfg-modem-pttinvert").checked = Boolean(m.ptt_invert);
     $("cfg-modem-cos").checked = Boolean(m.use_cos_as_lockout);
-    $("cfg-modem-trace").checked = Boolean(m.trace);
     $("cfg-modem-debug").checked = Boolean(m.debug);
 
     $("cfg-dmr-enable").checked = Boolean(d.enable);
@@ -1122,7 +1119,6 @@
     $("cfg-dmr-jitter").value = d.jitter ?? 360;
     $("cfg-dmr-callhang").value = d.call_hang ?? 3;
     $("cfg-dmr-txhang").value = d.tx_hang ?? 4;
-    $("cfg-dmr-modehang").value = d.mode_hang ?? 20;
     $("cfg-dmr-rftimeout").value = d.rf_timeout ?? 20;
     $("cfg-dmr-nettimeout").value = d.net_timeout ?? 20;
     $("cfg-dmr-ovcm").value = String(d.ovcm ?? 0);
@@ -1389,8 +1385,6 @@
         id: intVal("cfg-general-id", 0),
         timeout: intVal("cfg-timeout", 240),
         duplex: $("cfg-duplex").checked,
-        rf_mode_hang: intVal("cfg-rf-mode-hang", 300),
-        net_mode_hang: intVal("cfg-net-mode-hang", 300),
       },
       info: {
         rx_frequency: Math.round(num("cfg-rx-mhz", 0) * 1e6),
@@ -1423,7 +1417,6 @@
         tx_dc_offset: intVal("cfg-modem-txdc", 0),
         use_cos_as_lockout: $("cfg-modem-cos").checked,
         rssi_mapping_file: $("cfg-modem-rssi").value.trim(),
-        trace: $("cfg-modem-trace").checked,
         debug: $("cfg-modem-debug").checked,
       },
       dmr: {
@@ -1436,7 +1429,6 @@
         dump_ta_data: $("cfg-dmr-dumpta").checked,
         call_hang: intVal("cfg-dmr-callhang", 3),
         tx_hang: intVal("cfg-dmr-txhang", 4),
-        mode_hang: intVal("cfg-dmr-modehang", 20),
         slot1: $("cfg-dmr-slot1").checked,
         slot2: $("cfg-dmr-slot2").checked,
         jitter: intVal("cfg-dmr-jitter", 360),

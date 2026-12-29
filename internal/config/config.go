@@ -27,12 +27,10 @@ type Config struct {
 }
 
 type GeneralConfig struct {
-	Callsign    string `json:"callsign"`
-	ID          uint32 `json:"id"`
-	Timeout     int    `json:"timeout"`       // Transmit timeout seconds (default 240)
-	Duplex      bool   `json:"duplex"`        // True for dual-hat full duplex
-	RFModeHang  int    `json:"rf_mode_hang"`  // Seconds
-	NetModeHang int    `json:"net_mode_hang"` // Seconds
+	Callsign string `json:"callsign"`
+	ID       uint32 `json:"id"`
+	Timeout  int    `json:"timeout"` // Transmit timeout seconds (default 240)
+	Duplex   bool   `json:"duplex"`  // True for dual-hat full duplex
 }
 
 type InfoConfig struct {
@@ -67,7 +65,6 @@ type ModemConfig struct {
 	TXDCOffset      int     `json:"tx_dc_offset"`
 	UseCOSAsLockout bool    `json:"use_cos_as_lockout"`
 	RSSIMappingFile string  `json:"rssi_mapping_file"`
-	Trace           bool    `json:"trace"`
 	Debug           bool    `json:"debug"`
 }
 
@@ -80,14 +77,10 @@ type DMRConfig struct {
 	DumpTAData     bool   `json:"dump_ta_data"`
 	CallHang       int    `json:"call_hang"` // seconds (default 3)
 	TXHang         int    `json:"tx_hang"`   // seconds (default 4)
-	ModeHang       int    `json:"mode_hang"` // seconds (default 20)
 	Slot1          bool   `json:"slot1"`
 	Slot2          bool   `json:"slot2"`
 	Jitter         int    `json:"jitter"` // ms (default 360)
 	OVCM           uint8  `json:"ovcm"`   // 0=off, 1=RX, 2=TX, 3=both
-	Beacons        uint8  `json:"beacons"`
-	BeaconInterval int    `json:"beacon_interval"`
-	BeaconDuration int    `json:"beacon_duration"`
 	DMRIdFile      string `json:"dmr_id_file"`
 	DMRIdURL       string `json:"dmr_id_url,omitempty"`
 	DMRIdReloadHrs int    `json:"dmr_id_reload_hrs"`
@@ -230,8 +223,7 @@ type FlasherConfig struct {
 }
 
 type LogConfig struct {
-	Level    string `json:"level"` // "debug", "info", "warn", "error"
-	FilePath string `json:"file_path,omitempty"`
+	Level string `json:"level"` // "debug", "info", "warn", "error"
 }
 
 // DefaultConfig returns sensible defaults tuned for a Raspberry Pi Zero W +
@@ -239,12 +231,10 @@ type LogConfig struct {
 func DefaultConfig() *Config {
 	return &Config{
 		General: GeneralConfig{
-			Callsign:    "N0CALL",
-			ID:          1234567,
-			Timeout:     240,
-			Duplex:      true,
-			RFModeHang:  300,
-			NetModeHang: 300,
+			Callsign: "N0CALL",
+			ID:       1234567,
+			Timeout:  240,
+			Duplex:   true,
 		},
 		Info: InfoConfig{
 			RXFrequency: 439450000,
@@ -275,7 +265,6 @@ func DefaultConfig() *Config {
 			SelfOnly:       true,
 			CallHang:       3,
 			TXHang:         4,
-			ModeHang:       20,
 			Slot1:          true,
 			Slot2:          true,
 			Jitter:         360,
@@ -421,9 +410,6 @@ func (c *Config) Normalize() {
 	if c.DMR.TXHang <= 0 {
 		c.DMR.TXHang = 4
 	}
-	if c.DMR.ModeHang <= 0 {
-		c.DMR.ModeHang = 20
-	}
 	if c.DMR.Jitter <= 0 {
 		c.DMR.Jitter = 360
 	}
@@ -432,6 +418,9 @@ func (c *Config) Normalize() {
 	}
 	if c.DMR.NetTimeout <= 0 {
 		c.DMR.NetTimeout = 20
+	}
+	if c.DMR.DMRIdReloadHrs < 0 {
+		c.DMR.DMRIdReloadHrs = 0
 	}
 	if c.DMR.DMRIdURL == "" {
 		c.DMR.DMRIdURL = "https://radioid.net/static/user.csv"
@@ -596,10 +585,6 @@ func applyMMDVMHostINI(cfg *Config, sections map[string][]iniKV) {
 			cfg.General.Timeout = parseInt(kv.Val, cfg.General.Timeout)
 		case "Duplex":
 			cfg.General.Duplex = parseBool(kv.Val)
-		case "RFModeHang":
-			cfg.General.RFModeHang = parseInt(kv.Val, cfg.General.RFModeHang)
-		case "NetModeHang":
-			cfg.General.NetModeHang = parseInt(kv.Val, cfg.General.NetModeHang)
 		case "Display":
 			cfg.OLED.Enable = strings.EqualFold(kv.Val, "OLED")
 		}
@@ -676,8 +661,6 @@ func applyMMDVMHostINI(cfg *Config, sections map[string][]iniKV) {
 			cfg.Modem.UseCOSAsLockout = parseBool(kv.Val)
 		case "RSSIMappingFile":
 			cfg.Modem.RSSIMappingFile = kv.Val
-		case "Trace":
-			cfg.Modem.Trace = parseBool(kv.Val)
 		case "Debug":
 			cfg.Modem.Debug = parseBool(kv.Val)
 		}
@@ -700,16 +683,8 @@ func applyMMDVMHostINI(cfg *Config, sections map[string][]iniKV) {
 			cfg.DMR.CallHang = parseInt(kv.Val, cfg.DMR.CallHang)
 		case "TXHang":
 			cfg.DMR.TXHang = parseInt(kv.Val, cfg.DMR.TXHang)
-		case "ModeHang":
-			cfg.DMR.ModeHang = parseInt(kv.Val, cfg.DMR.ModeHang)
 		case "OVCM":
 			cfg.DMR.OVCM = uint8(parseInt(kv.Val, 0))
-		case "Beacons":
-			cfg.DMR.Beacons = uint8(parseInt(kv.Val, 0))
-		case "BeaconInterval":
-			cfg.DMR.BeaconInterval = parseInt(kv.Val, 60)
-		case "BeaconDuration":
-			cfg.DMR.BeaconDuration = parseInt(kv.Val, 3)
 		}
 	}
 	for _, kv := range sections["DMR Network"] {

@@ -2,6 +2,7 @@ package dmrid
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -38,7 +39,7 @@ func TestUpdateRejectsBadDownloads(t *testing.T) {
 				t.Fatal(err)
 			}
 			serve(t, body)
-			if _, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv"); err == nil {
+			if _, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv", direct); err == nil {
 				t.Error("bad download was accepted")
 			}
 			if l.Count() != 2 || l.FindCallsign(3101234) != "W1AW" {
@@ -63,7 +64,7 @@ func TestUpdateReplacesDatabase(t *testing.T) {
 		body := "RADIO_ID,CALLSIGN,FIRST_NAME\n3101236,N1XYZ,Bob\n"
 		serve(t, body)
 		l := NewLookup(path)
-		n, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv")
+		n, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv", direct)
 		if err != nil || n != 1 || l.FindCallsign(3101236) != "N1XYZ" {
 			t.Fatalf("onDisk=%v: n=%d err=%v", onDisk, n, err)
 		}
@@ -72,5 +73,37 @@ func TestUpdateReplacesDatabase(t *testing.T) {
 				t.Fatalf("file = %q", b)
 			}
 		}
+	}
+}
+
+func direct(fn func() error) error { return fn() }
+
+// The card must stay locked while the download is still in progress.
+func TestUpdateUnlocksOnlyForTheFinalCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "DMRIds.dat")
+	l := NewLookup(path)
+	serve(t, goodDB)
+	unlocked := false
+	n, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv", func(fn func() error) error {
+		if l.Count() != 2 {
+			t.Error("card unlocked before the download was validated")
+		}
+		unlocked = true
+		return fn()
+	})
+	if err != nil || n != 2 || !unlocked {
+		t.Fatalf("n=%d err=%v unlocked=%v", n, err, unlocked)
+	}
+	if b, _ := os.ReadFile(path); string(b) != goodDB {
+		t.Errorf("saved file = %q", b)
+	}
+}
+
+func TestUpdateReportsUnsavedDatabase(t *testing.T) {
+	l := NewLookup(filepath.Join(t.TempDir(), "DMRIds.dat"))
+	serve(t, goodDB)
+	n, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv", func(func() error) error { return os.ErrPermission })
+	if !errors.Is(err, ErrNotSaved) || n != 2 || l.Count() != 2 {
+		t.Fatalf("n=%d count=%d err=%v", n, l.Count(), err)
 	}
 }
