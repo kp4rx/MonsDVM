@@ -605,7 +605,7 @@
     if (items.length === 0) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
-      empty.textContent = "No DMR networks configured. Add one in the Configuration tab.";
+      empty.textContent = "No DMR networks configured. Add one in Settings → Networks.";
       list.replaceChildren(empty);
       return;
     }
