@@ -45,22 +45,22 @@ type Options struct {
 // Engine coordinates the MMDVM modem, DMR RF controller, multi-network DMR
 // gateway, I2C OLED display, DMR ID database, and embedded web dashboard.
 type Engine struct {
-	mu       sync.RWMutex
-	cfg      *config.Config
-	opts     Options
-	bus      *model.EventBus
-	dmrIDs   *dmrid.Lookup
-	rssiMap  *rssi.Interpolator
-	modem    *modem.Modem
-	dmrCtrl  *dmr.Controller
-	gateway  *network.Gateway
-	oled     *display.OLED
-	bm       *brandmeister.Client
-	tgif     *tgif.Client
-	tgLists  *tglist.Manager
-	wifiMgr  *wifi.Manager
-	wifiAP   *wifi.APController
-	started  bool
+	mu      sync.RWMutex
+	cfg     *config.Config
+	opts    Options
+	bus     *model.EventBus
+	dmrIDs  *dmrid.Lookup
+	rssiMap *rssi.Interpolator
+	modem   *modem.Modem
+	dmrCtrl *dmr.Controller
+	gateway *network.Gateway
+	oled    *display.OLED
+	bm      *brandmeister.Client
+	tgif    *tgif.Client
+	tgLists *tglist.Manager
+	wifiMgr *wifi.Manager
+	wifiAP  *wifi.APController
+	started bool
 
 	// lifeMu serializes start, stop and restart. While portHeld is set, the
 	// engine is stopped and the modem's serial port belongs to someone else

@@ -28,14 +28,22 @@ type fullMockBackend struct {
 	*mockBackend
 
 	// BrandMeister state
-	bmProfile          *brandmeister.Profile
-	bmErr              error
-	bmLinkedStatic     [][2]uint32
-	bmDroppedStatic    [][2]uint32
-	bmDroppedDynamic   []uint8
-	bmDroppedQSO       []uint8
-	bmAddedFav         []struct{ slot uint8; tg uint32; linkNow bool }
-	bmRemovedFav       []struct{ slot uint8; tg uint32; dropNow bool }
+	bmProfile        *brandmeister.Profile
+	bmErr            error
+	bmLinkedStatic   [][2]uint32
+	bmDroppedStatic  [][2]uint32
+	bmDroppedDynamic []uint8
+	bmDroppedQSO     []uint8
+	bmAddedFav       []struct {
+		slot    uint8
+		tg      uint32
+		linkNow bool
+	}
+	bmRemovedFav []struct {
+		slot    uint8
+		tg      uint32
+		dropNow bool
+	}
 	bmLinkedAllFavs    int
 	bmDroppedAllStatic []bool
 

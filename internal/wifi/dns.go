@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	dnsPort   = 53
-	dnsTypeA  = 1
+	dnsPort    = 53
+	dnsTypeA   = 1
 	dnsTypeAny = 255
 	dnsClassIN = 1
 )

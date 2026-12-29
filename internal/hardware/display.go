@@ -123,20 +123,20 @@ var displayPresets = []DisplayPreset{
 var displayByID map[string]int
 
 var displayAliases = map[string]string{
-	"headless":     "none",
-	"off":          "none",
-	"disabled":     "none",
-	"ssd1306":      "oled-ssd1306-096",
-	"oled3":        "oled-ssd1306-096",
-	"oled-type3":   "oled-ssd1306-096",
-	"ssd1306-rot":  "oled-ssd1306-096-rot",
-	"sh1106":       "oled-sh1106-130",
-	"oled6":        "oled-sh1106-130",
-	"oled-type6":   "oled-sh1106-130",
-	"sh1106-rot":   "oled-sh1106-130-rot",
-	"ssd1306-inv":  "oled-ssd1306-096-inv",
-	"sh1106-inv":   "oled-sh1106-130-inv",
-	"manual":       "custom",
+	"headless":    "none",
+	"off":         "none",
+	"disabled":    "none",
+	"ssd1306":     "oled-ssd1306-096",
+	"oled3":       "oled-ssd1306-096",
+	"oled-type3":  "oled-ssd1306-096",
+	"ssd1306-rot": "oled-ssd1306-096-rot",
+	"sh1106":      "oled-sh1106-130",
+	"oled6":       "oled-sh1106-130",
+	"oled-type6":  "oled-sh1106-130",
+	"sh1106-rot":  "oled-sh1106-130-rot",
+	"ssd1306-inv": "oled-ssd1306-096-inv",
+	"sh1106-inv":  "oled-sh1106-130-inv",
+	"manual":      "custom",
 }
 
 func initDisplayIndex() {

@@ -30,17 +30,17 @@ func (f FLCO) String() string {
 type DataType uint8
 
 const (
-	DTPIHeader        DataType = 0x00
-	DTVoiceLCHeader   DataType = 0x01
+	DTPIHeader         DataType = 0x00
+	DTVoiceLCHeader    DataType = 0x01
 	DTTerminatorWithLC DataType = 0x02
-	DTCSBK            DataType = 0x03
-	DTDataHeader      DataType = 0x06
-	DTRate12Data      DataType = 0x07
-	DTRate34Data      DataType = 0x08
-	DTIdle            DataType = 0x09
-	DTRate1Data       DataType = 0x0A
-	DTVoiceSync       DataType = 0x10
-	DTVoice           DataType = 0x11
+	DTCSBK             DataType = 0x03
+	DTDataHeader       DataType = 0x06
+	DTRate12Data       DataType = 0x07
+	DTRate34Data       DataType = 0x08
+	DTIdle             DataType = 0x09
+	DTRate1Data        DataType = 0x0A
+	DTVoiceSync        DataType = 0x10
+	DTVoice            DataType = 0x11
 )
 
 // DMRFrame is the canonical 33-byte DMR frame exchanged between the DMR RF
@@ -136,42 +136,42 @@ type ModemStatus struct {
 
 // NetworkStatus describes a single upstream DMR Homebrew master connection.
 type NetworkStatus struct {
-	Name      string    `json:"name"`
-	Address   string    `json:"address"`
-	Port      int       `json:"port"`
-	Enabled   bool      `json:"enabled"`
-	State     string    `json:"state"` // "disconnected", "authenticating", "configuring", "connected"
-	Connected bool      `json:"connected"`
-	RTTMs     float64   `json:"rtt_ms"`
-	LastPing  time.Time `json:"last_ping,omitempty"`
-	LastError string    `json:"last_error,omitempty"`
+	Name        string    `json:"name"`
+	Address     string    `json:"address"`
+	Port        int       `json:"port"`
+	Enabled     bool      `json:"enabled"`
+	State       string    `json:"state"` // "disconnected", "authenticating", "configuring", "connected"
+	Connected   bool      `json:"connected"`
+	RTTMs       float64   `json:"rtt_ms"`
+	LastPing    time.Time `json:"last_ping,omitempty"`
+	LastError   string    `json:"last_error,omitempty"`
 	Slot1TG     uint32    `json:"slot1_tg,omitempty"`
 	Slot1TGName string    `json:"slot1_tg_name,omitempty"`
 	Slot2TG     uint32    `json:"slot2_tg,omitempty"`
 	Slot2TGName string    `json:"slot2_tg_name,omitempty"`
-	TXFrames  uint64    `json:"tx_frames"`
-	RXFrames  uint64    `json:"rx_frames"`
+	TXFrames    uint64    `json:"tx_frames"`
+	RXFrames    uint64    `json:"rx_frames"`
 }
 
 // SystemStatus describes host hardware & OS telemetry (Pi Zero W / Alpine).
 type SystemStatus struct {
-	Hostname     string  `json:"hostname"`
-	Callsign     string  `json:"callsign"`
-	DMRId        uint32  `json:"dmr_id"`
-	Version      string  `json:"version"`
-	IPAddress    string  `json:"ip_address"`
-	Interface    string  `json:"interface"`
-	CPUTempC     float64 `json:"cpu_temp_c"`
-	MemUsedMB    float64 `json:"mem_used_mb"`
-	MemTotalMB   float64 `json:"mem_total_mb"`
-	ProcMemMB    float64 `json:"proc_mem_mb"`
-	LoadAvg1     float64 `json:"load_avg_1"`
-	UptimeSec    uint64  `json:"uptime_sec"`
-	DMRIdCount   int     `json:"dmr_id_count"`
-	OLEDEnabled  bool    `json:"oled_enabled"`
-	OLEDType     int     `json:"oled_type"`
-	FSMode       string  `json:"fs_mode,omitempty"`
-	FSReadOnly   bool    `json:"fs_read_only"`
+	Hostname    string  `json:"hostname"`
+	Callsign    string  `json:"callsign"`
+	DMRId       uint32  `json:"dmr_id"`
+	Version     string  `json:"version"`
+	IPAddress   string  `json:"ip_address"`
+	Interface   string  `json:"interface"`
+	CPUTempC    float64 `json:"cpu_temp_c"`
+	MemUsedMB   float64 `json:"mem_used_mb"`
+	MemTotalMB  float64 `json:"mem_total_mb"`
+	ProcMemMB   float64 `json:"proc_mem_mb"`
+	LoadAvg1    float64 `json:"load_avg_1"`
+	UptimeSec   uint64  `json:"uptime_sec"`
+	DMRIdCount  int     `json:"dmr_id_count"`
+	OLEDEnabled bool    `json:"oled_enabled"`
+	OLEDType    int     `json:"oled_type"`
+	FSMode      string  `json:"fs_mode,omitempty"`
+	FSReadOnly  bool    `json:"fs_read_only"`
 }
 
 // FullStatus aggregates the complete live dashboard snapshot.

@@ -22,26 +22,26 @@ type mockMaster struct {
 	password string
 	salt     [4]byte
 
-	mu          sync.Mutex
-	clientAddr  *net.UDPAddr
-	clientID    uint32
-	loggedIn    bool
-	authed      bool
-	configured  bool
-	rptc        []byte
-	rpto        string
-	pings       int
-	pongs       int
-	closed      bool
-	dropPongs   bool
-	rejectAuth  bool
-	dmrdRx      []*model.DMRFrame
-	dmrdCh      chan *model.DMRFrame
-	rptcCh      chan []byte
-	closeCh     chan struct{}
-	pongCh      chan struct{}
-	stopCh      chan struct{}
-	wg          sync.WaitGroup
+	mu         sync.Mutex
+	clientAddr *net.UDPAddr
+	clientID   uint32
+	loggedIn   bool
+	authed     bool
+	configured bool
+	rptc       []byte
+	rpto       string
+	pings      int
+	pongs      int
+	closed     bool
+	dropPongs  bool
+	rejectAuth bool
+	dmrdRx     []*model.DMRFrame
+	dmrdCh     chan *model.DMRFrame
+	rptcCh     chan []byte
+	closeCh    chan struct{}
+	pongCh     chan struct{}
+	stopCh     chan struct{}
+	wg         sync.WaitGroup
 }
 
 func newMockMaster(t *testing.T, password string, salt [4]byte) *mockMaster {
@@ -343,11 +343,11 @@ func TestBuildRPTCExact302Bytes(t *testing.T) {
 
 	// Verify SendLoc=false zeroes lat/lon to exact DMRGateway 17-byte mask.
 	noLoc := BuildRPTC(RPTCConfig{
-		ID:       3112345,
-		Latitude: 41.714775,
+		ID:        3112345,
+		Latitude:  41.714775,
 		Longitude: -72.727260,
-		Duplex:   false,
-		SendLoc:  false,
+		Duplex:    false,
+		SendLoc:   false,
 	})
 	if string(noLoc[38:55]) != "0.00000000.000000" {
 		t.Errorf("no-location lat/lon = %q, want 0.00000000.000000", noLoc[38:55])

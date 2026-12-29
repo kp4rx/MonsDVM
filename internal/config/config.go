@@ -51,7 +51,7 @@ type ModemConfig struct {
 	Hardware        string  `json:"hardware,omitempty"` // Preset ID e.g. "lshsdualhatgpio", "mmdvmhshat", "zumspotgpio", "custom"
 	Protocol        string  `json:"protocol"`           // "uart" or "mock"
 	Port            string  `json:"port"`               // e.g. "/dev/ttyAMA0", "/dev/ttyACM0", "/dev/ttyUSB0"
-	Speed           int     `json:"speed"`    // e.g. 115200
+	Speed           int     `json:"speed"`              // e.g. 115200
 	RXInvert        bool    `json:"rx_invert"`
 	TXInvert        bool    `json:"tx_invert"`
 	PTTInvert       bool    `json:"ptt_invert"`
@@ -99,9 +99,9 @@ type OLEDConfig struct {
 	Preset          string `json:"preset,omitempty"` // e.g. "oled-ssd1306-096-rot", "oled-sh1106-130", "none", "custom"
 	Enable          bool   `json:"enable"`
 	Type            int    `json:"type"`        // 3 = SSD1306 0.96" 128x64, 6 = SH1106 1.3" 128x64
-	I2CBus          string `json:"i2c_bus"`    // "/dev/i2c-1"
-	I2CAddress      uint8  `json:"i2c_address"`// 0x3C (60)
-	Brightness      uint8  `json:"brightness"` // 0..255 (0 uses default contrast)
+	I2CBus          string `json:"i2c_bus"`     // "/dev/i2c-1"
+	I2CAddress      uint8  `json:"i2c_address"` // 0x3C (60)
+	Brightness      uint8  `json:"brightness"`  // 0..255 (0 uses default contrast)
 	Invert          bool   `json:"invert"`
 	Scroll          bool   `json:"scroll"`
 	Rotate          bool   `json:"rotate"` // 180-degree flip
@@ -184,8 +184,8 @@ type NetworkConfig struct {
 	PCRewrites   []RewriteRule `json:"pc_rewrites,omitempty"`
 	TypeRewrites []RewriteRule `json:"type_rewrites,omitempty"`
 	SrcRewrites  []RewriteRule `json:"src_rewrites,omitempty"`
-	PassAllTG    SlotList      `json:"pass_all_tg"`           // Slots (1 and/or 2)
-	PassAllPC    SlotList      `json:"pass_all_pc"`           // Slots (1 and/or 2)
+	PassAllTG    SlotList      `json:"pass_all_tg"` // Slots (1 and/or 2)
+	PassAllPC    SlotList      `json:"pass_all_pc"` // Slots (1 and/or 2)
 }
 
 type WebConfig struct {

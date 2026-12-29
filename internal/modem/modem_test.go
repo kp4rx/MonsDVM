@@ -35,9 +35,9 @@ func TestBuildSetConfig1Frame(t *testing.T) {
 	}
 
 	want := []byte{
-		0xE0, // [0] FrameStart
-		26,   // [1] Length
-		0x02, // [2] CMD_SET_CONFIG
+		0xE0,                      // [0] FrameStart
+		26,                        // [1] Length
+		0x02,                      // [2] CMD_SET_CONFIG
 		0x01 | 0x02 | 0x10 | 0x20, // [3] rxInvert|txInvert|debug|useCOSAsLockout (duplex=true => bit7=0)
 		0x02,                      // [4] DMR enabled
 		10,                        // [5] txDelay / 10

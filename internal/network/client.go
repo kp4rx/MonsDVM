@@ -64,24 +64,24 @@ type Client struct {
 	retryInterval time.Duration
 	maxBackoff    time.Duration
 
-	mu          sync.RWMutex
-	conn        *net.UDPConn
-	remoteAddr  *net.UDPAddr
-	stage       handshakeStage
-	enabled     bool
-	rttMs       float64
-	lastPing    time.Time
-	lastError   string
-	slot1TG     uint32
-	slot2TG     uint32
-	txFrames    uint64
-	rxFrames    uint64
-	onFrame     func(*model.DMRFrame)
-	onState     func(model.NetworkStatus)
-	onBeacon    func()
-	cancel      context.CancelFunc
-	doneCh      chan struct{}
-	started     bool
+	mu         sync.RWMutex
+	conn       *net.UDPConn
+	remoteAddr *net.UDPAddr
+	stage      handshakeStage
+	enabled    bool
+	rttMs      float64
+	lastPing   time.Time
+	lastError  string
+	slot1TG    uint32
+	slot2TG    uint32
+	txFrames   uint64
+	rxFrames   uint64
+	onFrame    func(*model.DMRFrame)
+	onState    func(model.NetworkStatus)
+	onBeacon   func()
+	cancel     context.CancelFunc
+	doneCh     chan struct{}
+	started    bool
 }
 
 // NewClient creates a new DMR Homebrew master client.

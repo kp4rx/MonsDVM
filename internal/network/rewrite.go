@@ -108,23 +108,23 @@ func (r *compiledRule) process(frame *model.DMRFrame) bool {
 // Matching DMRGateway.cpp semantics:
 //   - RF -> Net is split into two phases so Gateway can evaluate explicit rewrites
 //     across ALL networks before falling back to PassAllTG/PassAllPC on any network:
-//       1. ProcessRFExplicit: TGRewrite, PCRewrite, TypeRewrite
-//       2. ProcessRFPassAll:  PassAllTG, PassAllPC
+//     1. ProcessRFExplicit: TGRewrite, PCRewrite, TypeRewrite
+//     2. ProcessRFPassAll:  PassAllTG, PassAllPC
 //   - Net -> RF evaluates:
-//       1. TGRewrite (symmetric reverse: to -> from)
-//       2. SrcRewrite (Private SrcID -> Group DstID)
-//       3. PCRewrite (symmetric reverse: to -> from)
-//       4. PassAllTG
-//       5. PassAllPC
+//     1. TGRewrite (symmetric reverse: to -> from)
+//     2. SrcRewrite (Private SrcID -> Group DstID)
+//     3. PCRewrite (symmetric reverse: to -> from)
+//     4. PassAllTG
+//     5. PassAllPC
 //
 // Whenever a rule modifies DstID or FLCO, the 33-byte DMR payload's FullLC / EmbeddedLC /
 // CSBK / DataHeader is also rewritten to match.
 type RewriteEngine struct {
-	mu           sync.Mutex
-	name         string
-	rfExplicit   []*compiledRule
-	rfPassAll    []*compiledRule
-	netRules     []*compiledRule
+	mu         sync.Mutex
+	name       string
+	rfExplicit []*compiledRule
+	rfPassAll  []*compiledRule
+	netRules   []*compiledRule
 }
 
 // NewRewriteEngine compiles a NetworkConfig's rewrite rules into a RewriteEngine.

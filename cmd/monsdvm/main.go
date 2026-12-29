@@ -20,15 +20,15 @@ var version = "0.1.0-dev"
 
 func main() {
 	var (
-		configPath   = flag.String("config", "/etc/monsdvm/monsdvm.json", "Path to MonsDVM JSON configuration file")
-		importMMDVM  = flag.String("import-mmdvm", "", "Import WPSD/Pi-Star /etc/mmdvmhost INI file")
-		importDMRGW  = flag.String("import-dmrgw", "", "Import WPSD/Pi-Star /etc/dmrgateway INI file")
-		importBMAPI  = flag.String("import-bmapi", "", "Import WPSD /etc/bmapi.key INI file for BrandMeister API v2")
-		writeConfig  = flag.String("write-config", "", "Write imported/default config to JSON path and exit")
-		listenAddr   = flag.String("listen", "", "Override web dashboard listen address (e.g. :80 or :8080)")
-		mockModem    = flag.Bool("mock-modem", false, "Use built-in virtual MMDVM_HS_Dual_Hat mock modem (for dev/testing)")
-		noOLED       = flag.Bool("no-oled", false, "Disable hardware I2C OLED output (keeps virtual OLED mirror)")
-		showVersion  = flag.Bool("version", false, "Print version and exit")
+		configPath  = flag.String("config", "/etc/monsdvm/monsdvm.json", "Path to MonsDVM JSON configuration file")
+		importMMDVM = flag.String("import-mmdvm", "", "Import WPSD/Pi-Star /etc/mmdvmhost INI file")
+		importDMRGW = flag.String("import-dmrgw", "", "Import WPSD/Pi-Star /etc/dmrgateway INI file")
+		importBMAPI = flag.String("import-bmapi", "", "Import WPSD /etc/bmapi.key INI file for BrandMeister API v2")
+		writeConfig = flag.String("write-config", "", "Write imported/default config to JSON path and exit")
+		listenAddr  = flag.String("listen", "", "Override web dashboard listen address (e.g. :80 or :8080)")
+		mockModem   = flag.Bool("mock-modem", false, "Use built-in virtual MMDVM_HS_Dual_Hat mock modem (for dev/testing)")
+		noOLED      = flag.Bool("no-oled", false, "Disable hardware I2C OLED output (keeps virtual OLED mirror)")
+		showVersion = flag.Bool("version", false, "Print version and exit")
 	)
 	flag.Parse()
 

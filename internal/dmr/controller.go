@@ -30,9 +30,9 @@ const maxLastHeardEntries = 50
 //
 // Frame format (exact MMDVMHost convention):
 //   - ReadDMRData1 / ReadDMRData2 return:
-//     - len 1:  [TagLost (0x02)]
-//     - len 35: [TagData (0x01) | TagEOT (0x03), control, 33-byte DMR payload]
-//     - len 37: [TagData (0x01) | TagEOT (0x03), control, 33-byte DMR payload, rssiHi, rssiLo]
+//   - len 1:  [TagLost (0x02)]
+//   - len 35: [TagData (0x01) | TagEOT (0x03), control, 33-byte DMR payload]
+//   - len 37: [TagData (0x01) | TagEOT (0x03), control, 33-byte DMR payload, rssiHi, rssiLo]
 //     where control carries DMRIdleRX (0x80), DMRSyncData (0x40), DMRSyncAudio (0x20),
 //     and lower 4 bits = DataType (for DataSync) or Voice burst N 0..5 (for Voice).
 //   - WriteDMRData1 / WriteDMRData2 accept 35 bytes:

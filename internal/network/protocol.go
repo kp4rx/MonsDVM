@@ -24,17 +24,17 @@ import (
 
 // DMR Homebrew / MMDVM UDP protocol constants.
 const (
-	RPTLLen        = 8
-	RPTKLen        = 40
-	RPTCLen        = 302
-	RPTPingLen     = 11
-	RPTPongLen     = 11
-	RPTCloseLen    = 9
-	DMRDLen        = 55
-	DMRDLegacyLen  = 53
-	DMRPayloadLen  = 33
-	DefaultSoftID  = "20261228_MonsDVM"
-	DefaultPkgID   = "MMDVM"
+	RPTLLen       = 8
+	RPTKLen       = 40
+	RPTCLen       = 302
+	RPTPingLen    = 11
+	RPTPongLen    = 11
+	RPTCloseLen   = 9
+	DMRDLen       = 55
+	DMRDLegacyLen = 53
+	DMRPayloadLen = 33
+	DefaultSoftID = "20261228_MonsDVM"
+	DefaultPkgID  = "MMDVM"
 )
 
 var (
@@ -152,24 +152,24 @@ func BuildClose(id uint32) [RPTCloseLen]byte {
 // BuildRPTC constructs the exact 302-byte RPTC configuration packet matching
 // DMRGateway::getConfig() and CDMRNetwork::writeConfig():
 //
-//   Offset  Len  Field
-//   0..3      4  "RPTC"
-//   4..7      4  DMR ID (uint32 BE)
-//   8..15     8  Callsign (left-aligned, space-padded)
-//   16..24    9  RX Frequency Hz (%09u)
-//   25..33    9  TX Frequency Hz (%09u)
-//   34..35    2  Power Watts (%02u, clamped 0..99)
-//   36..37    2  Color Code (%02u, clamped 0..15)
-//   38..45    8  Latitude (%8.8s of %08f, or "0.000000" if !SendLoc)
-//   46..54    9  Longitude (%9.9s of %09f, or "00.000000" if !SendLoc)
-//   55..57    3  Height meters (%03d, clamped 0..999)
-//   58..77   20  Location (left-aligned, space-padded)
-//   78..96   19  Description (left-aligned, space-padded)
-//   97        1  Slots ('3'=duplex S1+S2, '1'=S1, '2'=S2, '0'=none, '4'=simplex)
-//   98..221 124  URL (left-aligned, space-padded)
-//   222..261 40  Software ID (left-aligned, space-padded)
-//   262..301 40  Package ID (left-aligned, space-padded)
-//   Total:  302 bytes
+//	Offset  Len  Field
+//	0..3      4  "RPTC"
+//	4..7      4  DMR ID (uint32 BE)
+//	8..15     8  Callsign (left-aligned, space-padded)
+//	16..24    9  RX Frequency Hz (%09u)
+//	25..33    9  TX Frequency Hz (%09u)
+//	34..35    2  Power Watts (%02u, clamped 0..99)
+//	36..37    2  Color Code (%02u, clamped 0..15)
+//	38..45    8  Latitude (%8.8s of %08f, or "0.000000" if !SendLoc)
+//	46..54    9  Longitude (%9.9s of %09f, or "00.000000" if !SendLoc)
+//	55..57    3  Height meters (%03d, clamped 0..999)
+//	58..77   20  Location (left-aligned, space-padded)
+//	78..96   19  Description (left-aligned, space-padded)
+//	97        1  Slots ('3'=duplex S1+S2, '1'=S1, '2'=S2, '0'=none, '4'=simplex)
+//	98..221 124  URL (left-aligned, space-padded)
+//	222..261 40  Software ID (left-aligned, space-padded)
+//	262..301 40  Package ID (left-aligned, space-padded)
+//	Total:  302 bytes
 func BuildRPTC(cfg RPTCConfig) [RPTCLen]byte {
 	var pkt [RPTCLen]byte
 
@@ -292,16 +292,17 @@ func padLeftTrunc(s string, n int) string {
 
 // EncodeDMRD serializes a DMRFrame into a 55-byte DMR Homebrew DMRD packet.
 // Layout matches DMRGateway/DMRNetwork.cpp::write() and MMDVMHost/DMRNetwork.cpp::write():
-//   0..3:   "DMRD"
-//   4:      SeqNo
-//   5..7:   24-bit BE SrcID
-//   8..10:  24-bit BE DstID
-//   11..14: 32-bit BE Repeater ID
-//   15:     Flags: bit7=slot(0=S1,1=S2) | bit6=callType(0=Group,1=Private) | bits5..4=frameType | bits3..0=dtype/N
-//   16..19: 32-bit BE StreamID
-//   20..52: 33-byte DMR burst payload
-//   53:     BER
-//   54:     RSSI
+//
+//	0..3:   "DMRD"
+//	4:      SeqNo
+//	5..7:   24-bit BE SrcID
+//	8..10:  24-bit BE DstID
+//	11..14: 32-bit BE Repeater ID
+//	15:     Flags: bit7=slot(0=S1,1=S2) | bit6=callType(0=Group,1=Private) | bits5..4=frameType | bits3..0=dtype/N
+//	16..19: 32-bit BE StreamID
+//	20..52: 33-byte DMR burst payload
+//	53:     BER
+//	54:     RSSI
 func EncodeDMRD(frame *model.DMRFrame, repeaterID uint32) [DMRDLen]byte {
 	var buf [DMRDLen]byte
 	buf[0] = 'D'

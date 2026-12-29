@@ -170,7 +170,7 @@ func (s *Server) handlePortalInfo(w http.ResponseWriter, r *http.Request) {
 		nets = []wifi.ScanResult{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"callsign": callsign,
+		"callsign":  callsign,
 		"ap_active": apSt.Active,
 		"ap_ssid":   apSt.Config.SSID,
 		"ap_ip":     apSt.Config.IP,

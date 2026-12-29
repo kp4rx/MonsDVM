@@ -68,11 +68,11 @@ type OLED struct {
 	lastSlotSwitch    time.Time
 
 	// Temporary overlays
-	splashUntil  time.Time
-	msgLine1     string
-	msgLine2     string
-	msgUntil     time.Time
-	msgTimeout   time.Duration
+	splashUntil time.Time
+	msgLine1    string
+	msgLine2    string
+	msgUntil    time.Time
+	msgTimeout  time.Duration
 
 	// Scroll & screensaver state
 	scrollOffset       int

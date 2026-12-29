@@ -65,22 +65,22 @@ func initPanel(bus Bus, cfg config.OLEDConfig) error {
 	switch cfg.Type {
 	case TypeSH1106:
 		cmds := []byte{
-			0xAE,          // Display OFF
-			0xD5, 0x80,    // Set display clock divide ratio / osc freq
-			0xA8, 0x3F,    // Set multiplex ratio (1/64 duty)
-			0xD3, 0x00,    // Set display offset = 0
-			0x40,          // Set display start line = 0
-			0xAD, 0x8B,    // Set DC-DC built-in charge pump ON
-			0x32,          // Set pump voltage 8.0V
-			segRemap,      // Segment remap (0xA1 normal, 0xA0 rotated 180)
-			comScan,       // COM output scan dir (0xC8 normal, 0xC0 rotated 180)
-			0xDA, 0x12,    // Set COM pins hardware configuration (128x64)
+			0xAE,       // Display OFF
+			0xD5, 0x80, // Set display clock divide ratio / osc freq
+			0xA8, 0x3F, // Set multiplex ratio (1/64 duty)
+			0xD3, 0x00, // Set display offset = 0
+			0x40,       // Set display start line = 0
+			0xAD, 0x8B, // Set DC-DC built-in charge pump ON
+			0x32,       // Set pump voltage 8.0V
+			segRemap,   // Segment remap (0xA1 normal, 0xA0 rotated 180)
+			comScan,    // COM output scan dir (0xC8 normal, 0xC0 rotated 180)
+			0xDA, 0x12, // Set COM pins hardware configuration (128x64)
 			0x81, contrast, // Set contrast
-			0xD9, 0x22,    // Set pre-charge period
-			0xDB, 0x35,    // Set VCOMH deselect level
-			0xA4,          // Entire display ON (resume from RAM)
-			invCmd,        // Normal (0xA6) or Inverse (0xA7)
-			0xAF,          // Display ON
+			0xD9, 0x22, // Set pre-charge period
+			0xDB, 0x35, // Set VCOMH deselect level
+			0xA4,   // Entire display ON (resume from RAM)
+			invCmd, // Normal (0xA6) or Inverse (0xA7)
+			0xAF,   // Display ON
 		}
 		if err := sendCommands(bus, cmds...); err != nil {
 			return fmt.Errorf("sh1106 init: %w", err)
@@ -89,23 +89,23 @@ func initPanel(bus Bus, cfg config.OLEDConfig) error {
 
 	default: // TypeSSD1306 (3) and default fallback
 		cmds := []byte{
-			0xAE,          // Display OFF
-			0xD5, 0x80,    // Set display clock divide ratio / osc freq
-			0xA8, 0x3F,    // Set multiplex ratio (64 - 1)
-			0xD3, 0x00,    // Set display offset = 0
-			0x40,          // Set display start line = 0
-			0x8D, 0x14,    // Enable internal charge pump
-			0x20, 0x00,    // Horizontal addressing mode
-			segRemap,      // Segment remap (0xA1 normal, 0xA0 rotated 180)
-			comScan,       // COM output scan dir (0xC8 normal, 0xC0 rotated 180)
-			0xDA, 0x12,    // Set COM pins hardware configuration (128x64)
+			0xAE,       // Display OFF
+			0xD5, 0x80, // Set display clock divide ratio / osc freq
+			0xA8, 0x3F, // Set multiplex ratio (64 - 1)
+			0xD3, 0x00, // Set display offset = 0
+			0x40,       // Set display start line = 0
+			0x8D, 0x14, // Enable internal charge pump
+			0x20, 0x00, // Horizontal addressing mode
+			segRemap,   // Segment remap (0xA1 normal, 0xA0 rotated 180)
+			comScan,    // COM output scan dir (0xC8 normal, 0xC0 rotated 180)
+			0xDA, 0x12, // Set COM pins hardware configuration (128x64)
 			0x81, contrast, // Set contrast
-			0xD9, 0xF1,    // Set pre-charge period (internal VCC)
-			0xDB, 0x40,    // Set VCOMH deselect level
-			0xA4,          // Entire display ON (resume from RAM)
-			invCmd,        // Normal (0xA6) or Inverse (0xA7)
-			0x2E,          // Deactivate hardware scroll
-			0xAF,          // Display ON
+			0xD9, 0xF1, // Set pre-charge period (internal VCC)
+			0xDB, 0x40, // Set VCOMH deselect level
+			0xA4,   // Entire display ON (resume from RAM)
+			invCmd, // Normal (0xA6) or Inverse (0xA7)
+			0x2E,   // Deactivate hardware scroll
+			0xAF,   // Display ON
 		}
 		if err := sendCommands(bus, cmds...); err != nil {
 			return fmt.Errorf("ssd1306 init: %w", err)
