@@ -35,7 +35,7 @@
 | `internal/persist` | Detects `alpine-ram-ro` / `root-ro` / `rw`; `WithWrite(fn)` unlocks `remount,rw` before running `fn()`, runs `lbu commit -d`, syncs, and unconditionally relocks `remount,ro`. |
 | `internal/sysinfo` | Host telemetry (IP, CPU temp, system RAM, process alloc MB, loadavg, uptime). |
 | `internal/engine` | Coordinates all subsystems; dedicated 5ms real-time RF goroutine isolated from 150ms I2C OLED ticks and disk/network I/O. |
-| `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = tabs Dashboard, Talkgroups, Settings (Station, Radio, Networks, Wi-Fi, Display, General, Advanced JSON editor) and System (Logs, Maintenance, Firmware), linked as `#tab/section`; rewrite rules are edited only in Advanced, and `config.NetworkPresets()` holds the WPSD-compatible prefixes (BM none, SystemX 4, TGIF 5, FreeDMR 8, other 9); `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
+| `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = tabs Dashboard, Self-Care, Settings (Station, Radio, Networks, Wi-Fi, Display, General, Advanced JSON editor) and System (Logs, Maintenance, Firmware), linked as `#tab/section`; rewrite rules are edited only in Advanced, and `config.NetworkPresets()` holds the WPSD-compatible prefixes (BM none, SystemX 4, TGIF 5, FreeDMR 8, other 9); `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
 | `alpine/` | Diskless Alpine 3.25.1 `armhf` Raspberry Pi Zero W image builder (`build-sd-image.sh`, `usercfg.txt`, `cmdline.txt`, `init.d/monsdvm`). |
 
 ---
@@ -64,6 +64,7 @@
    - Persist `/usr/local/bin/monsdvm`, `/etc/init.d/monsdvm` (apk saves only symlinks from `etc/init.d`, so it must be listed explicitly), `/etc/monsdvm`, and `/etc/wpa_supplicant` via `/etc/apk/protected_paths.d/lbu.list` (`+` prefix format for `apk-tools 3`).
    - The service runs under `supervise-daemon` (restarts after a crash). OpenRC ignores `nice=`; priority is set with `supervise_daemon_args`.
    - Keep `wlan0` as `inet manual` in `/etc/network/interfaces`. The `dhcpcd` service handles DHCP (Setup AP mode stops and starts it); `inet dhcp` starts a second client that keeps running in AP mode.
+   - `/etc/dhcpcd.conf` must use `clientid` (MAC address), not `duid`. The Pi has no clock and `/var/lib/dhcpcd` is in RAM, so a DUID is regenerated at each boot, often one second different, and the router then assigns a new IP.
    - Alpine's `openssh-server` has no `scp`; deploy binaries by streaming `gzip` over `ssh` (`gunzip -c > /tmp/monsdvm.new && ...`).
    - Alpine's `wpa_supplicant v2.12.2` includes `CONFIG_AP` (`mode=2`), enabling SoftAP on Pi Zero W `brcmfmac` with zero extra packages.
 

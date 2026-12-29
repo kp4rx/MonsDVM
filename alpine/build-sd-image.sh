@@ -169,6 +169,20 @@ auto wlan0
 iface wlan0 inet manual
 EOF
 
+# Identify to the router by MAC address (clientid). The stock "duid" is built from
+# the boot time, which varies on a Pi without a clock, so the IP would change.
+cat > "${STAGE}/etc/dhcpcd.conf" <<'EOF'
+clientid
+persistent
+vendorclassid
+option domain_name_servers, domain_name, domain_search
+option static_routes, classless_static_routes
+option interface_mtu
+option host_name
+require dhcp_server_identifier
+slaac private
+EOF
+
 cat > "${STAGE}/etc/conf.d/wpa_supplicant" <<'EOF'
 wpa_supplicant_if="wlan0"
 wpa_supplicant_args="-Dnl80211,wext"
