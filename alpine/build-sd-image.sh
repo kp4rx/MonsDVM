@@ -35,7 +35,8 @@ rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
 (
   cd "${ROOT_DIR}"
-  CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" -o "${ROOT_DIR}/dist/monsdvm-linux-armv6" ./cmd/monsdvm
+  VERSION="$(git describe --always --dirty 2>/dev/null || echo dev)"
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "${ROOT_DIR}/dist/monsdvm-linux-armv6" ./cmd/monsdvm
 )
 
 if [[ -n "${ALPINE_TAR}" && -f "${ALPINE_TAR}" ]]; then
