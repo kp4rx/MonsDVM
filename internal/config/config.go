@@ -184,8 +184,8 @@ type NetworkConfig struct {
 	PCRewrites   []RewriteRule `json:"pc_rewrites,omitempty"`
 	TypeRewrites []RewriteRule `json:"type_rewrites,omitempty"`
 	SrcRewrites  []RewriteRule `json:"src_rewrites,omitempty"`
-	PassAllTG    SlotList      `json:"pass_all_tg,omitempty"` // Slots (1 and/or 2)
-	PassAllPC    SlotList      `json:"pass_all_pc,omitempty"` // Slots (1 and/or 2)
+	PassAllTG    SlotList      `json:"pass_all_tg"`           // Slots (1 and/or 2)
+	PassAllPC    SlotList      `json:"pass_all_pc"`           // Slots (1 and/or 2)
 }
 
 type WebConfig struct {
@@ -367,6 +367,18 @@ func LoadJSON(path string) (*Config, error) {
 	}
 	if err := json.Unmarshal(data, &present); err == nil && len(present.Networks) == 0 {
 		cfg.Networks = defaultNetworks
+	}
+	// Older versions left empty pass-all lists out of the file and then ran the
+	// first network with the default lists. Keep those hotspots routing the same
+	// way. Current versions always write both keys, so "off" is explicit.
+	var keys []map[string]json.RawMessage
+	if err := json.Unmarshal(present.Networks, &keys); err == nil && len(keys) > 0 {
+		if _, ok := keys[0]["pass_all_tg"]; !ok {
+			cfg.Networks[0].PassAllTG = defaultNetworks[0].PassAllTG
+		}
+		if _, ok := keys[0]["pass_all_pc"]; !ok {
+			cfg.Networks[0].PassAllPC = defaultNetworks[0].PassAllPC
+		}
 	}
 	cfg.Normalize()
 	return cfg, nil
