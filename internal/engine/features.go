@@ -560,6 +560,8 @@ func (e *Engine) WiFiPortalConnect(ctx context.Context, req wifi.AddNetworkReque
 
 // --- STM32 Modem Firmware Flasher ---
 
+const flashTimeout = 10 * time.Minute
+
 func (e *Engine) FlashStatus() web.FlashStatus {
 	e.mu.RLock()
 	cfg := e.cfg
@@ -645,14 +647,17 @@ func (e *Engine) FlashModem(ctx context.Context, imageBytes []byte, req web.Flas
 	}
 
 	e.logf("WARN", "flasher", "Pausing MMDVM engine to flash %d bytes on %s", len(imageBytes), opts.Port)
-	e.Stop()
+	if err := e.holdPort(); err != nil {
+		return nil, err
+	}
 	defer func() {
 		e.logf("INFO", "flasher", "Restarting MMDVM engine after flash operation")
-		if err := e.Start(context.Background()); err != nil {
-			e.logf("ERROR", "flasher", "Failed to restart engine after flash: %v", err)
-		}
+		e.releasePort()
 	}()
 
+	// Closing the browser must not kill stm32flash halfway through a write.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flashTimeout)
+	defer cancel()
 	res, err := flasher.Flash(ctx, imageBytes, opts)
 	if err != nil {
 		e.logf("ERROR", "flasher", "Modem flash failed: %v", err)
@@ -791,11 +796,12 @@ func (e *Engine) DetectHardware(_ context.Context) ([]web.DetectedHardwareItem, 
 		candidatePorts = append(candidatePorts, p)
 	}
 
-	needResume := false
-	if activePort == "" && m != nil && m.IsOpen() {
+	if activePort == "" && m != nil {
 		e.logf("INFO", "hardware", "Pausing unconnected modem briefly to auto-detect board across ports/bauds")
-		e.Stop()
-		needResume = true
+		if err := e.holdPort(); err != nil {
+			return nil, err
+		}
+		defer e.releasePort()
 		candidatePorts = modem.DefaultProbePorts()
 	}
 
@@ -813,10 +819,6 @@ func (e *Engine) DetectHardware(_ context.Context) ([]web.DetectedHardwareItem, 
 			item.MatchedBoard = &pCopy
 		}
 		results = append(results, item)
-	}
-
-	if needResume {
-		_ = e.Start(context.Background())
 	}
 
 	return results, nil

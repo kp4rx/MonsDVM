@@ -62,6 +62,7 @@ type Modem struct {
 
 	transport     Transport
 	ownsTransport bool
+	injected      Transport // transport supplied to New, reused by Reopen
 
 	// Timing knobs (shortened automatically for MockTransport so tests run fast).
 	responsePollDelay time.Duration
@@ -130,6 +131,7 @@ func New(cfg *config.Config, transport Transport) *Modem {
 	m := &Modem{
 		cfg:               cfg,
 		transport:         transport,
+		injected:          transport,
 		mode:              ModeIdle,
 		responsePollDelay: 10 * time.Millisecond,
 		versionRetryDelay: 250 * time.Millisecond,
@@ -195,6 +197,48 @@ func (m *Modem) Open() error {
 	m.statusElapsed = 0
 	m.playoutElapsed = 0
 	m.inactivityElapsed = 0
+	m.inactivityRunning = false
+	m.lastPoll = time.Now()
+	return nil
+}
+
+// Reopen re-establishes contact after Clock reports an error or Open failed. It
+// runs the full handshake, so a modem that was reset gets its frequency and
+// configuration again. The handshake runs on a separate Modem so that status
+// readers and the network side are not blocked while a dead modem times out.
+//
+// Only the goroutine that calls Clock may call Reopen.
+func (m *Modem) Reopen() error {
+	m.mu.Lock()
+	if m.ownsTransport && m.transport != nil {
+		_ = m.transport.Close()
+	}
+	m.transport = nil
+	m.ownsTransport = false
+	m.connected = false
+	m.tx = false
+	m.mode = ModeIdle
+	next := New(m.cfg, m.injected)
+	m.mu.Unlock()
+
+	if err := next.Open(); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.transport, m.ownsTransport = next.transport, next.ownsTransport
+	m.responsePollDelay, m.versionRetryDelay = next.responsePollDelay, next.versionRetryDelay
+	m.protocolVersion, m.firmware = next.protocolVersion, next.firmware
+	m.hwType, m.cpu, m.udid = next.hwType, next.cpu, next.udid
+	m.capabilities1, m.capabilities2 = next.capabilities1, next.capabilities2
+	m.rxFreqHz, m.txFreqHz = next.rxFreqHz, next.txFreqHz
+	m.resetParserLocked()
+	m.rxDMR1, m.rxDMR2, m.txDMR1, m.txDMR2 = nil, nil, nil, nil
+	m.dmrSpace1, m.dmrSpace2 = 0, 0
+	m.connected = true
+	m.errState = false
+	m.statusElapsed, m.playoutElapsed, m.inactivityElapsed = 0, 0, 0
 	m.inactivityRunning = false
 	m.lastPoll = time.Now()
 	return nil
@@ -353,9 +397,17 @@ func (m *Modem) waitForAckLocked(op string) error {
 // 250ms, processes incoming serial frames into DMR RX queues / status state,
 // and drains queued DMR TX frames respecting playout pacing (10ms) and modem
 // buffer flow control (dmrSpace1 > 1, dmrSpace2 > 1).
-func (m *Modem) Clock(ms uint32) error {
+//
+// An error means contact with the modem is lost; call Reopen to recover.
+func (m *Modem) Clock(ms uint32) (err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer func() {
+		if err != nil {
+			m.errState = true
+			m.connected = false
+		}
+	}()
 
 	if m.transport == nil {
 		return errors.New("modem not open")
@@ -366,7 +418,6 @@ func (m *Modem) Clock(ms uint32) error {
 	if m.statusElapsed >= statusIntervalMs {
 		m.statusElapsed = 0
 		if err := m.writeAllLocked(BuildGetStatusFrame()); err != nil {
-			m.errState = true
 			return fmt.Errorf("write GET_STATUS: %w", err)
 		}
 		if !m.inactivityRunning {
@@ -382,8 +433,7 @@ func (m *Modem) Clock(ms uint32) error {
 		}
 		m.inactivityElapsed += step
 		if m.inactivityElapsed >= inactivityMs {
-			m.errState = true
-			m.connected = false
+			return fmt.Errorf("no status from modem for %d s", inactivityMs/1000)
 		}
 	}
 
@@ -394,7 +444,6 @@ func (m *Modem) Clock(ms uint32) error {
 			break
 		}
 		if rt == respErr {
-			m.errState = true
 			return errors.New("modem serial read error")
 		}
 		m.handleFrameLocked()
@@ -412,7 +461,6 @@ func (m *Modem) Clock(ms uint32) error {
 	if m.dmrSpace1 > 1 && len(m.txDMR1) > 0 {
 		if m.mode != ModeDMR {
 			if err := m.writeAllLocked(BuildSetModeFrame(ModeDMR)); err != nil {
-				m.errState = true
 				return fmt.Errorf("write SET_MODE(DMR): %w", err)
 			}
 			m.mode = ModeDMR
@@ -420,7 +468,6 @@ func (m *Modem) Clock(ms uint32) error {
 		frame := m.txDMR1[0]
 		m.txDMR1 = m.txDMR1[1:]
 		if err := m.writeAllLocked(frame); err != nil {
-			m.errState = true
 			return fmt.Errorf("write DMR slot 1: %w", err)
 		}
 		m.dmrSpace1--
@@ -430,7 +477,6 @@ func (m *Modem) Clock(ms uint32) error {
 	if m.dmrSpace2 > 1 && len(m.txDMR2) > 0 {
 		if m.mode != ModeDMR {
 			if err := m.writeAllLocked(BuildSetModeFrame(ModeDMR)); err != nil {
-				m.errState = true
 				return fmt.Errorf("write SET_MODE(DMR): %w", err)
 			}
 			m.mode = ModeDMR
@@ -438,7 +484,6 @@ func (m *Modem) Clock(ms uint32) error {
 		frame := m.txDMR2[0]
 		m.txDMR2 = m.txDMR2[1:]
 		if err := m.writeAllLocked(frame); err != nil {
-			m.errState = true
 			return fmt.Errorf("write DMR slot 2: %w", err)
 		}
 		m.dmrSpace2--

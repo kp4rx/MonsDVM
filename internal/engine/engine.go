@@ -61,6 +61,13 @@ type Engine struct {
 	wifiMgr  *wifi.Manager
 	wifiAP   *wifi.APController
 	started  bool
+
+	// lifeMu serializes start, stop and restart. While portHeld is set, the
+	// engine is stopped and the modem's serial port belongs to someone else
+	// (firmware flasher or hardware detection).
+	lifeMu   sync.Mutex
+	portHeld bool
+	stopping bool // Stop was called while the port was held
 	runCtx   context.Context
 	runStop  context.CancelFunc
 	loopDone chan struct{}
@@ -113,8 +120,57 @@ func (e *Engine) logf(level, source, format string, args ...any) {
 	e.bus.Publish(model.Event{Type: "log", Data: entry})
 }
 
+// ErrModemBusy is returned when an operation needs the modem while its port is
+// in use for flashing or hardware detection.
+var ErrModemBusy = errors.New("modem is busy (firmware flash or hardware detection in progress)")
+
 // Start initializes and launches all hotspot subsystems.
 func (e *Engine) Start(parentCtx context.Context) error {
+	e.lifeMu.Lock()
+	defer e.lifeMu.Unlock()
+	if e.portHeld {
+		return ErrModemBusy
+	}
+	return e.start(parentCtx)
+}
+
+// Stop gracefully shuts down modem, gateway, OLED, and background loops.
+func (e *Engine) Stop() {
+	e.lifeMu.Lock()
+	defer e.lifeMu.Unlock()
+	e.stopping = e.portHeld
+	e.stop()
+}
+
+// holdPort stops the engine and reserves the modem's serial port until
+// releasePort. Restarts are refused in between.
+func (e *Engine) holdPort() error {
+	e.lifeMu.Lock()
+	defer e.lifeMu.Unlock()
+	if e.portHeld {
+		return ErrModemBusy
+	}
+	e.portHeld = true
+	e.stop()
+	return nil
+}
+
+// releasePort restarts the engine, unless Stop was called in the meantime.
+func (e *Engine) releasePort() {
+	e.lifeMu.Lock()
+	defer e.lifeMu.Unlock()
+	e.portHeld = false
+	if e.stopping {
+		e.stopping = false
+		return
+	}
+	if err := e.start(context.Background()); err != nil {
+		e.logf("ERROR", "engine", "Failed to restart engine: %v", err)
+	}
+}
+
+// start requires lifeMu.
+func (e *Engine) start(parentCtx context.Context) error {
 	e.mu.Lock()
 	if e.started {
 		e.mu.Unlock()
@@ -307,32 +363,10 @@ func (e *Engine) runLoops(
 
 	// Dedicated 5ms real-time Modem + DMR RF goroutine (completely isolated from I2C OLED & disk I/O!)
 	rfDone := make(chan struct{})
+	linkErrs := make(chan string, 4)
 	go func() {
 		defer close(rfDone)
-		rfTicker := time.NewTicker(5 * time.Millisecond)
-		defer rfTicker.Stop()
-		lastTick := time.Now()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case now := <-rfTicker.C:
-				elapsed := uint32(now.Sub(lastTick).Milliseconds())
-				if elapsed == 0 {
-					elapsed = 1
-				} else if elapsed > 100 {
-					elapsed = 100
-				}
-				lastTick = now
-
-				if m.IsOpen() {
-					if err := m.Clock(elapsed); err != nil {
-						e.logf("WARN", "modem", "Modem clock error: %v", err)
-					}
-					dmrCtrl.Clock()
-				}
-			}
-		}
+		e.runRF(ctx, m, dmrCtrl, linkErrs)
 	}()
 	defer func() { <-rfDone }()
 
@@ -371,6 +405,13 @@ func (e *Engine) runLoops(
 				e.updateOLEDNetworkCount(gw, oled)
 			}
 
+		case msg := <-linkErrs:
+			if msg == "" {
+				oled.SetMessage("", "")
+			} else {
+				oled.SetMessage(msg, m.Status().Port)
+			}
+
 		case <-oledTicker.C:
 			oled.Tick()
 
@@ -387,6 +428,77 @@ func (e *Engine) runLoops(
 			e.updateOLEDNetworkCount(gw, oled)
 			e.bus.Publish(model.Event{Type: "modem", Data: ms})
 		}
+	}
+}
+
+// Delay before the first reconnect attempt, doubling up to modemRetryMax.
+var modemRetryMin = 1 * time.Second
+
+const modemRetryMax = 30 * time.Second
+
+// runRF clocks the modem and DMR controller every 5ms and reconnects the modem
+// whenever contact is lost. OLED text goes out through link ("" clears it),
+// because I2C writes must not happen on this goroutine.
+func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Controller, link chan<- string) {
+	notify := func(msg string) {
+		select {
+		case link <- msg:
+		default:
+		}
+	}
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+
+	lastTick := time.Now()
+	down := !m.Status().Connected
+	delay := modemRetryMin
+	retryAt := lastTick.Add(delay)
+	lastErr := ""
+
+	for {
+		var now time.Time
+		select {
+		case <-ctx.Done():
+			return
+		case now = <-ticker.C:
+		}
+
+		if down {
+			if now.Before(retryAt) {
+				continue
+			}
+			if err := m.Reopen(); err != nil {
+				if err.Error() != lastErr { // log each distinct failure once, not every attempt
+					lastErr = err.Error()
+					e.logf("ERROR", "modem", "Modem not available, retrying: %v", err)
+				}
+				delay = min(delay*2, modemRetryMax)
+				retryAt = time.Now().Add(delay)
+				continue
+			}
+			ms := m.Status()
+			e.logf("INFO", "modem", "Connected to MMDVM v%d: %s", ms.ProtocolVersion, ms.Firmware)
+			if e.Config().DMR.Enable {
+				if err := m.SetMode(modem.ModeDMR); err != nil {
+					e.logf("WARN", "modem", "SetMode(DMR) failed: %v", err)
+				}
+			}
+			notify("")
+			down, lastErr, delay = false, "", modemRetryMin
+			lastTick = time.Now()
+			continue
+		}
+
+		elapsed := min(max(uint32(now.Sub(lastTick).Milliseconds()), 1), 100)
+		lastTick = now
+		if err := m.Clock(elapsed); err != nil {
+			e.logf("ERROR", "modem", "Lost contact with modem: %v", err)
+			notify("MODEM ERROR")
+			down = true
+			retryAt = time.Now().Add(delay)
+			continue
+		}
+		dmrCtrl.Clock()
 	}
 }
 
@@ -416,8 +528,8 @@ func (e *Engine) updateOLEDNetworkCount(gw *network.Gateway, oled *display.OLED)
 	oled.SetNetworks(conn, total)
 }
 
-// Stop gracefully shuts down modem, gateway, OLED, and background loops.
-func (e *Engine) Stop() {
+// stop requires lifeMu.
+func (e *Engine) stop() {
 	e.mu.Lock()
 	if !e.started {
 		e.mu.Unlock()
@@ -585,7 +697,12 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 		oled.UpdateConfig(cfg.OLED)
 	}
 	e.logf("INFO", "config", "Configuration saved; restarting engine")
-	return e.RestartEngine()
+	if err := e.RestartEngine(); errors.Is(err, ErrModemBusy) {
+		e.logf("INFO", "config", "Modem is busy; the new configuration applies when it is released")
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (e *Engine) OLEDSnapshot() [1024]byte {
@@ -691,11 +808,22 @@ func (e *Engine) UpdateDMRIDs(ctx context.Context) (int, error) {
 }
 
 func (e *Engine) RestartEngine() error {
-	e.Stop()
-	return e.Start(context.Background())
+	e.lifeMu.Lock()
+	defer e.lifeMu.Unlock()
+	if e.portHeld {
+		return ErrModemBusy
+	}
+	e.stop()
+	return e.start(context.Background())
 }
 
 func (e *Engine) SystemPower(action string) error {
+	e.lifeMu.Lock()
+	busy := e.portHeld
+	e.lifeMu.Unlock()
+	if busy {
+		return ErrModemBusy
+	}
 	if runtime.GOOS != "linux" {
 		return fmt.Errorf("system %s is only supported on Linux", action)
 	}
