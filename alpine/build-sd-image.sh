@@ -163,8 +163,9 @@ cat > "${STAGE}/etc/network/interfaces" <<'EOF'
 auto lo
 iface lo inet loopback
 
+# dhcpcd runs as its own service; "inet dhcp" here would start a second client
 auto wlan0
-iface wlan0 inet dhcp
+iface wlan0 inet manual
 EOF
 
 cat > "${STAGE}/etc/conf.d/wpa_supplicant" <<'EOF'
