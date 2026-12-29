@@ -1021,9 +1021,9 @@ func TestEmbeddedDashboardIncludesNewPanels(t *testing.T) {
 	html := rec.Body.String()
 	for _, marker := range []string{
 		`id="fs-badge"`,
-		`id="tab-selfcare"`,
-		`id="tab-wifi"`,
-		`id="tab-flasher"`,
+		`id="tab-talkgroups"`,
+		`id="panel-wifi"`,
+		`id="panel-flasher"`,
 		`id="bm-link-form"`,
 		`id="tgif-link-form"`,
 		`id="wifi-add-form"`,

@@ -229,6 +229,7 @@ func (s *Server) buildRouter() http.Handler {
 	// Config & mutating endpoints (optionally protected by Basic Auth)
 	mux.Handle("GET /api/config", s.withAuth(http.HandlerFunc(s.handleGetConfig)))
 	mux.Handle("PUT /api/config", s.withAuth(http.HandlerFunc(s.handlePutConfig)))
+	mux.Handle("GET /api/network-presets", s.withAuth(http.HandlerFunc(s.handleNetworkPresets)))
 	mux.Handle("POST /api/networks/{name}/toggle", s.withAuth(http.HandlerFunc(s.handleNetworkToggle)))
 	mux.Handle("POST /api/networks/{name}/unlink", s.withAuth(http.HandlerFunc(s.handleNetworkUnlink)))
 	mux.Handle("POST /api/dmrids/update", s.withAuth(http.HandlerFunc(s.handleUpdateDMRIDs)))
@@ -476,9 +477,19 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cfg)
 }
 
+func (s *Server) handleNetworkPresets(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, config.NetworkPresets())
+}
+
 func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
+	// The advanced editor sends strict=1 so a misspelled setting is reported
+	// instead of being dropped silently.
 	var cfg config.Config
-	if err := decodeJSONBody(w, r, &cfg); err != nil {
+	decode := decodeJSONBody
+	if r.URL.Query().Get("strict") == "1" {
+		decode = decodeStrictJSONBody
+	}
+	if err := decode(w, r, &cfg); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -771,8 +782,19 @@ func restoreRedactedSecrets(dst, existing *config.Config) error {
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	return decodeBody(w, r, dst, false)
+}
+
+func decodeStrictJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	return decodeBody(w, r, dst, true)
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, dst any, strict bool) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	dec := json.NewDecoder(r.Body)
+	if strict {
+		dec.DisallowUnknownFields()
+	}
 	if err := dec.Decode(dst); err != nil {
 		if errors.Is(err, io.EOF) {
 			return errors.New("request body is empty")

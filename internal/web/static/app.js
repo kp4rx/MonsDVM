@@ -17,13 +17,18 @@
     hwPresets: null,
     hwBoardMap: new Map(),
     hwDisplayMap: new Map(),
-    selfcareLoaded: false,
     wifiLoaded: false,
     flasherLoaded: false,
     flasherFormInitialized: false,
     flasherAvailable: true,
     flashing: false,
     activeTab: "dashboard",
+    sections: {},
+    cfgDirty: false,
+    advConfig: null,
+    advText: "",
+    advSection: "networks", // "" shows the whole configuration
+    netPresets: [],
     sse: null,
     sseRetryMs: 1000,
   };
@@ -102,48 +107,82 @@
   }
 
   // ==================== TABS ====================
-  function selectTab(tabName, updateHash = true) {
-    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
-    if (!tabs.some((t) => t.dataset.tab === tabName)) tabName = "dashboard";
-    state.activeTab = tabName;
+  // A location is "tab" or "tab/section". The first section is the default.
+  const SECTIONS = {
+    settings: ["station", "radio", "networks", "wifi", "display", "general", "advanced"],
+    system: ["logs", "maintenance", "firmware"],
+  };
+  // Addresses used by earlier versions.
+  const OLD_LOCATIONS = {
+    selfcare: "talkgroups",
+    wifi: "settings/wifi",
+    config: "settings/station",
+    flasher: "system/firmware",
+    logs: "system/logs",
+  };
 
+  function goTo(location, updateHash = true) {
+    let [tab, section] = (OLD_LOCATIONS[location] || location).split("/");
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+    if (!tabs.some((t) => t.dataset.tab === tab)) tab = "dashboard";
+    const sections = SECTIONS[tab];
+    if (sections && !sections.includes(section)) section = state.sections[tab] || sections[0];
+
+    state.activeTab = tab;
     for (const btn of tabs) {
-      const active = btn.dataset.tab === tabName;
+      const active = btn.dataset.tab === tab;
       btn.setAttribute("aria-selected", active ? "true" : "false");
       btn.tabIndex = active ? 0 : -1;
-      const panel = $(btn.getAttribute("aria-controls"));
-      if (panel) panel.hidden = !active;
+      $(btn.getAttribute("aria-controls")).hidden = !active;
+    }
+    if (sections) {
+      state.sections[tab] = section;
+      const panel = $(`panel-${tab}`);
+      panel.querySelectorAll("[data-sec]").forEach((el) => {
+        el.hidden = !el.dataset.sec.split(" ").includes(section);
+      });
+      panel.querySelectorAll("[data-goto]").forEach((btn) => {
+        if (btn.dataset.goto === `${tab}/${section}`) {
+          btn.setAttribute("aria-current", "page");
+          btn.scrollIntoView({ block: "nearest", inline: "nearest" });
+          if (tab === "settings") $("cfg-title").textContent = btn.textContent;
+        } else {
+          btn.removeAttribute("aria-current");
+        }
+      });
     }
 
-    if (updateHash && window.location.hash !== `#${tabName}`) {
-      history.replaceState(null, "", `#${tabName}`);
-    }
-    if (tabName === "selfcare") {
-      state.selfcareLoaded = true;
+    const hash = sections ? `#${tab}/${section}` : `#${tab}`;
+    if (updateHash && window.location.hash !== hash) history.replaceState(null, "", hash);
+
+    if (tab === "talkgroups") {
       loadBMProfile();
       loadTGIFSession();
     }
-    if (tabName === "wifi" && !state.wifiLoaded) {
-      state.wifiLoaded = true;
-      loadWiFiStatus();
-      loadWiFiSaved();
-      loadWiFiAPStatus();
+    if (tab === "settings") {
+      if (section === "wifi") {
+        if (!state.wifiLoaded) {
+          state.wifiLoaded = true;
+          loadWiFiStatus();
+          loadWiFiSaved();
+          loadWiFiAPStatus();
+        }
+      } else if (section === "advanced") {
+        openAdvanced();
+      } else if (!state.configLoaded) {
+        loadConfig();
+      }
     }
-    if (tabName === "flasher") {
-      loadFlasherStatus();
-    }
-    if (tabName === "config" && !state.configLoaded) {
-      loadConfig();
-    }
-    if (tabName === "logs" && state.logs.length === 0) {
-      loadLogs();
+    if (tab === "system") {
+      if (section === "firmware") loadFlasherStatus();
+      if (section === "logs" && state.logs.length === 0) loadLogs();
     }
   }
 
   function initTabs() {
     const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
     tabs.forEach((btn, idx) => {
-      btn.addEventListener("click", () => selectTab(btn.dataset.tab));
+      btn.addEventListener("click", () => goTo(btn.dataset.tab));
       btn.addEventListener("keydown", (e) => {
         let nextIdx = -1;
         if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
@@ -153,18 +192,19 @@
         if (nextIdx >= 0) {
           e.preventDefault();
           tabs[nextIdx].focus();
-          selectTab(tabs[nextIdx].dataset.tab);
+          goTo(tabs[nextIdx].dataset.tab);
         }
       });
     });
-
-    const initial = window.location.hash.replace(/^#/, "");
-    if (["selfcare", "wifi", "flasher", "config", "logs"].includes(initial)) {
-      selectTab(initial, false);
-    }
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest("[data-goto]");
+      if (link) goTo(link.dataset.goto);
+    });
+    const fromHash = () => goTo(window.location.hash.slice(1) || "dashboard", false);
+    window.addEventListener("hashchange", fromHash);
+    if (window.location.hash) fromHash();
   }
 
-  // ==================== FORMATTERS ====================
   function fmtFreqMHz(hz) {
     if (!hz || hz <= 0) return "—";
     return (hz / 1e6).toFixed(4);
@@ -861,10 +901,13 @@
     fb.textContent = "Loading…";
     fb.className = "save-feedback";
     try {
-      const [cfg, hw] = await Promise.all([
+      const [cfg, hw, nets] = await Promise.all([
         apiJSON("/api/config?redact=1"),
         apiJSON("/api/hardware/presets").catch(() => null),
+        apiJSON("/api/network-presets").catch(() => []),
       ]);
+      state.netPresets = nets;
+      $("cfg-add-net-type").replaceChildren(...nets.map((p) => new Option(p.label, p.id)));
       state.config = cfg;
       state.configLoaded = true;
       if (hw) {
@@ -882,6 +925,7 @@
         }
         updateHardwareSpecPreview();
       }
+      setConfigDirty(false);
       fb.textContent = "";
     } catch (err) {
       fb.textContent = `Load failed: ${err.message}`;
@@ -1160,167 +1204,101 @@
     });
   }
 
+  // Works out what to dial for a network from its rewrite rules.
+  function dialInfo(net) {
+    const rules = net.tg_rewrites || [];
+    const shortcuts = rules
+      .filter((r) => (r.range || 1) === 1 && r.from_id !== r.to_id)
+      .map((r) => `TG ${r.from_id} on TS${r.from_slot} → TG ${r.to_id}`);
+    for (const r of rules) {
+      const m = /^([1-9]\d*?)(0{4,})$/.exec(String(r.from_id - r.to_id));
+      if (m && r.range >= 1000) {
+        const digits = m[2].length;
+        const dial = (tg) => m[1] + String(tg).padStart(digits, "0");
+        return {
+          label: `Prefix ${m[1]}`,
+          text: `Dial ${m[1]} and then the talkgroup as ${digits} digits: TG 91 is ${dial(91)}, TG 31665 is ${dial(31665)}.`,
+          shortcuts,
+        };
+      }
+    }
+    if ((net.pass_all_tg || []).length) {
+      return { label: "No prefix", text: "Dial the talkgroup number as it is: TG 91 is 91.", shortcuts };
+    }
+    const only = rules.map((r) => (r.range > 1 ? `${r.from_id}–${r.from_id + r.range - 1}` : `${r.from_id}`));
+    return only.length
+      ? { label: "Fixed talkgroups", text: `Only these reach this network: TG ${[...new Set(only)].join(", ")}.`, shortcuts }
+      : { label: "No talkgroups", text: "Nothing you dial reaches this network. Add rewrite rules in Advanced.", shortcuts };
+  }
+
   function buildNetworkEditorCard(net) {
-    const card = document.createElement("div");
-    card.className = "cfg-net-card";
+    const el = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined) n.textContent = text;
+      return n;
+    };
+    const card = el("div", "cfg-net-card");
+    // Settings without a field here (rewrite rules, pass-all) are kept as they are.
+    card.netConfig = net;
 
-    const head = document.createElement("div");
-    head.className = "cfg-net-head";
-
-    const enLabel = document.createElement("label");
-    enLabel.className = "check-field";
-    const enChk = document.createElement("input");
+    const head = el("div", "cfg-net-head");
+    const enLabel = el("label", "check-field");
+    const enChk = el("input", "net-f-enabled");
     enChk.type = "checkbox";
-    enChk.className = "net-f-enabled";
     enChk.checked = Boolean(net.enabled);
-    const enText = document.createElement("strong");
-    enText.textContent = net.name || "New DMR Network";
+    const enText = el("strong", "", net.name || "New network");
     enLabel.append(enChk, enText);
-
-    const rmBtn = document.createElement("button");
+    const dial = dialInfo(net);
+    const right = el("div", "cfg-net-head-right");
+    const rmBtn = el("button", "btn btn-danger btn-sm", "Remove");
     rmBtn.type = "button";
-    rmBtn.className = "btn btn-danger btn-sm";
-    rmBtn.textContent = "Remove";
-    rmBtn.addEventListener("click", () => card.remove());
-    head.append(enLabel, rmBtn);
+    rmBtn.addEventListener("click", () => { card.remove(); setConfigDirty(true); });
+    right.append(el("span", "pill pill-mode mono", dial.label), rmBtn);
+    head.append(enLabel, right);
 
-    const grid = document.createElement("div");
-    grid.className = "cfg-net-grid";
+    const help = el("p", "cfg-net-dial", dial.text);
+    if (dial.shortcuts.length) help.append(` Shortcut: ${dial.shortcuts.join(", ")}.`);
 
-    const addField = (label, cls, type, val, extra = {}) => {
-      const f = document.createElement("label");
-      f.className = "field";
-      const sp = document.createElement("span");
-      sp.textContent = label;
-      const inp = document.createElement("input");
+    const addField = (parent, label, cls, type, val, extra = {}) => {
+      const f = el("label", "field");
+      const inp = el("input", `${cls} mono`);
       inp.type = type;
-      inp.className = `${cls} mono`;
       inp.value = val ?? "";
       Object.entries(extra).forEach(([k, v]) => { inp[k] = v; });
       if (cls === "net-f-name") {
-        inp.addEventListener("input", () => { enText.textContent = inp.value || "Unnamed Network"; });
+        inp.addEventListener("input", () => { enText.textContent = inp.value || "Unnamed network"; });
       }
-      f.append(sp, inp);
-      grid.appendChild(f);
+      f.append(el("span", "", label), inp);
+      parent.appendChild(f);
     };
+    const grid = el("div", "cfg-net-grid");
+    addField(grid, "Name", "net-f-name", "text", net.name || "", { required: true });
+    addField(grid, "Server", "net-f-address", "text", net.address || "", { placeholder: "e.g. 3102.master.brandmeister.network" });
+    addField(grid, "Port", "net-f-port", "number", net.port || 62031, { min: 1, max: 65535 });
+    addField(grid, "Password", "net-f-password", "password", net.password || "", { autocomplete: "new-password" });
 
-    addField("Name", "net-f-name", "text", net.name || "", { required: true });
-    addField("Master Address", "net-f-address", "text", net.address || "");
-    addField("Port", "net-f-port", "number", net.port || 62031, { min: 1, max: 65535 });
-    addField("Password", "net-f-password", "password", net.password || "");
-    addField("Override DMR ID", "net-f-id", "number", net.id || "", { placeholder: "Use DMR.ID" });
-    addField("Local Port (0=auto)", "net-f-localport", "number", net.local_port || 0, { min: 0, max: 65535 });
-    addField("Options (RPTO)", "net-f-options", "text", net.options || "", { placeholder: "Optional" });
-    addField("TG List URL", "net-f-tgurl", "url", net.tg_list_url || "", { placeholder: "Auto (BM / TGIF / FreeDMR)" });
-
-    const passFlags = document.createElement("div");
-    passFlags.className = "check-row";
+    const more = el("details", "cfg-more");
+    const moreGrid = el("div", "cfg-net-grid");
+    addField(moreGrid, "Different DMR ID", "net-f-id", "number", net.id || "", { placeholder: "Use hotspot ID" });
+    addField(moreGrid, "Local port (0 = auto)", "net-f-localport", "number", net.local_port || 0, { min: 0, max: 65535 });
+    addField(moreGrid, "Options", "net-f-options", "text", net.options || "", { placeholder: "Optional" });
+    addField(moreGrid, "Talkgroup list URL", "net-f-tgurl", "url", net.tg_list_url || "", { placeholder: "Automatic" });
+    const flags = el("div", "check-row");
     const mkChk = (label, cls, checked) => {
-      const l = document.createElement("label");
-      l.className = "check-field";
-      const c = document.createElement("input");
+      const l = el("label", "check-field");
+      const c = el("input", cls);
       c.type = "checkbox";
-      c.className = cls;
       c.checked = Boolean(checked);
-      const s = document.createElement("span");
-      s.textContent = label;
-      l.append(c, s);
-      passFlags.appendChild(l);
+      l.append(c, el("span", "", label));
+      flags.appendChild(l);
     };
-    const passTG = net.pass_all_tg || [];
-    const passPC = net.pass_all_pc || [];
-    mkChk("Send Location", "net-f-location", net.location);
-    mkChk("PassAll TG TS1", "net-f-patg1", passTG.includes(1));
-    mkChk("PassAll TG TS2", "net-f-patg2", passTG.includes(2));
-    mkChk("PassAll PC TS1", "net-f-papc1", passPC.includes(1));
-    mkChk("PassAll PC TS2", "net-f-papc2", passPC.includes(2));
+    mkChk("Send my location", "net-f-location", net.location);
     mkChk("Debug", "net-f-debug", net.debug);
+    more.append(el("summary", "", "More options"), moreGrid, flags);
 
-    // Rewrite Rules sub-editor
-    const rwBox = document.createElement("div");
-    rwBox.className = "rewrites-box";
-    const rwHead = document.createElement("div");
-    rwHead.className = "rewrites-head";
-    const rwTitle = document.createElement("span");
-    rwTitle.textContent = "Rewrite Rules (Type · FromSlot · FromID · ToSlot · ToID · Range)";
-    const rwAdd = document.createElement("button");
-    rwAdd.type = "button";
-    rwAdd.className = "btn btn-secondary btn-sm";
-    rwAdd.textContent = "+ Add Rule";
-    const rwList = document.createElement("div");
-    rwList.className = "rewrites-list";
-    rwAdd.addEventListener("click", () => {
-      rwList.appendChild(buildRewriteRow("tg", { from_slot: 2, from_id: 9, to_slot: 2, to_id: 9, range: 1 }));
-    });
-    rwHead.append(rwTitle, rwAdd);
-
-    const pushRules = (kind, arr) => {
-      (arr || []).forEach((r) => rwList.appendChild(buildRewriteRow(kind, r)));
-    };
-    pushRules("tg", net.tg_rewrites);
-    pushRules("pc", net.pc_rewrites);
-    pushRules("type", net.type_rewrites);
-    pushRules("src", net.src_rewrites);
-
-    rwBox.append(rwHead, rwList);
-    card.append(head, grid, passFlags, rwBox);
+    card.append(head, help, grid, more);
     return card;
-  }
-
-  function buildRewriteRow(kind, rule) {
-    const row = document.createElement("div");
-    row.className = "rewrite-row";
-
-    const sel = document.createElement("select");
-    sel.className = "rw-kind";
-    [["tg", "TGRewrite"], ["pc", "PCRewrite"], ["type", "TypeRewrite"], ["src", "SrcRewrite"]].forEach(([v, lbl]) => {
-      const o = document.createElement("option");
-      o.value = v;
-      o.textContent = lbl;
-      if (v === kind) o.selected = true;
-      sel.appendChild(o);
-    });
-
-    const mkSlot = (cls, val) => {
-      const s = document.createElement("select");
-      s.className = cls;
-      [1, 2].forEach((n) => {
-        const o = document.createElement("option");
-        o.value = String(n);
-        o.textContent = `TS${n}`;
-        if (Number(val) === n) o.selected = true;
-        s.appendChild(o);
-      });
-      return s;
-    };
-
-    const mkNum = (cls, val, ph) => {
-      const i = document.createElement("input");
-      i.type = "number";
-      i.className = cls;
-      i.value = val ?? "";
-      i.placeholder = ph;
-      i.min = "0";
-      return i;
-    };
-
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "btn btn-danger btn-sm";
-    del.textContent = "×";
-    del.setAttribute("aria-label", "Remove rewrite rule");
-    del.addEventListener("click", () => row.remove());
-
-    row.append(
-      sel,
-      mkSlot("rw-from-slot", rule.from_slot || 2),
-      mkNum("rw-from-id", rule.from_id ?? 0, "From ID"),
-      mkSlot("rw-to-slot", rule.to_slot || 2),
-      mkNum("rw-to-id", rule.to_id ?? 0, "To ID"),
-      mkNum("rw-range", rule.range ?? 1, "Range"),
-      del,
-    );
-    return row;
   }
 
   function collectConfigForm() {
@@ -1336,9 +1314,10 @@
     };
 
     const networks = Array.from(document.querySelectorAll(".cfg-net-card")).map((card) => {
-      const getVal = (sel) => card.querySelector(sel)?.value ?? "";
-      const getChk = (sel) => Boolean(card.querySelector(sel)?.checked);
-      const net = {
+      const getVal = (sel) => card.querySelector(sel).value;
+      const getChk = (sel) => card.querySelector(sel).checked;
+      return {
+        ...card.netConfig,
         name: getVal(".net-f-name").trim(),
         enabled: getChk(".net-f-enabled"),
         address: getVal(".net-f-address").trim(),
@@ -1350,43 +1329,19 @@
         tg_list_url: getVal(".net-f-tgurl").trim(),
         location: getChk(".net-f-location"),
         debug: getChk(".net-f-debug"),
-        tg_rewrites: [],
-        pc_rewrites: [],
-        type_rewrites: [],
-        src_rewrites: [],
-        pass_all_tg: [],
-        pass_all_pc: [],
       };
-      if (getChk(".net-f-patg1")) net.pass_all_tg.push(1);
-      if (getChk(".net-f-patg2")) net.pass_all_tg.push(2);
-      if (getChk(".net-f-papc1")) net.pass_all_pc.push(1);
-      if (getChk(".net-f-papc2")) net.pass_all_pc.push(2);
-
-      card.querySelectorAll(".rewrite-row").forEach((r) => {
-        const kind = r.querySelector(".rw-kind").value;
-        const rule = {
-          from_slot: parseInt(r.querySelector(".rw-from-slot").value, 10) || 2,
-          from_id: parseInt(r.querySelector(".rw-from-id").value, 10) || 0,
-          to_slot: parseInt(r.querySelector(".rw-to-slot").value, 10) || 2,
-          to_id: parseInt(r.querySelector(".rw-to-id").value, 10) || 0,
-          range: Math.max(1, parseInt(r.querySelector(".rw-range").value, 10) || 1),
-        };
-        if (kind === "tg") net.tg_rewrites.push(rule);
-        else if (kind === "pc") net.pc_rewrites.push(rule);
-        else if (kind === "type") net.type_rewrites.push(rule);
-        else if (kind === "src") net.src_rewrites.push(rule);
-      });
-      return net;
     });
 
     return {
       general: {
+        ...(base.general || {}),
         callsign: $("cfg-callsign").value.trim().toUpperCase(),
         id: intVal("cfg-general-id", 0),
         timeout: intVal("cfg-timeout", 240),
         duplex: $("cfg-duplex").checked,
       },
       info: {
+        ...(base.info || {}),
         rx_frequency: Math.round(num("cfg-rx-mhz", 0) * 1e6),
         tx_frequency: Math.round(num("cfg-tx-mhz", 0) * 1e6),
         power: intVal("cfg-power", 1),
@@ -1398,6 +1353,7 @@
         url: $("cfg-url").value.trim(),
       },
       modem: {
+        ...(base.modem || {}),
         hardware: $("cfg-hardware-select")?.value || "",
         protocol: $("cfg-modem-protocol").value,
         port: $("cfg-modem-port").value.trim(),
@@ -1440,6 +1396,7 @@
         net_timeout: intVal("cfg-dmr-nettimeout", 20),
       },
       oled: {
+        ...(base.oled || {}),
         preset: $("cfg-display-select")?.value || "",
         enable: $("cfg-oled-enable").checked,
         type: intVal("cfg-oled-type", 3),
@@ -1502,50 +1459,156 @@
     const applyBtn = $("btn-hw-apply");
     if (applyBtn) applyBtn.addEventListener("click", applySelectedHardware);
 
+    const form = $("config-form");
+    ["input", "change"].forEach((ev) => form.addEventListener(ev, (e) => {
+      if (e.target.id !== "cfg-add-net-type") setConfigDirty(true);
+    }));
+
     $("cfg-add-net-btn").addEventListener("click", () => {
-      $("cfg-networks-editor").appendChild(buildNetworkEditorCard({
-        name: "NewNetwork",
-        enabled: false,
-        address: "",
-        port: 62031,
-        password: "",
-        location: true,
-        pass_all_tg: [1, 2],
-        pass_all_pc: [1, 2],
-      }));
+      const preset = state.netPresets.find((p) => p.id === $("cfg-add-net-type").value);
+      if (!preset) return;
+      const net = structuredClone(preset.network);
+      const taken = new Set(Array.from(document.querySelectorAll(".net-f-name"), (i) => i.value.trim().toLowerCase()));
+      for (let n = 2; taken.has(net.name.toLowerCase()); n++) net.name = `${preset.network.name}_${n}`;
+      const card = buildNetworkEditorCard(net);
+      $("cfg-networks-editor").appendChild(card);
+      setConfigDirty(true);
+      card.querySelector(net.address ? ".net-f-password" : ".net-f-address").focus();
     });
 
-    $("config-form").addEventListener("submit", async (e) => {
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const saveBtn = $("cfg-save-btn");
-      const fb = $("cfg-feedback");
-      saveBtn.disabled = true;
-      fb.textContent = "Saving…";
-      fb.className = "save-feedback";
-      try {
-        const payload = collectConfigForm();
-        const res = await apiJSON("/api/config", {
-          method: "PUT",
-          body: JSON.stringify(payload),
+      await saveConfig(collectConfigForm(), $("cfg-save-btn"), $("cfg-feedback"));
+    });
+    initAdvanced();
+  }
+
+  function setConfigDirty(dirty) {
+    state.cfgDirty = dirty;
+    $("cfg-dirty").hidden = !dirty;
+    if (dirty) $("cfg-feedback").textContent = "";
+  }
+
+  // Saves a complete configuration and refreshes the form. Returns true on success.
+  async function saveConfig(payload, btn, fb, strict = false) {
+    btn.disabled = true;
+    fb.textContent = "Saving…";
+    fb.className = fb.className.replace(/ (ok|err)\b/g, "");
+    try {
+      await apiJSON(`/api/config${strict ? "?strict=1" : ""}`, { method: "PUT", body: JSON.stringify(payload) });
+      await loadConfig();
+      fb.textContent = "Saved and applied";
+      fb.classList.add("ok");
+      showToast("Settings saved and applied", "ok");
+      refreshStatus();
+      return true;
+    } catch (err) {
+      fb.textContent = `Not saved: ${err.message}`;
+      fb.classList.add("err");
+      return false;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ==================== ADVANCED EDITOR ====================
+  // Pretty JSON, with each rewrite rule and number list on a single line.
+  function formatConfig(value) {
+    return JSON.stringify(value, null, 2)
+      .replace(/\{\s*"from_slot"[^{}]*\}/g, (s) => s.replace(/\s*\n\s*/g, " "))
+      .replace(/\[[\s\d,]+\]/g, (s) => s.replace(/\s+/g, "").replace(/,/g, ", "));
+  }
+
+  function advFeedback(text, kind = "") {
+    const fb = $("adv-feedback");
+    fb.textContent = text;
+    fb.className = `adv-feedback save-feedback ${kind}`;
+  }
+
+  const advChanged = () => $("adv-editor").value !== state.advText;
+
+  function showAdvancedSection() {
+    const key = $("adv-section").value;
+    state.advText = formatConfig(key ? state.advConfig[key] : state.advConfig);
+    $("adv-editor").value = state.advText;
+    $("adv-editor").scrollTop = 0;
+  }
+
+  async function openAdvanced(discard = false) {
+    if (!discard && state.advConfig && advChanged()) return; // keep edits in progress
+    try {
+      state.advConfig = await apiJSON("/api/config?redact=1");
+    } catch (err) {
+      advFeedback(`Could not load: ${err.message}`, "err");
+      return;
+    }
+    const sel = $("adv-section");
+    sel.replaceChildren(new Option("Everything", ""), ...Object.keys(state.advConfig).map((k) => new Option(k, k)));
+    sel.value = state.advSection;
+    showAdvancedSection();
+    advFeedback(state.cfgDirty ? "Unsaved changes in the other settings pages are not shown here." : "");
+  }
+
+  // Parses the editor. Reports a syntax error with its line and returns undefined.
+  function parseAdvanced() {
+    const text = $("adv-editor").value;
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      const pos = /position (\d+)/.exec(err.message);
+      const line = /line (\d+)/.exec(err.message);
+      const at = pos ? text.slice(0, Number(pos[1])).split("\n").length : line ? Number(line[1]) : 0;
+      advFeedback(`Not valid JSON${at ? ` near line ${at}` : ""}: ${err.message}`, "err");
+      if (pos) {
+        $("adv-editor").focus();
+        $("adv-editor").setSelectionRange(Number(pos[1]), Number(pos[1]) + 1);
+      }
+      return undefined;
+    }
+  }
+
+  function initAdvanced() {
+    const sel = $("adv-section");
+    sel.addEventListener("change", async () => {
+      const next = sel.value;
+      if (advChanged()) {
+        sel.value = state.advSection;
+        const ok = await confirmModal({
+          title: "Discard changes?",
+          message: "The changes in this section have not been saved.",
+          confirmLabel: "Discard",
         });
-        try {
-          const fresh = await apiJSON("/api/config?redact=1");
-          state.config = fresh;
-          populateConfigForm(fresh);
-        } catch (_) {
-          state.config = res.config || payload;
-          populateConfigForm(state.config);
-        }
-        fb.textContent = "Saved & applied";
-        fb.className = "save-feedback ok";
-        showToast("Configuration saved and hot-reloaded", "ok");
-        refreshStatus();
-      } catch (err) {
-        fb.textContent = err.message;
-        fb.className = "save-feedback err";
-        showToast(`Save failed: ${err.message}`, "err");
-      } finally {
-        saveBtn.disabled = false;
+        if (!ok) return;
+        sel.value = next;
+      }
+      state.advSection = next;
+      advFeedback("");
+      showAdvancedSection();
+    });
+    $("adv-reload-btn").addEventListener("click", () => openAdvanced(true));
+    $("adv-format-btn").addEventListener("click", () => {
+      const value = parseAdvanced();
+      if (value === undefined) return;
+      $("adv-editor").value = formatConfig(value);
+      advFeedback("The JSON is valid. Setting names are checked when you save.", "ok");
+    });
+    $("adv-save-btn").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const value = parseAdvanced();
+      if (value === undefined) return;
+      if (state.cfgDirty) {
+        const ok = await confirmModal({
+          title: "Save from the advanced editor?",
+          message: "Unsaved changes in the other settings pages will be lost.",
+          confirmLabel: "Save",
+        });
+        if (!ok) return;
+      }
+      const key = sel.value;
+      const payload = key ? { ...state.advConfig, [key]: value } : value;
+      if (await saveConfig(payload, btn, $("adv-feedback"), true)) {
+        state.advConfig = structuredClone(state.config);
+        showAdvancedSection();
       }
     });
   }
@@ -2901,7 +2964,7 @@
     selfcareRefreshTimers = [];
     for (const ms of delaysMs) {
       selfcareRefreshTimers.push(setTimeout(() => {
-        if (state.activeTab === "selfcare") {
+        if (state.activeTab === "talkgroups") {
           loadBMProfile(true);
           loadTGIFSession(true);
         }
@@ -2912,7 +2975,7 @@
   function startSelfCareTicker() {
     let pollCounter = 0;
     setInterval(() => {
-      if (state.activeTab !== "selfcare" || document.hidden) return;
+      if (state.activeTab !== "talkgroups" || document.hidden) return;
       const nowSec = Math.floor(Date.now() / 1000);
       let anyExpired = false;
       document.querySelectorAll("#bm-dynamic-tbody td[data-timeout-epoch]").forEach((td) => {
@@ -2947,7 +3010,7 @@
     es.onopen = () => {
       state.sseRetryMs = 1000;
       setSSEBadge("live", "LIVE");
-      if (sseHasConnectedOnce && state.activeTab === "selfcare") {
+      if (sseHasConnectedOnce && state.activeTab === "talkgroups") {
         loadBMProfile(true);
         loadTGIFSession(true);
       }
@@ -2975,7 +3038,7 @@
         upsertLastHeard(entry);
         // Auto-refresh Self-Care after a completed RF transmission (fast check at
         // 1.5s + follow-up at 6s for BM API lag) or after a BM 4000 reply.
-        if (entry && !entry.active && state.activeTab === "selfcare") {
+        if (entry && !entry.active && state.activeTab === "talkgroups") {
           const isRF = entry.direction === "RF";
           const isUnlinkAck = entry.direction === "NET" && entry.src_id === 4000;
           if (isUnlinkAck) {

@@ -35,7 +35,7 @@
 | `internal/persist` | Detects `alpine-ram-ro` / `root-ro` / `rw`; `WithWrite(fn)` unlocks `remount,rw` before running `fn()`, runs `lbu commit -d`, syncs, and unconditionally relocks `remount,ro`. |
 | `internal/sysinfo` | Host telemetry (IP, CPU temp, system RAM, process alloc MB, loadavg, uptime). |
 | `internal/engine` | Coordinates all subsystems; dedicated 5ms real-time RF goroutine isolated from 150ms I2C OLED ticks and disk/network I/O. |
-| `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = full tabbed dashboard; `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
+| `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = tabs Dashboard, Talkgroups, Settings (Station, Radio, Networks, Wi-Fi, Display, General, Advanced JSON editor) and System (Logs, Maintenance, Firmware), linked as `#tab/section`; rewrite rules are edited only in Advanced, and `config.NetworkPresets()` holds the WPSD-compatible prefixes (BM none, SystemX 4, TGIF 5, FreeDMR 8, other 9); `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
 | `alpine/` | Diskless Alpine 3.25.1 `armhf` Raspberry Pi Zero W image builder (`build-sd-image.sh`, `usercfg.txt`, `cmdline.txt`, `init.d/monsdvm`). |
 
 ---
@@ -90,6 +90,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" 
 ---
 
 ## 5. Planned / Future Roadmap Items
-- Further Web GUI polish/redesign as requested by the user.
-- Rebuild final production SD card `.img` files (and optionally clean/harden default credentials & SSH keys) when user requests an image build.
-- Initialize git repository and commit clean source when ready.
+- **Distributable SD image** (goal: no personal settings at all; build it only after everything else is finished). Do not build images before then, and never feed `dist/wpsd-backup` into one.
+  1. Clean defaults: no callsign, DMR ID, networks, passwords or location, including `configs/monsdvm.example.json` and tests.
+  2. First boot without Wi-Fi starts Setup AP mode and opens the setup page. The transmitter stays off until callsign, DMR ID and frequency are set.
+  3. Wi-Fi file on the FAT32 card (e.g. `wifi.txt`), editable on any computer before first boot. MonsDVM imports it, then deletes it.
+  4. Login setup (last feature): the user picks a password during setup; it also replaces the shared default SSH password.
+  5. Build the image and test it on a spare SD card.
