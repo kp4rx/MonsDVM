@@ -108,6 +108,8 @@ func main() {
 		}()
 	}
 
+	go limitLog(ctx, os.Stderr, maxLogBytes)
+
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 

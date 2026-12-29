@@ -5,14 +5,17 @@ description="MonsDVM All-in-One DMR MMDVM Host, Gateway, OLED & Web Dashboard"
 
 command="/usr/local/bin/monsdvm"
 command_args="-config /etc/monsdvm/monsdvm.json"
-command_background="yes"
+# Restart automatically if the process ever dies
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=0
 pidfile="/run/${RC_SVCNAME}.pid"
 # /var/log is mounted on RAM tmpfs (never writes to SD card)
 output_log="/var/log/monsdvm.log"
 error_log="/var/log/monsdvm.log"
 
 # Run with elevated scheduling priority for jitter-free DMR RF timing
-nice="-5"
+supervise_daemon_args="--nicelevel -5"
 
 depend() {
 	need localmount net
@@ -29,6 +32,6 @@ start_pre() {
 
 reload() {
 	ebegin "Reloading ${name}"
-	start-stop-daemon --signal HUP --pidfile "${pidfile}"
+	supervise-daemon "${RC_SVCNAME}" --signal HUP --pidfile "${pidfile}"
 	eend $?
 }
