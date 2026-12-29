@@ -36,7 +36,7 @@ func putConfig(h http.Handler, cfg config.Config) *httptest.ResponseRecorder {
 func TestConfigAPINeverReturnsSecrets(t *testing.T) {
 	mb := newMockBackend()
 	mb.cfg.WiFi.APPassword = "ap-secret-password"
-	h := NewServer(mb, ":0").Handler()
+	h := authed(NewServer(mb, ":0"))
 	secrets := []string{"super-secret-password", "bm-secret-key", "ap-secret-password"}
 
 	for _, path := range []string{"/api/config", "/api/config?redact=0", "/api/config?redact=1"} {
@@ -66,7 +66,7 @@ func TestConfigAPINeverReturnsSecrets(t *testing.T) {
 
 func TestRenamedNetworkKeepsPassword(t *testing.T) {
 	mb := newMockBackend()
-	h := NewServer(mb, ":0").Handler()
+	h := authed(NewServer(mb, ":0"))
 	cfg, _ := getConfig(t, h, "/api/config?redact=1")
 	cfg.Networks[0].Name = "BM USA"
 	if rec := putConfig(h, cfg); rec.Code != http.StatusOK {
@@ -81,7 +81,7 @@ func TestRenamedNetworkKeepsPassword(t *testing.T) {
 // stored password must not be handed to a different server.
 func TestUnresolvableMaskIsRejected(t *testing.T) {
 	mb := newMockBackend()
-	h := NewServer(mb, ":0").Handler()
+	h := authed(NewServer(mb, ":0"))
 	cfg, _ := getConfig(t, h, "/api/config?redact=1")
 	cfg.Networks[0].Name = "Other"
 	cfg.Networks[0].Address = "other.example.net"
@@ -109,7 +109,7 @@ func TestCrossSiteWritesAreRejected(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mb := newMockBackend()
-			h := NewServer(mb, ":0").Handler()
+			h := authed(NewServer(mb, ":0"))
 			req := httptest.NewRequest(http.MethodPost, "/api/system/power", strings.NewReader(`{"action":"reboot"}`))
 			req.Host = "hotspot.local:8080"
 			req.Header.Set("Content-Type", "text/plain")
@@ -132,7 +132,7 @@ func TestCrossSiteWritesAreRejected(t *testing.T) {
 }
 
 func TestCrossSiteReadsAreNotBlocked(t *testing.T) {
-	h := NewServer(newMockBackend(), ":0").Handler()
+	h := authed(NewServer(newMockBackend(), ":0"))
 	req := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	rec := httptest.NewRecorder()

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"monsdvm/internal/config"
@@ -103,6 +104,9 @@ type Server struct {
 	handler           http.Handler
 	heartbeatInterval time.Duration
 	statusInterval    time.Duration
+	loginDelay        time.Duration // pause after a wrong password
+	auth              authState
+	publicStreams     atomic.Int32
 
 	mu       sync.Mutex
 	httpSrv  *http.Server
@@ -126,6 +130,7 @@ func NewServer(backend Backend, listenAddr string) *Server {
 		listenAddr:        listenAddr,
 		heartbeatInterval: 15 * time.Second,
 		statusInterval:    5 * time.Second,
+		loginDelay:        time.Second,
 	}
 	s.handler = s.buildRouter()
 	return s
@@ -220,25 +225,32 @@ func (s *Server) buildRouter() http.Handler {
 		fileSrv.ServeHTTP(w, r)
 	}))
 
-	// Public read-only live telemetry endpoints
+	// Login, and the live data of the public home page (see publicPaths)
+	mux.HandleFunc("GET /login", s.handleLoginPage)
+	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/auth/setup", s.handleAuthSetup)
+	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	mux.HandleFunc("GET /api/public/status", s.handlePublicStatus)
+	mux.HandleFunc("GET /api/public/events", s.handlePublicEvents)
+
+	// Everything below needs a login
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("GET /api/oled", s.handleOLED)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 
-	// Config & mutating endpoints (optionally protected by Basic Auth)
-	mux.Handle("GET /api/config", s.withAuth(http.HandlerFunc(s.handleGetConfig)))
-	mux.Handle("PUT /api/config", s.withAuth(http.HandlerFunc(s.handlePutConfig)))
-	mux.Handle("GET /api/network-presets", s.withAuth(http.HandlerFunc(s.handleNetworkPresets)))
-	mux.Handle("POST /api/networks/{name}/toggle", s.withAuth(http.HandlerFunc(s.handleNetworkToggle)))
-	mux.Handle("POST /api/networks/{name}/unlink", s.withAuth(http.HandlerFunc(s.handleNetworkUnlink)))
-	mux.Handle("POST /api/dmrids/update", s.withAuth(http.HandlerFunc(s.handleUpdateDMRIDs)))
-	mux.Handle("POST /api/system/restart", s.withAuth(http.HandlerFunc(s.handleSystemRestart)))
-	mux.Handle("POST /api/system/power", s.withAuth(http.HandlerFunc(s.handleSystemPower)))
+	mux.HandleFunc("GET /api/config", s.handleGetConfig)
+	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
+	mux.HandleFunc("GET /api/network-presets", s.handleNetworkPresets)
+	mux.HandleFunc("POST /api/networks/{name}/toggle", s.handleNetworkToggle)
+	mux.HandleFunc("POST /api/networks/{name}/unlink", s.handleNetworkUnlink)
+	mux.HandleFunc("POST /api/dmrids/update", s.handleUpdateDMRIDs)
+	mux.HandleFunc("POST /api/system/restart", s.handleSystemRestart)
+	mux.HandleFunc("POST /api/system/power", s.handleSystemPower)
 
 	s.registerExtensionRoutes(mux)
 
-	return s.securityHeaders(s.captivePortalMiddleware(rejectCrossSiteWrites(mux)))
+	return s.securityHeaders(s.captivePortalMiddleware(rejectCrossSiteWrites(s.requireLogin(mux))))
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
@@ -269,26 +281,6 @@ func rejectCrossSiteWrites(next http.Handler) http.Handler {
 		}
 		if !allowed {
 			writeError(w, http.StatusForbidden, "cross-site request blocked")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-// withAuth enforces HTTP Basic Auth ONLY when both cfg.Web.Username and
-// cfg.Web.Password are non-empty.
-func (s *Server) withAuth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cfg := s.backend.Config()
-		if cfg == nil || cfg.Web.Username == "" || cfg.Web.Password == "" {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		user, pass, ok := r.BasicAuth()
-		if !ok || !constantTimeEqual(user, cfg.Web.Username) || !constantTimeEqual(pass, cfg.Web.Password) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="MonsDVM"`)
-			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -347,6 +339,10 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	s.streamEvents(w, r, false)
+}
+
+func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, public bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")
@@ -370,12 +366,17 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if initStatus.LastHeard == nil {
 		initStatus.LastHeard = []model.LastHeardEntry{}
 	}
+	if public {
+		initStatus = publicStatus(initStatus)
+	}
 	if err := writeSSEEvent(w, flusher, "status", initStatus); err != nil {
 		return
 	}
-	initOLED := s.backend.OLEDSnapshot()
-	if err := writeSSEEvent(w, flusher, "oled", encodeOLED(initOLED[:])); err != nil {
-		return
+	if !public {
+		initOLED := s.backend.OLEDSnapshot()
+		if err := writeSSEEvent(w, flusher, "oled", encodeOLED(initOLED[:])); err != nil {
+			return
+		}
 	}
 
 	hbInterval := s.heartbeatInterval
@@ -402,6 +403,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
+			if public {
+				if ev, open = publicEvent(ev); !open {
+					continue
+				}
+			}
 			evType := ev.Type
 			if evType == "" {
 				evType = "message"
@@ -411,12 +417,18 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-statusCh:
+			if !public && !s.loggedIn(r) {
+				return // the password was changed
+			}
 			st := s.backend.Status()
 			if st.Networks == nil {
 				st.Networks = []model.NetworkStatus{}
 			}
 			if st.LastHeard == nil {
 				st.LastHeard = []model.LastHeardEntry{}
+			}
+			if public {
+				st = publicStatus(st)
 			}
 			if err := writeSSEEvent(w, flusher, "status", st); err != nil {
 				return
@@ -495,7 +507,12 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Preserve existing secrets if redacted placeholders were submitted.
-	if err := restoreRedactedSecrets(&cfg, s.backend.Config()); err != nil {
+	existing := s.backend.Config()
+	if err := restoreRedactedSecrets(&cfg, existing); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := hashNewPassword(&cfg, existing); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -511,6 +528,9 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if existing != nil && existing.Web.Password != cfg.Web.Password {
+		startSession(w, cfg.Web.Password) // the old session ended with the old password
+	}
 	saved := cloneConfig(&cfg)
 	redactConfig(saved)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -728,7 +748,7 @@ func restoreRedactedSecrets(dst, existing *config.Config) error {
 	if existing == nil {
 		existing = &config.Config{}
 	}
-	if dst.Web.Password == redactedMask {
+	if dst.Web.Password == redactedMask || dst.Web.Password == "" { // a login is always required
 		dst.Web.Password = existing.Web.Password
 	}
 	if dst.Web.BrandMeisterKey == redactedMask {

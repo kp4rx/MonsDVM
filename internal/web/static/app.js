@@ -1180,8 +1180,7 @@
     $("cfg-oled-logo").checked = Boolean(o.logo_screensaver);
 
     $("cfg-web-addr").value = w.listen_addr || ":8080";
-    $("cfg-web-user").value = w.username || "";
-    $("cfg-web-pass").value = w.password || "";
+    $("cfg-web-pass").value = "";
     $("cfg-web-bmkey").value = w.brandmeister_api_key || "";
     $("cfg-log-level").value = l.level || "info";
 
@@ -1412,7 +1411,6 @@
         ...(base.web || {}),
         enable: true,
         listen_addr: $("cfg-web-addr").value.trim() || ":8080",
-        username: $("cfg-web-user").value.trim(),
         password: $("cfg-web-pass").value,
         brandmeister_api_key: $("cfg-web-bmkey").value.trim(),
       },
@@ -2930,19 +2928,24 @@
     let data = null;
     try { data = await resp.json(); } catch (_) {}
     if (!resp.ok) {
+      if (resp.status === 401) location.replace("/login" + location.hash);
       throw new Error((data && data.error) || `HTTP ${resp.status}`);
     }
     return data;
   }
 
+  // The home page works without a login and only uses the public endpoints.
+  const isHome = location.pathname === "/";
+
   async function refreshStatus() {
     try {
-      const st = await apiJSON("/api/status");
+      const st = await apiJSON(isHome ? "/api/public/status" : "/api/status");
       applyStatus(st);
     } catch (_) {}
   }
 
   async function refreshOLED() {
+    if (isHome) return;
     try {
       const o = await apiJSON("/api/oled");
       if (o && o.framebuffer) drawOLED(decodeBase64Bytes(o.framebuffer));
@@ -3003,7 +3006,7 @@
       state.sse = null;
     }
     setSSEBadge("reconnecting", "CONNECTING");
-    const es = new EventSource("/api/events");
+    const es = new EventSource(isHome ? "/api/public/events" : "/api/events");
     state.sse = es;
 
     es.onopen = () => {
@@ -3095,6 +3098,7 @@
       const delay = state.sseRetryMs;
       state.sseRetryMs = Math.min(state.sseRetryMs * 2, 10000);
       setTimeout(connectSSE, delay);
+      if (!isHome) refreshStatus(); // goes to the login page if the session ended
     };
   }
 
@@ -3112,6 +3116,10 @@
     initLogsAndAdmin();
     startSlotDurationTicker();
     startSelfCareTicker();
+    $("btn-logout").addEventListener("click", async () => {
+      try { await apiJSON("/api/auth/logout", { method: "POST" }); } catch (_) {}
+      location.assign("/");
+    });
 
     refreshStatus();
     refreshOLED();

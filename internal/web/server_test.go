@@ -46,6 +46,7 @@ func newMockBackend() *mockBackend {
 	cfg.General.ID = 3101234
 	cfg.DMR.ID = 310123401
 	cfg.Web.BrandMeisterKey = "bm-secret-key"
+	cfg.Web.Password = testPassword
 	cfg.Networks = []config.NetworkConfig{
 		{
 			Name:     "BrandMeister",
@@ -257,7 +258,7 @@ func (m *mockBackend) SystemPower(action string) error {
 func TestStaticAndIndex(t *testing.T) {
 	mb := newMockBackend()
 	srv := NewServer(mb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	// Root HTML
 	rec := httptest.NewRecorder()
@@ -295,7 +296,7 @@ func TestStaticAndIndex(t *testing.T) {
 func TestStatusOLEDAndLogsEndpoints(t *testing.T) {
 	mb := newMockBackend()
 	srv := NewServer(mb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	// GET /api/status
 	rec := httptest.NewRecorder()
@@ -350,7 +351,7 @@ func TestStatusOLEDAndLogsEndpoints(t *testing.T) {
 func TestConfigGetRedactionAndPutValidation(t *testing.T) {
 	mb := newMockBackend()
 	srv := NewServer(mb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	// GET /api/config is always redacted
 	rec := httptest.NewRecorder()
@@ -425,7 +426,7 @@ func TestConfigGetRedactionAndPutValidation(t *testing.T) {
 func TestNetworkActionsAndSystemEndpoints(t *testing.T) {
 	mb := newMockBackend()
 	srv := NewServer(mb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	// Toggle network
 	rec := httptest.NewRecorder()
@@ -553,7 +554,7 @@ func TestSSEStreamingAndCleanDisconnect(t *testing.T) {
 	go func() {
 		defer close(done)
 		defer pw.Close()
-		srv.Handler().ServeHTTP(rw, req)
+		authed(srv).ServeHTTP(rw, req)
 	}()
 
 	reader := bufio.NewReader(pr)
@@ -667,10 +668,11 @@ func TestBasicAuthProtection(t *testing.T) {
 	mb.cfg.Web.Password = "hamradio73"
 
 	srv := NewServer(mb, ":0")
+	srv.loginDelay = 0
 	h := srv.Handler()
 
-	// Public dashboard & telemetry remain accessible without auth
-	for _, path := range []string{"/", "/api/status", "/api/oled", "/api/logs"} {
+	// Only the home page and its data are public
+	for _, path := range []string{"/", "/api/public/status"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {
@@ -699,9 +701,6 @@ func TestBasicAuthProtection(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("%s %s without auth = %d, want 401", tc.method, tc.path, rec.Code)
-		}
-		if hdr := rec.Header().Get("WWW-Authenticate"); !strings.Contains(hdr, "Basic") {
-			t.Fatalf("%s %s missing WWW-Authenticate header", tc.method, tc.path)
 		}
 
 		// Wrong password
@@ -798,7 +797,7 @@ func TestServerServeAndGracefulShutdown(t *testing.T) {
 	}
 	defer client.CloseIdleConnections()
 
-	resp, err := client.Get("http://monsdvm.local/api/status")
+	resp, err := client.Get("http://monsdvm.local/api/public/status")
 	if err != nil {
 		cancel()
 		t.Fatalf("GET started server: %v", err)

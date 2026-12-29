@@ -10,12 +10,26 @@ import (
 	"monsdvm/internal/wifi"
 )
 
+// captiveProbePaths are the addresses phones and computers open to detect a
+// captive portal.
+var captiveProbePaths = []string{
+	"/hotspot-detect.html",
+	"/library/test/success.html",
+	"/generate_204",
+	"/gen_204",
+	"/connecttest.txt",
+	"/ncsi.txt",
+	"/canonical.html",
+	"/success.txt",
+	"/redirect",
+}
+
 func (s *Server) registerPortalRoutes(mux *http.ServeMux) {
 	// AP settings & manual control
-	mux.Handle("GET /api/wifi/ap", s.withAuth(http.HandlerFunc(s.handleWiFiAPStatus)))
-	mux.Handle("PUT /api/wifi/ap", s.withAuth(http.HandlerFunc(s.handleWiFiAPUpdate)))
-	mux.Handle("POST /api/wifi/ap/start", s.withAuth(http.HandlerFunc(s.handleWiFiAPStart)))
-	mux.Handle("POST /api/wifi/ap/stop", s.withAuth(http.HandlerFunc(s.handleWiFiAPStop)))
+	mux.HandleFunc("GET /api/wifi/ap", s.handleWiFiAPStatus)
+	mux.HandleFunc("PUT /api/wifi/ap", s.handleWiFiAPUpdate)
+	mux.HandleFunc("POST /api/wifi/ap/start", s.handleWiFiAPStart)
+	mux.HandleFunc("POST /api/wifi/ap/stop", s.handleWiFiAPStop)
 
 	// Standalone mobile-first Captive Portal setup page & endpoints
 	mux.HandleFunc("GET /portal", s.handleCaptivePortalPage)
@@ -23,18 +37,8 @@ func (s *Server) registerPortalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/wifi/portal/connect", s.handlePortalConnect)
 
 	// OS Captive Portal detection endpoints (iOS/macOS, Android/Chrome, Windows, Firefox)
-	for _, probe := range []string{
-		"GET /hotspot-detect.html",
-		"GET /library/test/success.html",
-		"GET /generate_204",
-		"GET /gen_204",
-		"GET /connecttest.txt",
-		"GET /ncsi.txt",
-		"GET /canonical.html",
-		"GET /success.txt",
-		"GET /redirect",
-	} {
-		mux.HandleFunc(probe, s.handleCaptiveProbe)
+	for _, probe := range captiveProbePaths {
+		mux.HandleFunc("GET "+probe, s.handleCaptiveProbe)
 	}
 }
 
@@ -183,19 +187,6 @@ func (s *Server) handlePortalConnect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// While Setup AP mode is active, allow connecting without Basic Auth so a
-	// stranded user can restore Wi-Fi connectivity from a phone captive sheet.
-	// Outside AP mode, enforce normal Basic Auth protection.
-	if !b.WiFiAPStatus().Active {
-		var authed bool
-		s.withAuth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-			authed = true
-		})).ServeHTTP(w, r)
-		if !authed {
-			return
-		}
-	}
-
 	var req wifi.AddNetworkRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

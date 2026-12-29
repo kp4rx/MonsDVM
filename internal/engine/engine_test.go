@@ -25,6 +25,7 @@ func TestEngineEndToEndWithMockModemAndWeb(t *testing.T) {
 	cfg.Modem.RSSIMappingFile = ""
 	cfg.Networks = nil // offline integration test
 
+	cfg.Web.Password = "test-password"
 	eng := New(cfg, Options{
 		Version:    "test-1.0",
 		MockModem:  true,
@@ -44,9 +45,13 @@ func TestEngineEndToEndWithMockModemAndWeb(t *testing.T) {
 
 	// Verify status through the embedded web server
 	srv := web.NewServer(eng, ":0")
-	req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.SetBasicAuth("admin", "test-password")
+		srv.Handler().ServeHTTP(w, r)
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/public/status", nil)
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, req)
+	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -74,7 +79,7 @@ func TestEngineEndToEndWithMockModemAndWeb(t *testing.T) {
 	// Verify Wi-Fi mock status endpoint through embedded web server
 	wifiReq := httptest.NewRequest(http.MethodGet, "/api/wifi/status", nil)
 	wifiRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(wifiRec, wifiReq)
+	handler.ServeHTTP(wifiRec, wifiReq)
 	if wifiRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /api/wifi/status, got %d: %s", wifiRec.Code, wifiRec.Body.String())
 	}
@@ -82,7 +87,7 @@ func TestEngineEndToEndWithMockModemAndWeb(t *testing.T) {
 	// Verify Flasher status endpoint through embedded web server
 	flReq := httptest.NewRequest(http.MethodGet, "/api/flasher/status", nil)
 	flRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(flRec, flReq)
+	handler.ServeHTTP(flRec, flReq)
 	if flRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /api/flasher/status, got %d: %s", flRec.Code, flRec.Body.String())
 	}
@@ -90,7 +95,7 @@ func TestEngineEndToEndWithMockModemAndWeb(t *testing.T) {
 	// Verify Hardware & Display presets endpoint
 	hwReq := httptest.NewRequest(http.MethodGet, "/api/hardware/presets", nil)
 	hwRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(hwRec, hwReq)
+	handler.ServeHTTP(hwRec, hwReq)
 	if hwRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /api/hardware/presets, got %d: %s", hwRec.Code, hwRec.Body.String())
 	}
@@ -105,7 +110,7 @@ func TestEngineEndToEndWithMockModemAndWeb(t *testing.T) {
 	// Verify Auto-Detect endpoint in mock mode
 	detReq := httptest.NewRequest(http.MethodPost, "/api/hardware/detect", nil)
 	detRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(detRec, detReq)
+	handler.ServeHTTP(detRec, detReq)
 	if detRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /api/hardware/detect, got %d: %s", detRec.Code, detRec.Body.String())
 	}
@@ -114,7 +119,7 @@ func TestEngineEndToEndWithMockModemAndWeb(t *testing.T) {
 	applyBody := []byte(`{"board_id":"mmdvmhshat","display_id":"oled-sh1106-130-rot","preserve_offsets":true}`)
 	appReq := httptest.NewRequest(http.MethodPost, "/api/hardware/apply", bytes.NewReader(applyBody))
 	appRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(appRec, appReq)
+	handler.ServeHTTP(appRec, appReq)
 	if appRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /api/hardware/apply, got %d: %s", appRec.Code, appRec.Body.String())
 	}

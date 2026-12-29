@@ -60,7 +60,7 @@ func TestCaptivePortalAndAPEndpoints(t *testing.T) {
 		},
 	}
 	srv := NewServer(mb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	// 1. Standby probe returns normal 204 / 200
 	rec := httptest.NewRecorder()

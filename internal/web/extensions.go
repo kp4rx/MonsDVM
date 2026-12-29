@@ -126,40 +126,40 @@ type HardwareBackend interface {
 func (s *Server) registerExtensionRoutes(mux *http.ServeMux) {
 	// BrandMeister API v2 Self-Care
 	mux.HandleFunc("GET /api/bm/profile", s.handleBMProfile)
-	mux.Handle("POST /api/bm/static", s.withAuth(http.HandlerFunc(s.handleBMLinkStatic)))
-	mux.Handle("DELETE /api/bm/static/{slot}/{tg}", s.withAuth(http.HandlerFunc(s.handleBMDropStatic)))
-	mux.Handle("POST /api/bm/drop-dynamic", s.withAuth(http.HandlerFunc(s.handleBMDropDynamic)))
-	mux.Handle("POST /api/bm/drop-qso", s.withAuth(http.HandlerFunc(s.handleBMDropQSO)))
-	mux.Handle("POST /api/bm/favorites", s.withAuth(http.HandlerFunc(s.handleBMAddFavorite)))
-	mux.Handle("DELETE /api/bm/favorites/{slot}/{tg}", s.withAuth(http.HandlerFunc(s.handleBMRemoveFavorite)))
-	mux.Handle("POST /api/bm/favorites/link-all", s.withAuth(http.HandlerFunc(s.handleBMLinkAllFavorites)))
-	mux.Handle("POST /api/bm/static/drop-all", s.withAuth(http.HandlerFunc(s.handleBMDropAllStatic)))
+	mux.HandleFunc("POST /api/bm/static", s.handleBMLinkStatic)
+	mux.HandleFunc("DELETE /api/bm/static/{slot}/{tg}", s.handleBMDropStatic)
+	mux.HandleFunc("POST /api/bm/drop-dynamic", s.handleBMDropDynamic)
+	mux.HandleFunc("POST /api/bm/drop-qso", s.handleBMDropQSO)
+	mux.HandleFunc("POST /api/bm/favorites", s.handleBMAddFavorite)
+	mux.HandleFunc("DELETE /api/bm/favorites/{slot}/{tg}", s.handleBMRemoveFavorite)
+	mux.HandleFunc("POST /api/bm/favorites/link-all", s.handleBMLinkAllFavorites)
+	mux.HandleFunc("POST /api/bm/static/drop-all", s.handleBMDropAllStatic)
 
 	// TGIF API Self-Care
 	mux.HandleFunc("GET /api/tgif/session", s.handleTGIFSession)
-	mux.Handle("POST /api/tgif/link", s.withAuth(http.HandlerFunc(s.handleTGIFLink)))
-	mux.Handle("POST /api/tgif/unlink", s.withAuth(http.HandlerFunc(s.handleTGIFUnlink)))
+	mux.HandleFunc("POST /api/tgif/link", s.handleTGIFLink)
+	mux.HandleFunc("POST /api/tgif/unlink", s.handleTGIFUnlink)
 
 	// Wi-Fi Manager
 	mux.HandleFunc("GET /api/wifi/status", s.handleWiFiStatus)
-	mux.Handle("GET /api/wifi/scan", s.withAuth(http.HandlerFunc(s.handleWiFiScan)))
-	mux.Handle("GET /api/wifi/networks", s.withAuth(http.HandlerFunc(s.handleWiFiSaved)))
-	mux.Handle("POST /api/wifi/networks", s.withAuth(http.HandlerFunc(s.handleWiFiAdd)))
-	mux.Handle("DELETE /api/wifi/networks/{ssid}", s.withAuth(http.HandlerFunc(s.handleWiFiDelete)))
-	mux.Handle("POST /api/wifi/connect", s.withAuth(http.HandlerFunc(s.handleWiFiConnect)))
-	mux.Handle("POST /api/wifi/country", s.withAuth(http.HandlerFunc(s.handleWiFiCountry)))
+	mux.HandleFunc("GET /api/wifi/scan", s.handleWiFiScan)
+	mux.HandleFunc("GET /api/wifi/networks", s.handleWiFiSaved)
+	mux.HandleFunc("POST /api/wifi/networks", s.handleWiFiAdd)
+	mux.HandleFunc("DELETE /api/wifi/networks/{ssid}", s.handleWiFiDelete)
+	mux.HandleFunc("POST /api/wifi/connect", s.handleWiFiConnect)
+	mux.HandleFunc("POST /api/wifi/country", s.handleWiFiCountry)
 
 	// Setup Captive Portal & Auto-AP Fallback
 	s.registerPortalRoutes(mux)
 
 	// STM32 Modem Firmware Flasher
 	mux.HandleFunc("GET /api/flasher/status", s.handleFlasherStatus)
-	mux.Handle("POST /api/flasher/flash", s.withAuth(http.HandlerFunc(s.handleFlasherFlash)))
+	mux.HandleFunc("POST /api/flasher/flash", s.handleFlasherFlash)
 
 	// Hardware & LCD Presets + Auto-Detection
 	mux.HandleFunc("GET /api/hardware/presets", s.handleHardwarePresets)
-	mux.Handle("POST /api/hardware/apply", s.withAuth(http.HandlerFunc(s.handleHardwareApply)))
-	mux.Handle("POST /api/hardware/detect", s.withAuth(http.HandlerFunc(s.handleHardwareDetect)))
+	mux.HandleFunc("POST /api/hardware/apply", s.handleHardwareApply)
+	mux.HandleFunc("POST /api/hardware/detect", s.handleHardwareDetect)
 }
 
 // --- BrandMeister handlers ---

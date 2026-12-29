@@ -72,6 +72,7 @@
         <span id="theme-icon" aria-hidden="true">☾</span>
         <span class="theme-label" id="theme-label">Dark</span>
       </button>
+      <button type="button" class="btn-icon" id="btn-logout">Log out</button>
     </div>
   </header>
 
@@ -761,15 +762,12 @@
 
           <fieldset class="card cfg-section" data-sec="general">
             <legend>Dashboard login</legend>
-            <p class="card-sub cfg-intro">Leave both blank to let anyone on your network change settings.</p>
+            <p class="card-sub cfg-intro">The home page is public. Everything else needs this password.</p>
             <div class="form-grid">
               <label class="field">
-                <span>Username</span>
-                <input type="text" id="cfg-web-user" autocomplete="username">
-              </label>
-              <label class="field">
-                <span>Password</span>
-                <input type="password" id="cfg-web-pass" autocomplete="new-password" placeholder="Leave blank to disable auth">
+                <span>New password</span>
+                <input type="password" id="cfg-web-pass" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Leave blank to keep the current one">
+                <small class="hint">At least 8 characters. Other devices are logged out.</small>
               </label>
             </div>
           </fieldset>

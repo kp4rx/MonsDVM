@@ -421,7 +421,7 @@ func (f *fullMockBackend) FlashModem(_ context.Context, imageBytes []byte, req F
 func TestExtensionsNotImplementedOnBaseBackend(t *testing.T) {
 	mb := newMockBackend()
 	srv := NewServer(mb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	paths := []struct {
 		method string
@@ -444,7 +444,7 @@ func TestExtensionsNotImplementedOnBaseBackend(t *testing.T) {
 func TestBrandMeisterEndpoints(t *testing.T) {
 	fb := newFullMockBackend()
 	srv := NewServer(fb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	// GET /api/bm/profile
 	rec := httptest.NewRecorder()
@@ -549,7 +549,7 @@ func TestBrandMeisterEndpoints(t *testing.T) {
 func TestTGIFEndpoints(t *testing.T) {
 	fb := newFullMockBackend()
 	srv := NewServer(fb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	// GET /api/tgif/session
 	rec := httptest.NewRecorder()
@@ -590,7 +590,7 @@ func TestTGIFEndpoints(t *testing.T) {
 func TestWiFiEndpoints(t *testing.T) {
 	fb := newFullMockBackend()
 	srv := NewServer(fb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	// GET /api/wifi/status
 	rec := httptest.NewRecorder()
@@ -718,7 +718,7 @@ func buildFirmwareMultipartRequest(t *testing.T, firmware []byte, fields map[str
 func TestFlasherEndpointsAndMultipartUpload(t *testing.T) {
 	fb := newFullMockBackend()
 	srv := NewServer(fb, ":0")
-	h := srv.Handler()
+	h := authed(srv)
 
 	// GET /api/flasher/status
 	rec := httptest.NewRecorder()
@@ -800,7 +800,7 @@ func TestSSEFlashProgressDelivery(t *testing.T) {
 	go func() {
 		defer close(done)
 		defer pw.Close()
-		srv.Handler().ServeHTTP(rw, req)
+		authed(srv).ServeHTTP(rw, req)
 	}()
 
 	reader := bufio.NewReader(pr)
@@ -907,15 +907,6 @@ func TestExtensionsBasicAuthAndSecretPreservation(t *testing.T) {
 	srv := NewServer(fb, ":0")
 	h := srv.Handler()
 
-	// Public read-only extension status endpoints remain accessible without auth.
-	for _, path := range []string{"/api/bm/profile", "/api/tgif/session", "/api/wifi/status", "/api/flasher/status"} {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("public GET %s = %d, want 200", path, rec.Code)
-		}
-	}
-
 	// Protected extension endpoints reject unauthenticated requests with 401.
 	protected := []struct {
 		method string
@@ -1014,7 +1005,7 @@ func TestEmbeddedDashboardIncludesNewPanels(t *testing.T) {
 	fb := newFullMockBackend()
 	srv := NewServer(fb, ":0")
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	authed(srv).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET / = %d, want 200", rec.Code)
 	}

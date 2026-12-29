@@ -9,6 +9,7 @@
 - **Read-only SD Card protection**: Boots Alpine in diskless RAM mode with `/media/mmcblk0p1` mounted `ro`, `/var/log` and `/tmp` in `tmpfs`, and BusyBox `syslogd -t -C256`. Writes briefly `mount -o remount,rw`, run `lbu commit -d`, `sync`, and unconditionally `mount -o remount,ro`.
 - **License**: MonsDVM is GPL-2.0-only (`LICENSE`). Only add code under compatible terms; GPL-3.0-only and Apache-2.0 code are not compatible.
 - **Provenance**: `internal/dmr`, `internal/modem` and `internal/network` contain Go ports of G4KLX MMDVMHost/DMRGateway (GPL-2.0, some files version 2 only). Keep the copyright headers. Never copy WPSD code; use it as a functional reference only (its WebCode is GPL-3.0). Record any new third-party code, data, tool or service in `CREDITS.md`.
+- **Login**: `internal/web/auth.go` blocks every route except its `publicPaths` list (home page and its trimmed live data). Without a password set, everything else leads to "choose a password". `web.password` is stored as a PBKDF2 hash; a plain-text value typed into `monsdvm.json` also works (forgotten password).
 - **Security**: No credentials, API keys, Wi-Fi passwords, or personal configs committed to source (`dist/`, `*.img`, `monsdvm.json`, `wpa_supplicant.conf`, `bmapi.key` are gitignored).
 
 ---

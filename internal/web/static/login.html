@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MonsDVM Login</title>
+<style>
+  :root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:#0d1117;color:#e6edf3;padding:18px;display:flex;align-items:center;justify-content:center}
+  .wrap{width:100%;max-width:380px}
+  .card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:20px;margin-bottom:14px}
+  h1{margin:0 0 4px;font-size:1.3rem}
+  p{margin:0 0 12px;color:#8b949e;font-size:.9rem;line-height:1.45}
+  label{display:block;font-size:.85rem;color:#8b949e;margin:12px 0 4px}
+  input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#e6edf3;font-size:1rem}
+  button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:8px;background:#238636;color:#fff;font-weight:700;font-size:1rem;cursor:pointer}
+  button:disabled{opacity:.6;cursor:default}
+  .err{color:#ffa198;margin:12px 0 0}
+  a{color:#58a6ff;text-decoration:none;font-size:.88rem}
+  [hidden]{display:none}
+</style>
+</head>
+<body data-mode="">
+<div class="wrap">
+  <form class="card" id="form">
+    <h1 id="title">Log in</h1>
+    <p id="intro">Enter the password for this hotspot.</p>
+    <input type="text" name="username" value="admin" autocomplete="username" hidden>
+    <label for="pass">Password</label>
+    <input type="password" id="pass" autocomplete="current-password" maxlength="128" required autofocus>
+    <div id="again" hidden>
+      <label for="pass2">Password again</label>
+      <input type="password" id="pass2" autocomplete="new-password" maxlength="128">
+    </div>
+    <button type="submit" id="go">Log in</button>
+    <p class="err" id="err" role="alert" hidden></p>
+  </form>
+  <div style="text-align:center"><a href="/">← Back to the home page</a></div>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const setup = document.body.dataset.mode === "setup";
+  if (setup) {
+    $("title").textContent = "Choose a password";
+    $("intro").textContent = "This hotspot has no password yet. It protects the dashboard and settings. Use at least 8 characters.";
+    $("again").hidden = false;
+    $("pass").autocomplete = "new-password";
+    $("pass").minLength = 8;
+    $("pass2").required = true;
+    $("go").textContent = "Save password";
+  }
+  const fail = (msg) => { $("err").textContent = msg; $("err").hidden = false; };
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("err").hidden = true;
+    if (setup && $("pass").value !== $("pass2").value) return fail("The two passwords are different.");
+    $("go").disabled = true;
+    try {
+      const r = await fetch(setup ? "/api/auth/setup" : "/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: $("pass").value }),
+      });
+      if (r.ok) { location.replace("/dashboard" + location.hash); return; }
+      if (r.status === 409) { location.reload(); return; }
+      const d = await r.json().catch(() => ({}));
+      const msg = d.error || "HTTP " + r.status;
+      fail(msg.charAt(0).toUpperCase() + msg.slice(1) + ".");
+    } catch (_) {
+      fail("The hotspot did not answer.");
+    }
+    $("go").disabled = false;
+  });
+})();
+</script>
+</body>
+</html>
