@@ -61,7 +61,7 @@
    - Never overwrite `config.txt`; put hardware overrides in `usercfg.txt`.
    - Normalize `wpa_supplicant.conf` to `ctrl_interface=/var/run/wpa_supplicant` (remove `GROUP=netdev`).
    - Always `chmod 0755 "${STAGE}"` before packing `.apkovl.tar.gz` so `/` isn't `0700`.
-   - Persist `/usr/local/bin/monsdvm`, `/etc/monsdvm`, and `/etc/wpa_supplicant` via `/etc/apk/protected_paths.d/lbu.list` (`+` prefix format for `apk-tools 3`).
+   - Persist `/usr/local/bin/monsdvm`, `/etc/init.d/monsdvm` (apk saves only symlinks from `etc/init.d`, so it must be listed explicitly), `/etc/monsdvm`, and `/etc/wpa_supplicant` via `/etc/apk/protected_paths.d/lbu.list` (`+` prefix format for `apk-tools 3`).
    - Alpine's `openssh-server` has no `scp`; deploy binaries by streaming `gzip` over `ssh` (`gunzip -c > /tmp/monsdvm.new && ...`).
    - Alpine's `wpa_supplicant v2.12.2` includes `CONFIG_AP` (`mode=2`), enabling SoftAP on Pi Zero W `brcmfmac` with zero extra packages.
 

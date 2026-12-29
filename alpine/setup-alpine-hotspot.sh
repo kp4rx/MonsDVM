@@ -44,6 +44,7 @@ fi
 # 7. Persist into Alpine LBU overlay (diskless RAM mode - SD card stays mounted RO!)
 if command -v lbu >/dev/null 2>&1; then
 	lbu include /usr/local/bin/monsdvm
+	lbu include /etc/init.d/monsdvm
 	lbu include /etc/monsdvm
 	lbu include /var/lib/monsdvm
 	echo "Run 'mount -o remount,rw /media/mmcblk0p1 && lbu commit -d && mount -o remount,ro /media/mmcblk0p1' after copying binary & config."

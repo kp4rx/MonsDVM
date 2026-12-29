@@ -106,12 +106,16 @@ EOF
 
 cat > "${STAGE}/etc/lbu/include" <<'EOF'
 usr/local/bin/monsdvm
+etc/init.d/monsdvm
 etc/monsdvm
 etc/wpa_supplicant
 EOF
 
+# apk backs up only symlinks from etc/init.d, so the service script must be listed
+# or the first `lbu commit` drops it and the service is gone after a reboot.
 cat > "${STAGE}/etc/apk/protected_paths.d/lbu.list" <<'EOF'
 +usr/local/bin/monsdvm
++etc/init.d/monsdvm
 +etc/monsdvm
 +etc/wpa_supplicant
 EOF
