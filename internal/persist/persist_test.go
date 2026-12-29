@@ -101,3 +101,31 @@ func TestRootROUnlockAndRelock(t *testing.T) {
 		t.Fatalf("calls = %v, want %v", calls, want)
 	}
 }
+
+// If an earlier relock failed, the card is already writable. The next save must
+// still leave it read-only, even when the save itself fails.
+func TestAlpineRelocksCardFoundWritable(t *testing.T) {
+	mountsFile := filepath.Join(t.TempDir(), "mounts")
+	content := "tmpfs / tmpfs rw 0 0\n/dev/mmcblk0p1 /media/mmcblk0p1 vfat rw,relatime 0 0\n"
+	if err := os.WriteFile(mountsFile, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	origOS, origMounts, origExec, origLook := goos, procMountsLoc, execCmdFn, lookPathFn
+	defer func() { goos, procMountsLoc, execCmdFn, lookPathFn = origOS, origMounts, origExec, origLook }()
+	goos, procMountsLoc = "linux", mountsFile
+	lookPathFn = func(string) (string, error) { return "/sbin/lbu", nil }
+
+	for _, fnErr := range []error{nil, os.ErrInvalid} {
+		var last []string
+		execCmdFn = func(name string, args ...string) ([]byte, error) {
+			last = append([]string{name}, args...)
+			return nil, nil
+		}
+		if err := WithWrite(func() error { return fnErr }); err != fnErr {
+			t.Fatalf("WithWrite = %v, want %v", err, fnErr)
+		}
+		if want := []string{"mount", "-o", "remount,ro", "/media/mmcblk0p1"}; !reflect.DeepEqual(last, want) {
+			t.Errorf("last command = %v, want %v", last, want)
+		}
+	}
+}

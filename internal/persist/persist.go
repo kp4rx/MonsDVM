@@ -96,15 +96,16 @@ func WithWrite(fn func() error) error {
 	st := Detect()
 	switch st.Mode {
 	case ModeAlpineDisklessRO:
-		if st.ReadOnly && st.MountPoint != "" {
+		if st.ReadOnly {
 			if out, err := execCmdFn("mount", "-o", "remount,rw", st.MountPoint); err != nil {
 				return fmt.Errorf("unlock %s rw: %w (%s)", st.MountPoint, err, strings.TrimSpace(string(out)))
 			}
-			defer func() {
-				_, _ = execCmdFn("sync")
-				_, _ = execCmdFn("mount", "-o", "remount,ro", st.MountPoint)
-			}()
 		}
+		// Relock even if the card was already writable: an earlier relock may have failed.
+		defer func() {
+			_, _ = execCmdFn("sync")
+			_, _ = execCmdFn("mount", "-o", "remount,ro", st.MountPoint)
+		}()
 		if err := fn(); err != nil {
 			return err
 		}
