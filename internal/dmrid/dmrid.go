@@ -63,7 +63,32 @@ func (l *Lookup) Load() error {
 	return l.LoadReader(f)
 }
 
+// LoadReader parses r and replaces the in-memory database.
 func (l *Lookup) LoadReader(r io.Reader) error {
+	db, err := parse(r)
+	if err != nil {
+		return err
+	}
+	l.swap(db)
+	return nil
+}
+
+// database is a parsed DMR ID list, sorted by ID.
+type database struct {
+	entries []compactEntry
+	arena   []byte
+	lines   int // non-blank, non-comment lines seen
+}
+
+func (l *Lookup) swap(db database) {
+	l.mu.Lock()
+	l.entries = db.entries
+	l.arena = db.arena
+	l.mu.Unlock()
+}
+
+func parse(r io.Reader) (database, error) {
+	lines := 0
 	var entries []compactEntry
 	arena := make([]byte, 0, 1024*1024)
 
@@ -74,6 +99,7 @@ func (l *Lookup) LoadReader(r io.Reader) error {
 		if line == "" || line[0] == '#' {
 			continue
 		}
+		lines++
 
 		var idStr, call, name, countryStr string
 		if strings.ContainsRune(line, ';') {
@@ -166,18 +192,14 @@ func (l *Lookup) LoadReader(r io.Reader) error {
 		})
 	}
 	if err := sc.Err(); err != nil {
-		return err
+		return database{}, err
 	}
 
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].id < entries[j].id
 	})
 
-	l.mu.Lock()
-	l.entries = entries
-	l.arena = arena
-	l.mu.Unlock()
-	return nil
+	return database{entries: entries, arena: arena, lines: lines}, nil
 }
 
 // Find returns the callsign and name for a DMR ID, or ("", "", false) if unknown.
@@ -244,35 +266,53 @@ func (l *Lookup) UpdateFromURL(ctx context.Context, url string) (int, error) {
 		return 0, fmt.Errorf("download DMRIds: HTTP %d", resp.StatusCode)
 	}
 
-	if l.path != "" {
-		if err := os.MkdirAll(filepath.Dir(l.path), 0o755); err != nil {
-			return 0, err
-		}
-		tmp := l.path + ".tmp"
-		out, err := os.Create(tmp)
+	if l.path == "" {
+		db, err := parseDownload(resp.Body)
 		if err != nil {
 			return 0, err
 		}
-		if _, err := io.Copy(out, resp.Body); err != nil {
-			out.Close()
-			os.Remove(tmp)
-			return 0, err
-		}
-		if err := out.Close(); err != nil {
-			os.Remove(tmp)
-			return 0, err
-		}
-		if err := os.Rename(tmp, l.path); err != nil {
-			return 0, err
-		}
-		if err := l.Load(); err != nil {
-			return 0, err
-		}
-		return l.Count(), nil
+		l.swap(db)
+		return len(db.entries), nil
 	}
 
-	if err := l.LoadReader(resp.Body); err != nil {
+	// Validate the download before it replaces the working database.
+	if err := os.MkdirAll(filepath.Dir(l.path), 0o755); err != nil {
 		return 0, err
 	}
-	return l.Count(), nil
+	tmp := l.path + ".tmp"
+	defer os.Remove(tmp) // no-op once renamed
+	out, err := os.Create(tmp)
+	if err != nil {
+		return 0, err
+	}
+	db, err := parseDownload(io.TeeReader(resp.Body, out))
+	if err != nil {
+		out.Close()
+		return 0, err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return 0, err
+	}
+	if err := out.Close(); err != nil {
+		return 0, err
+	}
+	if err := os.Rename(tmp, l.path); err != nil {
+		return 0, err
+	}
+	l.swap(db)
+	return len(db.entries), nil
+}
+
+// parseDownload parses a downloaded database and rejects content that is not
+// one, such as an HTML error page served with HTTP 200.
+func parseDownload(r io.Reader) (database, error) {
+	db, err := parse(r)
+	if err != nil {
+		return database{}, fmt.Errorf("download DMRIds: %w", err)
+	}
+	if len(db.entries) == 0 || len(db.entries)*2 < db.lines {
+		return database{}, fmt.Errorf("download DMRIds: not a DMR ID database (%d valid records in %d lines); keeping the current one", len(db.entries), db.lines)
+	}
+	return db, nil
 }
