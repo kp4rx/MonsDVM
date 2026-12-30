@@ -50,14 +50,11 @@ func (p *page) saver(v View, now time.Time) []rect {
 
 	call := st.System.Callsign
 	if call == "" {
-		call = "MonsDVM"
+		call = "N0CALL"
 	}
-	mode, modeCol := "DMR Simplex", soft
-	if st.Modem.Duplex {
-		mode = "DMR Duplex"
-	}
+	sub, subCol := "MonsDVM", soft
 	if !st.Modem.Connected {
-		mode, modeCol = "Modem offline", p.t.red
+		sub, subCol = "Modem offline", p.t.red
 	}
 	ip := "IP " + st.System.IPAddress
 	if st.System.IPAddress == "" || strings.HasPrefix(st.System.IPAddress, "127.") {
@@ -72,7 +69,7 @@ func (p *page) saver(v View, now time.Time) []rect {
 
 	big, mid, icon, gap := p.px(60), p.px(24), p.px(92), p.px(22)
 	logo := icon * 3 / 4 // its width
-	w := logo + gap + max(p.mono.width(call, big), p.regular.width(mode, mid))
+	w := logo + gap + max(p.mono.width(call, big), p.regular.width(sub, mid))
 	for _, s := range lines {
 		w = max(w, p.mono.width(s, mid))
 	}
@@ -81,7 +78,7 @@ func (p *page) saver(v View, now time.Time) []rect {
 	n := int(now.Sub(p.idleSince) / saverStep)
 	at := rect{bounce(n*p.px(14), c.w-w), bounce(n*p.px(9), c.h-h), w, h}
 
-	key := fmt.Sprint(at, call, mode, lines, v.Light)
+	key := fmt.Sprint(at, call, sub, lines, v.Light)
 	if p.saving && p.drawn["saver"] == key {
 		return nil
 	}
@@ -99,7 +96,7 @@ func (p *page) saver(v View, now time.Time) []rect {
 	p.tower(rect{at.x - side*21/100 - icon/8, at.y - side*21/100, side, side})
 	x := at.x + logo + gap
 	c.text(p.mono, big, x, at.y+p.px(52), call, text)
-	c.text(p.regular, mid, x, at.y+p.px(86), mode, modeCol)
+	c.text(p.regular, mid, x, at.y+p.px(86), sub, subCol)
 	for i, s := range lines {
 		c.text(p.mono, mid, at.x, at.y+icon+p.px(20)+i*p.px(34)+p.px(24), s, soft)
 	}
