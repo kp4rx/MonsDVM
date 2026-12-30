@@ -539,8 +539,9 @@ a:hover {
 }
 
 .slot-callsign {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  height: 1.8rem;
   gap: 8px;
   font-size: 1.55rem;
   font-weight: 800;
@@ -590,6 +591,18 @@ a:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Same height with and without a name, so cards do not jump. */
+.slot-callsign + .slot-name {
+  line-height: 1.6rem;
+}
+
+.slot-operator {
+  font-size: 1.1rem;
+  line-height: 1;
+  font-weight: 650;
+  color: var(--text);
 }
 
 .slot-place {

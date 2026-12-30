@@ -380,6 +380,7 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 	call, name, target, kind, callCol := "Idle", "Waiting for RF or network traffic", "—", "Standby", p.t.dim
 	dur := "00:00"
 	ber, loss, rssi := "—", "—", "—"
+	more := "" // details after the name on narrow cards
 	if known {
 		callCol = strong
 		call = s.SrcCallsign
@@ -390,13 +391,11 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 			name = "Name not listed"
 		}
 		if !wide {
-			var parts []string
-			for _, v := range []string{s.SrcName, s.SrcPlace, fmt.Sprintf("ID %d", s.SrcID), s.TalkerAlias} {
+			for _, v := range []string{s.SrcPlace, fmt.Sprintf("ID %d", s.SrcID), s.TalkerAlias} {
 				if v != "" {
-					parts = append(parts, v)
+					more += "  ·  " + v
 				}
 			}
-			name = strings.Join(parts, "  ·  ")
 		}
 		target, kind = fmt.Sprintf("TG %d", s.DstID), s.DstName
 		if s.FLCO == "Private" {
@@ -421,13 +420,20 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 	mid := p.px(line * 0.19)
 	target = fit(p.mono, mid, target, rightW)
 	c.textRight(p.mono, mid, right, base, target, accent)
-	sub := base + p.px(line*0.145)
+	sub := base + p.px(line*0.162)
 	nameW := leftW
 	if !wide {
 		nameW = inner*2/3 - p.px(16)
 		rightW = inner / 3
 	}
-	c.text(p.regular, p.px(16), x, sub, fit(p.regular, p.px(16), name, nameW), soft)
+	if known { // the name stands out, second only to the callsign
+		end := c.text(p.bold, p.px(20), x, sub, fit(p.bold, p.px(20), name, nameW), strong)
+		if room := x + nameW - end; more != "" && room > p.px(40) {
+			c.text(p.regular, p.px(16), end, sub, fit(p.regular, p.px(16), more, room), soft)
+		}
+	} else {
+		c.text(p.regular, p.px(16), x, sub, fit(p.regular, p.px(16), name, nameW), soft)
+	}
 	if wide && known {
 		dx, small, size := x+inner*39/100, p.px(12), p.px(16)
 		vx := dx + p.bold.width("LOCATION", small) + p.px(12)

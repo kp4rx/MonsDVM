@@ -494,10 +494,10 @@
     } else {
       callEl.replaceChildren(csNode);
     }
-    const parts = [];
-    if (slot.src_name) parts.push(slot.src_name);
-    if (slot.src_id) parts.push(`#${slot.src_id}`);
-    nameEl.textContent = parts.join(" · ") || "Unknown";
+    const opNode = document.createElement("span");
+    if (slot.src_name) opNode.className = "slot-operator";
+    opNode.textContent = slot.src_name || "Name not listed";
+    nameEl.replaceChildren(opNode, slot.src_id ? ` · #${slot.src_id}` : "");
     placeEl.textContent = slot.src_place || "\u00A0";
 
     const isPriv = slot.flco === "Private";
