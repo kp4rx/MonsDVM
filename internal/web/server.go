@@ -743,6 +743,11 @@ func redactConfig(cfg *config.Config) {
 	if cfg.Modes.POCSAG.AuthKey != "" {
 		cfg.Modes.POCSAG.AuthKey = redactedMask
 	}
+	for _, p := range []*string{&cfg.Telemetry.Password, &cfg.Remote.Password, &cfg.Remote.Key} {
+		if *p != "" {
+			*p = redactedMask
+		}
+	}
 }
 
 // restoreRedactedSecrets replaces redaction masks in dst with the stored secrets.
@@ -763,6 +768,23 @@ func restoreRedactedSecrets(dst, existing *config.Config) error {
 	}
 	if dst.Modes.POCSAG.AuthKey == redactedMask {
 		dst.Modes.POCSAG.AuthKey = existing.Modes.POCSAG.AuthKey
+	}
+	// The key is made and replaced only by its own request, never by an edit.
+	dst.Remote.Key = existing.Remote.Key
+	for _, p := range []struct {
+		what     string
+		new, old *config.MQTTServer
+	}{
+		{"telemetry", &dst.Telemetry.MQTTServer, &existing.Telemetry.MQTTServer},
+		{"remote management", &dst.Remote.MQTTServer, &existing.Remote.MQTTServer},
+	} {
+		if p.new.Password != redactedMask {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(p.new.Server), p.old.Server) {
+			return fmt.Errorf("re-enter the password of the %s server", p.what)
+		}
+		p.new.Password = p.old.Password
 	}
 
 	sameName := func(a, b string) bool {

@@ -850,13 +850,16 @@ func calledFrom(dir model.CallDirection, network string) string {
 }
 
 // onlyDisplayDiffers reports whether two configurations are the same apart from
-// what the displays show, which does not concern the radio.
+// what does not concern the radio: what the displays show, telemetry and remote
+// management.
 func onlyDisplayDiffers(a, b *config.Config) bool {
 	if a == b {
 		return false // changed in place: what changed is unknown
 	}
 	x, y := *a, *b
 	x.Screen, y.Screen = config.ScreenConfig{}, config.ScreenConfig{}
+	x.Telemetry, y.Telemetry = config.TelemetryConfig{}, config.TelemetryConfig{}
+	x.Remote, y.Remote = config.RemoteConfig{}, config.RemoteConfig{}
 	for _, c := range []*config.Config{&x, &y} {
 		c.Networks = append([]config.NetworkConfig(nil), c.Networks...)
 		for i := range c.Networks {

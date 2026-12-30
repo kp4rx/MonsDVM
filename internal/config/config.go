@@ -14,6 +14,7 @@ import (
 // Config holds the complete unified configuration for MonsDVM (combining
 // MMDVMHost, DMRGateway, OLED display, and the embedded web dashboard).
 type Config struct {
+	Profile  ProfileInfo     `json:"profile"`
 	General  GeneralConfig   `json:"general"`
 	Info     InfoConfig      `json:"info"`
 	Modem    ModemConfig     `json:"modem"`
@@ -25,7 +26,11 @@ type Config struct {
 	Web      WebConfig       `json:"web"`
 	WiFi     WiFiConfig      `json:"wifi"`
 	Flasher  FlasherConfig   `json:"flasher"`
-	Log      LogConfig       `json:"log"`
+
+	Telemetry TelemetryConfig `json:"telemetry"`
+	Remote    RemoteConfig    `json:"remote"`
+
+	Log LogConfig `json:"log"`
 }
 
 type GeneralConfig struct {
@@ -355,6 +360,7 @@ func DefaultConfig() *Config {
 			ResetPin:         21,
 			AutoSwapPolarity: true,
 		},
+		Telemetry: TelemetryConfig{Enable: true}, // the user can opt out
 		Log: LogConfig{
 			Level: "info",
 		},
@@ -416,6 +422,17 @@ func SaveJSON(path string, cfg *Config) error {
 
 // Normalize fills derived defaults and clamps values to valid ranges.
 func (c *Config) Normalize() {
+	if c.Profile.ID == "" {
+		c.Profile.ID = BasicProfileID
+	}
+	if c.Profile.Name = strings.TrimSpace(c.Profile.Name); c.Profile.Name == "" {
+		c.Profile.Name = c.Profile.ID
+		if c.Profile.ID == BasicProfileID {
+			c.Profile.Name = basicProfileName
+		}
+	}
+	c.Telemetry.Server = strings.TrimSpace(c.Telemetry.Server)
+	c.Remote.Server = strings.TrimSpace(c.Remote.Server)
 	if g := &c.General; g.GCPercent < 0 {
 		g.GCPercent = 0
 	} else if g.GCPercent > 0 {

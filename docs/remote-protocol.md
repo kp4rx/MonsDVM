@@ -1,0 +1,151 @@
+# Telemetry and remote management protocol, version 1
+
+Three programs, one repository each:
+
+| Repository | Program |
+|---|---|
+| `MonsDVM` | the hotspot; MQTT client |
+| `monsdvm-telemetry` | MQTT server for all hotspots, telemetry storage and its web page |
+| `monsdvm-remote` | remote console: a web interface that manages paired hotspots through the same MQTT server |
+
+This file is the contract between them. MQTT 3.1.1, `mqtts://host:8883` (TLS) or `mqtt://host:1883`
+for a private network. All payloads are at most 512 KiB.
+
+## Identity
+
+- **Device ID**: 20 lowercase hexadecimal digits: the first 10 bytes of PBKDF2-HMAC-SHA256
+  (password = the Pi's serial number, or the MAC address without one, lowercase; salt =
+  `monsdvm device id v1`; 50 000 rounds; 32 bytes). The serial and the MAC never leave the hotspot. It is not
+  a secret and proves nothing.
+- **Device secret**: 32 random bytes made by the hotspot. Its MQTT password for a server is hexadecimal
+  HMAC-SHA256(key = device secret, message = lowercase `host:port` of the server), so one server cannot
+  log in to another one as the hotspot.
+
+## MQTT accounts
+
+| Role | Username | Password | Client ID | May publish | May subscribe |
+|---|---|---|---|---|---|
+| hotspot | device ID | see above | `<id>-t` telemetry, `<id>-r` remote | `t/<id>/state`, `r/<id>/rsp`, `r/<id>/status` | `r/<id>/req` |
+| console | `console:<name>` | set by the server's administrator | anything starting with `c-` | `r/<any id>/req` | `r/<exact id>/rsp`, `r/<exact id>/status` |
+
+Topics start with `monsdvm/v1/`. A console must name an exact ID; wildcards are refused, so it cannot
+list other people's hotspots.
+
+The server remembers the hash of the first password it sees for a device ID and refuses others. A
+reinstalled hotspot has a new secret: the server accepts a new password once the ID has not logged in
+successfully for 24 hours, or at once if the administrator resets it.
+
+## Telemetry
+
+Topic `t/<id>/state`, QoS 1, not retained, UTF-8 JSON. The hotspot connects, sends, and disconnects:
+first 2 to 4 minutes after its start, then every 15 minutes with some random spread. Servers must accept
+missing and unknown fields and must not trust any value.
+
+```json
+{
+  "v": 1,
+  "id": "00112233445566778899",
+  "version": "0.2.0",
+  "app_uptime_sec": 3600,
+  "host": {"model": "Raspberry Pi Zero W Rev 1.1", "os": "Alpine Linux 3.25.1", "arch": "arm",
+           "uptime_sec": 4000, "cpu_temp_c": 45.1, "load1": 0.31,
+           "mem_used_mb": 120, "mem_total_mb": 426, "proc_mem_mb": 38.5},
+  "modem": {"hardware": "lshsdualhatgpio", "firmware": "MMDVM_HS_Dual_Hat-v1.6.1", "connected": true, "duplex": true},
+  "modes": ["dmr", "ysf"],
+  "networks": [{"kind": "brandmeister", "connected": true}],
+  "profiles": 2,
+  "displays": {"oled": true, "monitor": false},
+  "counts": {"calls_rf": 3, "calls_net": 120, "engine_starts": 1, "warnings": 0, "errors": 0}
+}
+```
+
+`kind` is `brandmeister`, `tgif`, `freedmr`, `systemx` or `other`. `counts` are totals since the program
+started. **Never sent**: callsign, DMR ID, name, location, frequencies, addresses, Wi-Fi, passwords, who
+talked, network or profile names. Servers must not store the sender's IP address.
+
+## Remote management
+
+Off until the owner turns it on. End to end encrypted: the MQTT server passes the messages on and
+cannot read or change them. `internal/securelink` is the reference implementation; `monsdvm-remote` has a
+copy of it.
+
+### Pairing
+
+The hotspot makes a 16-byte secret when remote management is first turned on. Its settings page shows a
+**pairing code**: `MDVM1-` and base32 (no padding, groups of 5) of device ID (10 bytes) + secret (16) +
+the first 2 bytes of SHA-256(`monsdvm pairing v1\0` + ID + secret). The owner enters the code in the
+console. Making a new code on the hotspot locks out every console that has the old one.
+
+### Status
+
+Topic `r/<id>/status`, retained, QoS 1, plain JSON: `{"v":1,"online":true,"session":"<32 hex digits>"}`.
+The will message is `{"v":1,"online":false}`, also retained. It is a hint: only an answered request proves
+that a hotspot is there.
+
+The session is random. It changes when the hotspot connects, when 4096 requests were seen, and every
+hour.
+
+### Requests
+
+Topic `r/<id>/req` (console → hotspot) and `r/<id>/rsp` (hotspot → console), QoS 1, not retained:
+
+```
+version byte 0x01 | 12-byte random nonce | AES-256-GCM(gzip(JSON)), additional data = full topic
+```
+
+Keys: HKDF-SHA256(secret, salt = the device ID as text, info = `monsdvm remote v1 request` or
+`monsdvm remote v1 response`), 32 bytes each.
+
+```json
+{"id": "<32 random hex digits>", "session": "<from the status>", "method": "GET", "path": "/api/status", "body": null}
+{"id": "<of the request>", "status": 200, "body": {}}
+```
+
+- The hotspot ignores, without answer, whatever it cannot decrypt, and an `id` it has already seen in
+  this session.
+- A wrong session is answered with status 409 and `"session": "<current>"`; the request is not carried
+  out. The console tries again, once, with a new `id`.
+- Requests are carried out one at a time. Saving takes up to 30 seconds on a Pi Zero (SD card);
+  consoles wait 90 seconds.
+- `status` and `body` are those of the hotspot's own web API. Errors have the body `{"error": "…"}`.
+- Several consoles may share a hotspot; each ignores answers to requests that it did not make.
+
+Allowed requests (all others: 403):
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/status` | |
+| GET | `/api/logs?limit=200` | |
+| GET, PUT | `/api/config` | passwords are masked with `********`; sending the mask keeps the stored one |
+| GET | `/api/network-presets` | |
+| GET, POST | `/api/profiles` | see below |
+| POST | `/api/profiles/{id}/activate`, `/api/profiles/{id}/rename` | |
+| DELETE | `/api/profiles/{id}` | |
+| POST | `/api/networks/{name}/toggle` | `{"enabled": true}` |
+| POST | `/api/networks/{name}/unlink` | `{"slot": 1}` |
+| POST | `/api/system/restart` | restarts the radio part |
+| POST | `/api/system/power` | only `{"action": "reboot"}` |
+
+A remote change cannot touch the login, Wi-Fi, the flasher, telemetry, remote management itself, or file and
+device paths: the hotspot keeps its own values (`config.KeepDevice`, `config.KeepPaths`).
+
+### Profiles API
+
+- `GET /api/profiles` → `{"active": "basic", "profiles": [{"id": "basic", "name": "Basic", "callsign": "N0CALL",
+  "dmr_id": 1234567, "rx_frequency": 439450000, "tx_frequency": 434450000, "duplex": true, "networks": ["BrandMeister"], "active": true}]}`.
+  `networks` has the enabled ones. The basic profile comes first, then by name.
+- `POST /api/profiles` `{"name": "Field day", "copy": ""}` → 201 `{"id": "field-day", "name": "Field day"}`.
+  Without `copy` the new profile takes station, radio, hardware and display settings from the basic
+  profile, with no networks and no other modes. With `copy` (a profile ID) it is a full copy.
+- `POST /api/profiles/{id}/activate` → `{"ok": true, "active": "field-day"}`
+- `POST /api/profiles/{id}/rename` `{"name": "…"}` → `{"ok": true}`
+- `DELETE /api/profiles/{id}` → `{"ok": true}`; 409 for the basic and the active profile.
+- `PUT /api/config` carries `profile.id`. If that is not the active profile, the answer is 409 and nothing
+  changes, so a page opened before a switch cannot overwrite the other profile.
+
+## Test vector
+
+Device ID `00112233445566778899`, secret `000102030405060708090a0b0c0d0e0f`:
+
+- pairing code: `MDVM1-AAISE-M2EKV-THPCE-ZAAAQ-EAYEA-UDAOC-AJBIF-QYDIO-B5X74`
+- one possible sealed request with the text `{"id":"1"}`: `012cebea64d0eb76334b6ebfd0ad970fbe8f9979fab7a333ebb596e995a1aa1e652544f2112a56ee6d66b83cb09c8bc47e0d186050306d8f622869cbb1f9e5`
