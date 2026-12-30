@@ -39,7 +39,8 @@ func (s MQTTServer) Address() string {
 
 // TelemetryConfig controls the usage statistics (docs/telemetry.md).
 type TelemetryConfig struct {
-	Enable bool `json:"enable"`
+	Enable        bool `json:"enable"`
+	ShareCallsign bool `json:"share_callsign,omitempty"` // opt-in
 	MQTTServer
 }
 

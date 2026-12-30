@@ -19,6 +19,7 @@ MonsDVM can have a server built in; the page then shows its address, and you can
 |---|---|
 | `v`, `id`, `version`, `app_uptime_sec` | format version, device ID (see below), MonsDVM version, how long it has been running |
 | `host` | Pi model, operating system, processor type, uptime, temperature, load, memory |
+| `callsign` | only if you tick **Include my callsign**; off by default |
 | `modem` | board from the list in the settings (`other` for anything else), firmware name and version, connected or not, duplex or simplex |
 | `modes` | digital modes that are on |
 | `networks` | for each enabled DMR network its kind (`brandmeister`, `tgif`, `freedmr`, `systemx` or `other`) and whether it is connected |
@@ -26,8 +27,18 @@ MonsDVM can have a server built in; the page then shows its address, and you can
 | `displays` | OLED on or off, monitor in use or not |
 | `counts` | calls from the radio and from networks, starts of the radio part, warnings and errors since the program started; numbers only |
 
-**Never sent**: callsign, DMR ID, name, location, frequencies, IP addresses, hostname, Wi-Fi, passwords,
+**Never sent**: DMR ID, name, location, frequencies, IP addresses, hostname, Wi-Fi, passwords,
 who talked or on which talkgroup, log messages, names of networks and profiles.
+
+### Your callsign
+
+It is off by default. Tick **Include my callsign** (`telemetry.share_callsign`) if the people who run the server
+may know whose hotspot it is, for example to tell you about a problem. When you untick it, the next report,
+2 to 4 minutes later, goes without it and the server deletes the one it had. If you turn telemetry off
+altogether, no report follows, so untick the callsign first or ask the operator to delete it.
+
+A callsign proves nothing, because anybody can type one in. Who may control a hotspot remotely depends only on its
+pairing code.
 
 The server sees the IP address that the connection comes from, as every server on the internet does.
 MonsDVM's own server program does not store it.

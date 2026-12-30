@@ -20,11 +20,13 @@ import (
 	"monsdvm/internal/sysinfo"
 )
 
-// Report is everything that is sent. Never add a callsign, ID, name, address,
-// frequency, location or any other text that a user typed in.
+// Report is everything that is sent. Never add an ID, name, address, frequency,
+// location or any other text that a user typed in. The callsign is the only
+// exception, and only if the user has allowed it.
 type Report struct {
 	V         int       `json:"v"`
 	ID        string    `json:"id"`
+	Callsign  string    `json:"callsign,omitempty"`
 	Version   string    `json:"version"`
 	AppUptime int64     `json:"app_uptime_sec"`
 	Host      Host      `json:"host"`
@@ -119,6 +121,9 @@ func Collect(in Input) Report {
 		Displays: Displays{OLED: cfg.OLED.Enable, Monitor: in.Monitor},
 		Counts:   in.Counters.read(),
 	}
+	if cfg.Telemetry.ShareCallsign {
+		r.Callsign = callsign(cfg.General.Callsign)
+	}
 	m := &cfg.Modes
 	for _, e := range []struct {
 		on   bool
@@ -137,6 +142,15 @@ func Collect(in Input) Report {
 		}
 	}
 	return r
+}
+
+// callsign returns nothing for text that cannot be one.
+func callsign(s string) string {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	if len(s) < 3 || len(s) > 12 || strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-") != "" {
+		return ""
+	}
+	return s
 }
 
 func round(v, f float64) float64 { return math.Round(v*f) / f }

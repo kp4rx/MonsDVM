@@ -66,7 +66,9 @@ unknown.
 ```
 
 `kind` is `brandmeister`, `tgif`, `freedmr`, `systemx` or `other`. `counts` are totals since the program
-started. **Never sent**: the firmware's build text beyond name, version and date, callsign, DMR ID, name, location, frequencies, addresses, Wi-Fi, passwords, who
+started. `callsign` (3 to 12 characters: A-Z, 0-9, `/`, `-`) is only there if the owner has allowed it. A report
+without it means that the server must delete the one it has. It is what somebody typed, not proof of who owns the
+hotspot. **Never sent**: the firmware's build text beyond name, version and date, DMR ID, name, location, frequencies, addresses, Wi-Fi, passwords, who
 talked, network or profile names. Servers must not store the sender's IP address.
 
 ## Remote management

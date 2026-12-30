@@ -62,6 +62,7 @@ func TestNothingPersonalIsSent(t *testing.T) {
 	if cfg.Networks[1].TGRewrites[1].FromID == 0 || cfg.General.Callsign != "LEAK" || cfg.Profile.Name != "LEAK" {
 		t.Fatal("the configuration was not filled")
 	}
+	cfg.Telemetry.ShareCallsign = false // as long as the user has not allowed it
 	modem.Firmware = "MMDVM_HS_Dual_Hat-v1.6.1 LEAK 14.7456MHz ADF7021 FW by LEAK GitID #LEAK"
 	r := Collect(Input{ID: "00112233445566778899", Version: "1.0", Config: &cfg, Modem: modem, Networks: nets,
 		Profiles: 2, Counters: &Counters{}})
@@ -102,6 +103,17 @@ func TestNothingPersonalIsSent(t *testing.T) {
 	walk("", any)
 	if len(keys) != 28 {
 		t.Errorf("%d fields are sent, expected 28: %v", len(keys), keys)
+	}
+
+	cfg.Telemetry.ShareCallsign = true
+	for typed, want := range map[string]string{" n0call ": "N0CALL", "EA/N0CALL": "EA/N0CALL", "my hotspot": "", "Jörg1": "", "": ""} {
+		cfg.General.Callsign = typed
+		if r := Collect(Input{Config: &cfg, Counters: &Counters{}}); r.Callsign != want {
+			t.Errorf("callsign %q is sent as %q", typed, r.Callsign)
+		}
+	}
+	if config.DefaultConfig().Telemetry.ShareCallsign {
+		t.Error("the callsign is shared without asking")
 	}
 }
 
