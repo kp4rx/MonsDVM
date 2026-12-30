@@ -18,6 +18,7 @@ type Config struct {
 	Info     InfoConfig      `json:"info"`
 	Modem    ModemConfig     `json:"modem"`
 	DMR      DMRConfig       `json:"dmr"`
+	Modes    ModesConfig     `json:"modes"`
 	OLED     OLEDConfig      `json:"oled"`
 	Screen   ScreenConfig    `json:"screen"`
 	Networks []NetworkConfig `json:"networks"`
@@ -272,6 +273,11 @@ func DefaultConfig() *Config {
 			RFLevel:         100,
 			RSSIMappingFile: "/etc/monsdvm/RSSI.dat",
 		},
+		Modes: ModesConfig{ // all off
+			DStar: DStarConfig{AckReply: true, URCallLinks: true},
+			YSF:   YSFConfig{WiresX: true},
+			NXDN:  NXDNConfig{RAN: 1},
+		},
 		DMR: DMRConfig{
 			Enable:         true,
 			ID:             1234567,
@@ -418,6 +424,7 @@ func (c *Config) Normalize() {
 		}
 	}
 	c.Screen.SaverMinutes = saver
+	c.Modes.normalize()
 	if c.General.Timeout <= 0 {
 		c.General.Timeout = 240
 	}
