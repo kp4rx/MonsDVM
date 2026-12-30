@@ -94,7 +94,7 @@
         <article class="card slot-card" id="slot-card-1" data-state="idle">
           <div class="slot-header">
             <div class="slot-title-group">
-              <span class="slot-label mono">TIMESLOT 1</span>
+              <span class="slot-label mono" id="slot1-label">TIMESLOT 1</span>
               <span class="slot-state-badge" id="slot1-state">LISTENING</span>
             </div>
             <span class="net-badge mono" id="slot1-network" hidden></span>
@@ -122,7 +122,7 @@
         <article class="card slot-card" id="slot-card-2" data-state="idle">
           <div class="slot-header">
             <div class="slot-title-group">
-              <span class="slot-label mono">TIMESLOT 2</span>
+              <span class="slot-label mono" id="slot2-label">TIMESLOT 2</span>
               <span class="slot-state-badge" id="slot2-state">LISTENING</span>
             </div>
             <span class="net-badge mono" id="slot2-network" hidden></span>
@@ -188,6 +188,12 @@
           </div>
         </article>
       </div>
+
+      <!-- Digital modes other than DMR -->
+      <article class="card modes-card" id="modes-card" hidden>
+        <div class="card-header"><h2>Other digital modes</h2></div>
+        <div id="modes-list"></div>
+      </article>
 
       <!-- Last Heard Table -->
       <article class="card lh-card">
@@ -415,12 +421,13 @@
         <button type="button" class="subnav-btn" data-goto="settings/station">Station</button>
         <button type="button" class="subnav-btn" data-goto="settings/radio">Radio</button>
         <button type="button" class="subnav-btn" data-goto="settings/networks">Networks</button>
+        <button type="button" class="subnav-btn" data-goto="settings/modes">Other modes</button>
         <button type="button" class="subnav-btn" data-goto="settings/wifi">Wi-Fi</button>
         <button type="button" class="subnav-btn" data-goto="settings/display">Display</button>
         <button type="button" class="subnav-btn" data-goto="settings/general">General</button>
         <button type="button" class="subnav-btn" data-goto="settings/advanced">Advanced</button>
       </nav>
-      <form id="config-form" class="subpanel" data-sec="station radio networks display general" novalidate>
+      <form id="config-form" class="subpanel" data-sec="station radio networks modes display general" novalidate>
         <div class="config-bar card">
           <div>
             <h2 id="cfg-title">Settings</h2>
@@ -715,6 +722,26 @@
                 <span>BrandMeister API key</span>
                 <input type="password" id="cfg-web-bmkey" autocomplete="off" placeholder="Set key for BM Self-Care (preserved as ********)">
                 <small class="hint">Needed to manage static talkgroups on the Self-Care page</small>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="card cfg-section cfg-span-full" data-sec="modes">
+            <legend>Digital modes besides DMR</legend>
+            <p class="card-sub cfg-intro">All modes share one radio. The hotspot listens for each enabled mode in turn, so each additional one makes it slower to notice a call. Enable only what you use.</p>
+            <div id="cfg-modes-editor" class="cfg-networks-list"></div>
+          </fieldset>
+
+          <fieldset class="card cfg-section cfg-span-full" data-sec="modes">
+            <legend>Switching between modes</legend>
+            <div class="form-grid">
+              <label class="field">
+                <span>Stay in a mode after a radio call (s)</span>
+                <input type="number" id="cfg-modes-rfhang" min="1" max="600">
+              </label>
+              <label class="field">
+                <span>Stay in a mode after a network call (s)</span>
+                <input type="number" id="cfg-modes-nethang" min="1" max="600">
               </label>
             </div>
           </fieldset>
@@ -1319,6 +1346,7 @@
   <!-- Toast Notification Region -->
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
+  <script src="/static/modes.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

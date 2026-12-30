@@ -844,7 +844,7 @@ func (o *OLED) renderActiveDMRLocked() {
 		}
 	} else {
 		c.FillRect(0, 1, 21, 9, true)
-		c.DrawText(2, 2, fmt.Sprintf("TS%d", s.Slot), false)
+		c.DrawText(2, 2, modeTag(s), false)
 	}
 
 	// Header right: TX (inverted) or RX (outlined) pill
@@ -1012,11 +1012,22 @@ func formatCallsignOnly(s model.SlotActivity) string {
 }
 
 func formatTargetID(s model.SlotActivity) string {
-	prefix := ">TG"
-	if strings.EqualFold(s.FLCO, "Private") || strings.EqualFold(s.FLCO, "PC") {
-		prefix = ">PC"
+	return ">" + s.TargetLabel()
+}
+
+// modeTag names a mode in the three letters the header has room for.
+func modeTag(s model.SlotActivity) string {
+	switch s.Mode {
+	case "":
+		return fmt.Sprintf("TS%d", s.Slot)
+	case "D-Star":
+		return "DST"
+	case "NXDN":
+		return "NXD"
+	case "POCSAG":
+		return "PAG"
 	}
-	return fmt.Sprintf("%s %d", prefix, s.Target())
+	return s.Mode
 }
 
 func formatSlotMetrics(s model.SlotActivity) string {

@@ -109,7 +109,7 @@
   // ==================== TABS ====================
   // A location is "tab" or "tab/section". The first section is the default.
   const SECTIONS = {
-    settings: ["station", "radio", "networks", "wifi", "display", "general", "advanced"],
+    settings: ["station", "radio", "networks", "modes", "wifi", "display", "general", "advanced"],
     system: ["logs", "maintenance", "firmware"],
   };
   // Addresses used by earlier versions.
@@ -170,6 +170,8 @@
         openAdvanced();
       } else if (!state.configLoaded) {
         loadConfig();
+      } else if (section === "modes") {
+        MonsModes.open();
       }
     }
     if (tab === "system") {
@@ -458,6 +460,8 @@
       slot = { ...last, ber: last.ber_percent, loss: last.loss_percent, rssi: last.rssi_dbm };
     }
 
+    $(`slot${num}-label`).textContent = (live || last) && slot.mode ? slot.mode.toUpperCase() : `TIMESLOT ${num}`;
+
     if (!live && !last) {
       card.dataset.state = "idle";
       stateEl.textContent = "LISTENING";
@@ -500,12 +504,11 @@
     nameEl.replaceChildren(opNode, slot.src_id ? ` · #${slot.src_id}` : "");
     placeEl.textContent = slot.src_place || "\u00A0";
 
-    const isPriv = slot.flco === "Private";
-    targetEl.textContent = slot.dst_id ? `${isPriv ? "PC" : "TG"} ${slot.dst_shown || slot.dst_id}` : "—";
+    targetEl.textContent = MonsModes.target(slot);
     flcoEl.textContent = slot.dst_name
       ? `${slot.dst_name} · ${slot.flco || "Group"}`
       : (slot.flco || "Group");
-    aliasEl.textContent = slot.talker_alias ? `TA: ${slot.talker_alias}` : "\u00A0";
+    aliasEl.textContent = slot.talker_alias ? (slot.mode ? slot.talker_alias : `TA: ${slot.talker_alias}`) : "\u00A0";
 
     berEl.textContent = `${(slot.ber ?? 0).toFixed(1)}%`;
     berEl.className = berClass(slot.ber ?? 0);
@@ -773,7 +776,7 @@
       if (!isSimple && state.lhFilter !== "ALL" && row.direction !== state.lhFilter) return false;
       if (!q) return true;
       const countryLabel = row.src_country ? `${row.src_country} ${countryDisplayName(row.src_country)}` : "";
-      const hay = `${row.src_callsign || ""} ${row.src_id || ""} ${row.src_name || ""} ${row.src_place || ""} ${countryLabel} ${row.talker_alias || ""} ${row.dst_id || ""} ${row.dst_shown || ""} ${row.dst_name || ""} ${row.network || ""}`.toLowerCase();
+      const hay = `${row.src_callsign || ""} ${row.src_id || ""} ${row.src_name || ""} ${row.src_place || ""} ${countryLabel} ${row.talker_alias || ""} ${row.dst_id || ""} ${row.dst_shown || ""} ${row.dst_name || ""} ${row.dst_text || ""} ${row.mode || ""} ${row.network || ""}`.toLowerCase();
       return hay.includes(q);
     });
     if (isSimple && filtered.length > 10) {
@@ -806,7 +809,7 @@
 
       const tdSlot = document.createElement("td");
       tdSlot.className = "mono";
-      tdSlot.textContent = `TS${row.slot}`;
+      tdSlot.textContent = MonsModes.label(row);
 
       const tdDir = document.createElement("td");
       const badge = document.createElement("span");
@@ -827,10 +830,9 @@
       tdName.textContent = nameParts.join(" · ") || "—";
 
       const tdTarget = document.createElement("td");
-      const prefix = row.flco === "Private" ? "PC" : "TG";
       const tgIdSpan = document.createElement("div");
       tgIdSpan.className = "mono tg-cell-id";
-      tgIdSpan.textContent = `${prefix} ${row.dst_shown || row.dst_id}`;
+      tgIdSpan.textContent = MonsModes.target(row);
       tdTarget.appendChild(tgIdSpan);
       if (row.dst_name) {
         const tgNameSpan = document.createElement("div");
@@ -904,6 +906,7 @@
       renderSlot(1, st.slots[1]);
     }
     renderNetworks(st.networks || []);
+    MonsModes.renderStatus(st.modes, apiJSON, showToast);
     if (Array.isArray(st.last_heard)) renderLastHeard();
   }
 
@@ -1208,6 +1211,8 @@
     $("cfg-flasher-autoswap").checked = fl.auto_swap_polarity !== false;
 
     renderNetworkEditor(cfg.networks || []);
+    MonsModes.render(cfg, apiJSON);
+    if (state.activeTab === "settings" && state.sections.settings === "modes") MonsModes.open();
   }
 
   function renderNetworkEditor(networks) {
@@ -1433,6 +1438,7 @@
       },
       screen: { ...(base.screen || {}), enable: $("cfg-screen-enable").checked, theme: $("cfg-screen-theme").value, screensaver_minutes: Number($("cfg-screen-saver").value) },
       networks,
+      modes: MonsModes.collect(base.modes),
       web: {
         ...(base.web || {}),
         enable: true,

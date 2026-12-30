@@ -2015,3 +2015,39 @@ body.simple-home .simple-dash-link {
   padding: 10px 24px;
   font-size: 0.95rem;
 }
+
+/* Digital modes other than DMR */
+.mode-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.mode-body[hidden] { display: none; }
+.refl-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.refl-main { grid-column: span 2; min-width: 0; }
+.refl-main select { width: 100%; }
+.refl-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+.refl-foot .btn { flex: none; }
+.modes-card { margin-bottom: 16px; }
+body.simple-home .modes-card { display: none; }
+.mode-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.mode-row:first-child { border-top: 0; }
+.mode-row-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mode-state { flex: 1; min-width: 140px; }
+.mode-change { display: grid; gap: 12px; margin-top: 12px; justify-items: start; }
+.mode-change > div { width: 100%; }
+.page-list { margin: 8px 0 0; padding-left: 18px; }
+@media (max-width: 560px) {
+  .refl-picker { grid-template-columns: 1fr; }
+  .refl-main { grid-column: auto; }
+}

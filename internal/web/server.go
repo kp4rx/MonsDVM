@@ -41,7 +41,7 @@ func renderIndexHTML() ([]byte, error) {
 			return
 		}
 		h := sha256.New()
-		for _, p := range []string{"static/app.css", "static/app.js"} {
+		for _, p := range []string{"static/app.css", "static/modes.js", "static/app.js"} {
 			if b, err := staticFS.ReadFile(p); err == nil {
 				_, _ = h.Write(b)
 			}
@@ -49,6 +49,7 @@ func renderIndexHTML() ([]byte, error) {
 		ver := fmt.Sprintf("%x", h.Sum(nil))[:8]
 		html := strings.ReplaceAll(string(raw), `"/static/app.css"`, fmt.Sprintf(`"/static/app.css?v=%s"`, ver))
 		html = strings.ReplaceAll(html, `"/static/app.js"`, fmt.Sprintf(`"/static/app.js?v=%s"`, ver))
+		html = strings.ReplaceAll(html, `"/static/modes.js"`, fmt.Sprintf(`"/static/modes.js?v=%s"`, ver))
 		indexHTMLData = []byte(html)
 	})
 	if loadErr != nil {

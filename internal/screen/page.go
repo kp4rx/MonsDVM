@@ -146,7 +146,7 @@ func (p *page) draw(v View, now time.Time) []rect {
 		rows = rows[:10]
 	}
 	for _, e := range rows {
-		fmt.Fprintf(&key, "%d %d %v %s %s %s %s %s %s %v %.1f;", e.ID, e.Target(), e.Active, e.SrcCountry, e.SrcCallsign, e.SrcName, e.TalkerAlias, e.DstName, e.Timestamp, e.RSSIdBm, e.DurationSec)
+		fmt.Fprintf(&key, "%d %s %v %s %s %s %s %s %s %v %.1f;", e.ID, e.TargetLabel(), e.Active, e.SrcCountry, e.SrcCallsign, e.SrcName, e.TalkerAlias, e.DstName, e.Timestamp, e.RSSIdBm, e.DurationSec)
 	}
 	p.part(&changed, "heard", key.String(), table, func(r rect) { p.heard(r, rows) })
 
@@ -322,7 +322,7 @@ func (p *page) tower(r rect) {
 // lastTalker is what an idle timeslot shows: its last call, not active.
 func lastTalker(e *model.LastHeardEntry) model.SlotActivity {
 	return model.SlotActivity{
-		Slot: e.Slot, Direction: e.Direction, SrcID: e.SrcID, SrcCallsign: e.SrcCallsign, SrcName: e.SrcName,
+		Mode: e.Mode, DstText: e.DstText, Slot: e.Slot, Direction: e.Direction, SrcID: e.SrcID, SrcCallsign: e.SrcCallsign, SrcName: e.SrcName,
 		SrcCountry: e.SrcCountry, SrcPlace: e.SrcPlace, DstID: e.DstID, DstShown: e.DstShown, DstName: e.DstName, FLCO: e.FLCO,
 		Network: e.Network, TalkerAlias: e.TalkerAlias, BER: e.BERPercent, Loss: e.LossPercent, RSSI: e.RSSIdBm,
 		StartedAt: e.Timestamp,
@@ -332,7 +332,7 @@ func lastTalker(e *model.LastHeardEntry) model.SlotActivity {
 // slot draws a timeslot. If nobody is talking but s names a talker, that is the
 // last one, shown dimmed.
 func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
-	known := s.SrcID != 0
+	known := s.Known()
 	strong, soft, accent := p.t.text, p.t.muted, p.t.accent
 	if known && !s.Active {
 		strong, soft, accent = p.t.muted, p.t.dim, p.t.muted
@@ -358,6 +358,9 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 	line := float64(r.h) / p.u
 	top := r.y + p.px(line*0.155)
 	label := fmt.Sprintf("TIMESLOT %d", num)
+	if s.Mode != "" {
+		label = strings.ToUpper(s.Mode)
+	}
 	c.text(p.mono, p.px(14), x, top+p.px(5), label, p.t.muted)
 	pillFG, pillBG := p.t.muted, p.t.surface
 	if s.Active {
@@ -391,16 +394,17 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 			name = "Name not listed"
 		}
 		if !wide {
-			for _, v := range []string{s.SrcPlace, fmt.Sprintf("ID %d", s.SrcID), s.TalkerAlias} {
+			id := ""
+			if s.SrcID != 0 {
+				id = fmt.Sprintf("ID %d", s.SrcID)
+			}
+			for _, v := range []string{s.SrcPlace, id, s.TalkerAlias} {
 				if v != "" {
 					more += "  ·  " + v
 				}
 			}
 		}
-		target, kind = fmt.Sprintf("TG %d", s.Target()), s.DstName
-		if s.FLCO == "Private" {
-			target = fmt.Sprintf("PC %d", s.Target())
-		}
+		target, kind = s.TargetLabel(), s.DstName
 		if kind == "" {
 			kind = s.FLCO + " call"
 		}
@@ -476,7 +480,7 @@ func (p *page) heard(r rect, rows []model.LastHeardEntry) {
 
 	zone, _ := time.Now().Zone()
 	cols := []column{
-		{title: "TIME " + zone, width: 6.2}, {title: "TS", width: 2.4}, {title: "DIR", width: 3.6},
+		{title: "TIME " + zone, width: 6.2}, {title: "TS", width: 3.6}, {title: "DIR", width: 3.6},
 		{title: "CALLSIGN", width: 8.6}, {title: "NAME / ALIAS", flex: 1}, {title: "TARGET", flex: 1.3},
 		{title: "NETWORK", width: 9}, {title: "DUR", width: 4.4, right: true},
 		{title: "LOSS", width: 4.2, right: true}, {title: "BER", width: 4.2, right: true},
@@ -556,7 +560,11 @@ func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
 	case "TIME":
 		put(p.regular, e.Timestamp.Local().Format("15:04:05"), p.t.muted)
 	case "TS":
-		put(p.regular, fmt.Sprint(e.Slot), p.t.text)
+		s := e.Mode
+		if s == "" {
+			s = fmt.Sprint(e.Slot)
+		}
+		put(p.regular, s, p.t.text)
 	case "DIR":
 		put(p.bold, string(e.Direction), dirCol)
 	case "CALLSIGN":
@@ -579,10 +587,7 @@ func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
 		}
 		put(p.regular, s, p.t.text)
 	case "TARGET":
-		s := fmt.Sprintf("TG %d", e.Target())
-		if e.FLCO == "Private" {
-			s = fmt.Sprintf("PC %d", e.Target())
-		}
+		s := e.TargetLabel()
 		end := c.text(p.bold, size, x, y, fit(p.bold, size, s, w), p.t.accent) + size/2
 		if e.DstName != "" && end < x+w {
 			c.text(p.regular, size, end, y, fit(p.regular, size, e.DstName, x+w-end), p.t.muted)

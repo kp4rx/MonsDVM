@@ -1,6 +1,8 @@
 package model
 
 import (
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -125,6 +127,31 @@ func (s SlotActivity) Target() uint32 { return target(s.DstShown, s.DstID) }
 
 // Target returns the destination number to display.
 func (e LastHeardEntry) Target() uint32 { return target(e.DstShown, e.DstID) }
+
+// TargetLabel returns the destination to display, such as "TG 91" or "CQCQCQ".
+func (s SlotActivity) TargetLabel() string { return targetLabel(s.Mode, s.DstText, s.FLCO, s.Target()) }
+
+// TargetLabel returns the destination to display, such as "TG 91" or "CQCQCQ".
+func (e LastHeardEntry) TargetLabel() string {
+	return targetLabel(e.Mode, e.DstText, e.FLCO, e.Target())
+}
+
+func targetLabel(mode, text, flco string, id uint32) string {
+	switch {
+	case text != "":
+		return text
+	case mode != "" && id == 0:
+		return "—"
+	case mode == "POCSAG":
+		return fmt.Sprintf("RIC %d", id)
+	case strings.EqualFold(flco, "Private") || strings.EqualFold(flco, "PC"):
+		return fmt.Sprintf("PC %d", id)
+	}
+	return fmt.Sprintf("TG %d", id)
+}
+
+// Known reports whether the card has a talker to show.
+func (s SlotActivity) Known() bool { return s.SrcID != 0 || s.SrcCallsign != "" }
 
 func target(shown, id uint32) uint32 {
 	if shown != 0 {
