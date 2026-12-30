@@ -22,7 +22,7 @@ import (
 
 // Report is everything that is sent. Never add an ID, name, address, frequency,
 // location or any other text that a user typed in. The callsign is the only
-// exception, and only if the user has allowed it.
+// exception.
 type Report struct {
 	V         int       `json:"v"`
 	ID        string    `json:"id"`
@@ -104,7 +104,7 @@ func Collect(in Input) Report {
 	cfg := in.Config
 	si := sysinfo.Collect()
 	r := Report{
-		V: 1, ID: in.ID, Version: in.Version,
+		V: 1, ID: in.ID, Callsign: callsign(cfg.General.Callsign), Version: in.Version,
 		AppUptime: int64(time.Since(started).Seconds()),
 		Host: Host{
 			Model: hostModel(), OS: osName(), Arch: runtime.GOARCH, UptimeSec: si.UptimeSec,
@@ -120,9 +120,6 @@ func Collect(in Input) Report {
 		Profiles: in.Profiles,
 		Displays: Displays{OLED: cfg.OLED.Enable, Monitor: in.Monitor},
 		Counts:   in.Counters.read(),
-	}
-	if cfg.Telemetry.ShareCallsign {
-		r.Callsign = callsign(cfg.General.Callsign)
 	}
 	m := &cfg.Modes
 	for _, e := range []struct {

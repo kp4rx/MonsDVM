@@ -1,7 +1,7 @@
 # Telemetry
 
-MonsDVM can send usage statistics about the hotspot. They show which hardware, modes and versions
-are in use and where problems are.
+MonsDVM can send usage statistics about the hotspot, with your callsign. They show which hardware, modes and
+versions are in use, where problems are and whose hotspot has them.
 
 ## Turning it off
 
@@ -19,7 +19,7 @@ MonsDVM can have a server built in; the page then shows its address, and you can
 |---|---|
 | `v`, `id`, `version`, `app_uptime_sec` | format version, device ID (see below), MonsDVM version, how long it has been running |
 | `host` | Pi model, operating system, processor type, uptime, temperature, load, memory |
-| `callsign` | only if you tick **Include my callsign**; off by default |
+| `callsign` | the station's callsign from the settings (see below) |
 | `modem` | board from the list in the settings (`other` for anything else), firmware name and version, connected or not, duplex or simplex |
 | `modes` | digital modes that are on |
 | `networks` | for each enabled DMR network its kind (`brandmeister`, `tgif`, `freedmr`, `systemx` or `other`) and whether it is connected |
@@ -32,10 +32,11 @@ who talked or on which talkgroup, log messages, names of networks and profiles.
 
 ### Your callsign
 
-It is off by default. Tick **Include my callsign** (`telemetry.share_callsign`) if the people who run the server
-may know whose hotspot it is, for example to tell you about a problem. When you untick it, the next report,
-2 to 4 minutes later, goes without it and the server deletes the one it had. If you turn telemetry off
-altogether, no report follows, so untick the callsign first or ask the operator to delete it.
+Every report has it, so that the people who run the server know whose hotspot it is. There is no separate switch: if you
+do not want to send it, turn telemetry off. Your name and address are not in the report, but in many countries
+anybody can look them up in the public list of licences with the callsign.
+
+Turning telemetry off stops new reports. It does not delete what the server already has; ask its operator for that.
 
 A callsign proves nothing, because anybody can type one in. Who may control a hotspot remotely depends only on its
 pairing code.

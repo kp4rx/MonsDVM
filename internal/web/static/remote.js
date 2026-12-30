@@ -21,8 +21,6 @@ window.MonsRemote = (() => {
       $(`cfg-${p}-pass`).value = c.password || "";
       showPlainNote(p);
     }
-    $("cfg-telemetry-callsign").checked = Boolean(cfg.telemetry?.share_callsign);
-    showCallsignBox();
     refresh();
   }
 
@@ -38,12 +36,7 @@ window.MonsRemote = (() => {
         password: username ? $(`cfg-${p}-pass`).value : "",
       };
     }
-    out.telemetry.share_callsign = $("cfg-telemetry-callsign").checked;
     return out;
-  }
-
-  function showCallsignBox() {
-    $("cfg-telemetry-callsign").disabled = !$("cfg-telemetry-enable").checked;
   }
 
   function showPlainNote(p) {
@@ -126,7 +119,6 @@ window.MonsRemote = (() => {
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    $("cfg-telemetry-enable").addEventListener("change", showCallsignBox);
     for (const p of PARTS) $(`cfg-${p}-server`).addEventListener("input", () => showPlainNote(p));
     $("remote-code-show").addEventListener("click", () => { shown = !shown; showCode(); });
     $("remote-code-copy").addEventListener("click", async () => {

@@ -51,6 +51,7 @@ unknown.
 {
   "v": 1,
   "id": "00112233445566778899",
+  "callsign": "N0CALL",
   "version": "0.2.0",
   "app_uptime_sec": 3600,
   "host": {"model": "Raspberry Pi Zero W Rev 1.1", "os": "Alpine Linux 3.25.1", "arch": "arm",
@@ -66,9 +67,9 @@ unknown.
 ```
 
 `kind` is `brandmeister`, `tgif`, `freedmr`, `systemx` or `other`. `counts` are totals since the program
-started. `callsign` (3 to 12 characters: A-Z, 0-9, `/`, `-`) is only there if the owner has allowed it. A report
-without it means that the server must delete the one it has. It is what somebody typed, not proof of who owns the
-hotspot. **Never sent**: the firmware's build text beyond name, version and date, DMR ID, name, location, frequencies, addresses, Wi-Fi, passwords, who
+started. `callsign` (3 to 12 characters: A-Z, 0-9, `/`, `-`) is the callsign in the hotspot's
+settings. It is missing if that text cannot be a callsign, and servers then delete the one they have. It is what
+somebody typed, not proof of who owns the hotspot. **Never sent**: the firmware's build text beyond name, version and date, DMR ID, name, location, frequencies, addresses, Wi-Fi, passwords, who
 talked, network or profile names. Servers must not store the sender's IP address.
 
 ## Remote management

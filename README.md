@@ -40,8 +40,8 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
   - Saving config, Wi-Fi networks, or favorites briefly unlocks `rw`, commits via `lbu commit -d`, syncs, and unconditionally relocks `ro`
 - **Remote Management, off by default (`internal/remote`)**
   - Manage the hotspot from a remote console through an MQTT server, end to end encrypted with a pairing code. It cannot change the login, Wi-Fi or modem firmware ([`docs/remote-protocol.md`](docs/remote-protocol.md))
-- **Telemetry without callsign or location, with opt-out (`internal/telemetry`)**
-  - Version, hardware and counters; never your callsign, ID, location or frequencies. The settings show exactly what is sent ([`docs/telemetry.md`](docs/telemetry.md))
+- **Telemetry with opt-out (`internal/telemetry`)**
+  - Callsign, version, hardware and counters; never your DMR ID, location or frequencies. The settings show exactly what is sent ([`docs/telemetry.md`](docs/telemetry.md))
 - **WPSD Drop-in Migration**
   - Directly import your existing `/etc/mmdvmhost`, `/etc/dmrgateway`, and `/etc/bmapi.key` INI files!
 

@@ -52,6 +52,7 @@ func fill(v reflect.Value) {
 	}
 }
 
+// Nothing personal except the callsign.
 func TestNothingPersonalIsSent(t *testing.T) {
 	var cfg config.Config
 	var modem model.ModemStatus
@@ -62,7 +63,7 @@ func TestNothingPersonalIsSent(t *testing.T) {
 	if cfg.Networks[1].TGRewrites[1].FromID == 0 || cfg.General.Callsign != "LEAK" || cfg.Profile.Name != "LEAK" {
 		t.Fatal("the configuration was not filled")
 	}
-	cfg.Telemetry.ShareCallsign = false // as long as the user has not allowed it
+	cfg.General.Callsign = "N0CALL"
 	modem.Firmware = "MMDVM_HS_Dual_Hat-v1.6.1 LEAK 14.7456MHz ADF7021 FW by LEAK GitID #LEAK"
 	r := Collect(Input{ID: "00112233445566778899", Version: "1.0", Config: &cfg, Modem: modem, Networks: nets,
 		Profiles: 2, Counters: &Counters{}})
@@ -76,7 +77,7 @@ func TestNothingPersonalIsSent(t *testing.T) {
 			t.Errorf("%q leaked: %s", bad, b)
 		}
 	}
-	if r.Modem.Hardware != "other" || r.Modem.Firmware != "MMDVM_HS_Dual_Hat-v1.6.1" || len(r.Modes) != 7 ||
+	if r.Callsign != "N0CALL" || r.Modem.Hardware != "other" || r.Modem.Firmware != "MMDVM_HS_Dual_Hat-v1.6.1" || len(r.Modes) != 7 ||
 		!reflect.DeepEqual(r.Networks, []Network{{"other", true}, {"other", true}}) {
 		t.Errorf("report: %s", b)
 	}
@@ -101,19 +102,15 @@ func TestNothingPersonalIsSent(t *testing.T) {
 	var any map[string]any
 	json.Unmarshal(b, &any)
 	walk("", any)
-	if len(keys) != 28 {
-		t.Errorf("%d fields are sent, expected 28: %v", len(keys), keys)
+	if len(keys) != 29 {
+		t.Errorf("%d fields are sent, expected 29: %v", len(keys), keys)
 	}
 
-	cfg.Telemetry.ShareCallsign = true
 	for typed, want := range map[string]string{" n0call ": "N0CALL", "EA/N0CALL": "EA/N0CALL", "my hotspot": "", "Jörg1": "", "": ""} {
 		cfg.General.Callsign = typed
 		if r := Collect(Input{Config: &cfg, Counters: &Counters{}}); r.Callsign != want {
 			t.Errorf("callsign %q is sent as %q", typed, r.Callsign)
 		}
-	}
-	if config.DefaultConfig().Telemetry.ShareCallsign {
-		t.Error("the callsign is shared without asking")
 	}
 }
 

@@ -83,7 +83,7 @@
 10. **Telemetry and remote management** (`docs/remote-protocol.md` is the contract with two other repositories; change that file first):
    - `web/remote.go` `remoteRoutes` is the complete list of what a console may do. It is compared by registered route pattern, not by text. Remote handlers check `isRemote(r)`; config writes go through `keepLocal` (`config.KeepDevice`, `config.KeepPaths`).
    - The pairing code and `remote.key` must never reach a log, the config API or a console.
-   - Never put text that a user typed, or a firmware or board name as is, into telemetry.
+   - The callsign is always in the telemetry report (user decision). Never put other text that a user typed, or a firmware or board name as is, into telemetry.
    - `Engine.saveConfig` applies telemetry and remote settings before writing to the SD card, so that turning them off works at once, and does not restart the radio for them.
 
 ---
