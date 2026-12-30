@@ -15,10 +15,11 @@ for a private network. All payloads are at most 512 KiB.
 
 - **Device ID**: 20 lowercase hexadecimal digits: the first 10 bytes of PBKDF2-HMAC-SHA256
   (password = the Pi's serial number, or the MAC address without one, lowercase; salt =
-  `monsdvm device id v1`; 50 000 rounds; 32 bytes). The serial and the MAC never leave the hotspot. It is not
-  a secret and proves nothing.
+  `monsdvm device id v1`; 50 000 rounds; 32 bytes). The serial and the MAC never leave the hotspot, but
+  a Pi's serial has only about 32 varying bits, so whoever has an ID can find the serial by trying them all. The ID
+  is not a secret and proves nothing.
 - **Device secret**: 32 random bytes made by the hotspot. Its MQTT password for a server is hexadecimal
-  HMAC-SHA256(key = device secret, message = lowercase `host:port` of the server), so one server cannot
+  HMAC-SHA256(key = device secret, message = lowercase `host:port` of the server, always with the port, also 8883 or 1883), so one server cannot
   log in to another one as the hotspot.
 
 ## MQTT accounts
@@ -60,7 +61,7 @@ missing and unknown fields and must not trust any value.
 ```
 
 `kind` is `brandmeister`, `tgif`, `freedmr`, `systemx` or `other`. `counts` are totals since the program
-started. **Never sent**: callsign, DMR ID, name, location, frequencies, addresses, Wi-Fi, passwords, who
+started. **Never sent**: the firmware's build text beyond name and version, callsign, DMR ID, name, location, frequencies, addresses, Wi-Fi, passwords, who
 talked, network or profile names. Servers must not store the sender's IP address.
 
 ## Remote management
@@ -105,6 +106,7 @@ Keys: HKDF-SHA256(secret, salt = the device ID as text, info = `monsdvm remote v
   this session.
 - A wrong session is answered with status 409 and `"session": "<current>"`; the request is not carried
   out. The console tries again, once, with a new `id`.
+- Other answers with status 409 (such as a wrong profile) have no `session`. Consoles must not repeat those.
 - Requests are carried out one at a time. Saving takes up to 30 seconds on a Pi Zero (SD card);
   consoles wait 90 seconds.
 - `status` and `body` are those of the hotspot's own web API. Errors have the body `{"error": "…"}`.
