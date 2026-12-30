@@ -24,7 +24,7 @@ func sampleView(duplex bool) View {
 	for i := 0; i < 12; i++ {
 		st.LastHeard = append(st.LastHeard, model.LastHeardEntry{ID: uint64(100 - i), Timestamp: now.Add(-time.Duration(i) * time.Minute), Slot: uint8(i%2 + 1),
 			Direction: []model.CallDirection{model.DirNet, model.DirRF}[i%2], SrcID: 3100000 + uint32(i), SrcCallsign: fmt.Sprintf("KD9XY%c", 'A'+i),
-			SrcCountry: "US", SrcName: names[i%len(names)], DstID: 3100 + uint32(i), DstName: "USA - Nationwide", FLCO: "Group", Network: "TGIF_Network",
+			SrcCountry: []string{"US", "PR", "JP", "NP", "ZZ", "", "GB"}[i%7], SrcName: names[i%len(names)], DstID: 3100 + uint32(i), DstName: "USA - Nationwide", FLCO: "Group", Network: "TGIF_Network",
 			DurationSec: 4.2, BERPercent: float64(i) / 2, RSSIdBm: -47 * (i % 2), Active: i == 0})
 	}
 	return View{Status: st, Footer: "Dashboard: http://192.0.2.10"}

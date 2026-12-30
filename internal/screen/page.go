@@ -39,6 +39,7 @@ type page struct {
 	u                   float64 // size of one layout unit in pixels
 	drawn               map[string]string
 	started             [2]slotClock
+	flags               map[flagKey]*flag
 }
 
 type slotClock struct {
@@ -49,7 +50,7 @@ type slotClock struct {
 func newPage(w, h int) *page {
 	u := math.Min(float64(w)/1000, float64(h)/720)
 	return &page{
-		c: newCanvas(w, h), u: math.Max(u, 0.75), drawn: map[string]string{},
+		c: newCanvas(w, h), u: math.Max(u, 0.75), drawn: map[string]string{}, flags: map[flagKey]*flag{},
 		regular: mustFont(regularTTF), bold: mustFont(boldTTF), mono: mustFont(monoTTF),
 	}
 }
@@ -121,7 +122,7 @@ func (p *page) draw(v View, now time.Time) []rect {
 		rows = rows[:10]
 	}
 	for _, e := range rows {
-		fmt.Fprintf(&key, "%d %v %s %s %s %s %s %v %.1f;", e.ID, e.Active, e.SrcCallsign, e.SrcName, e.TalkerAlias, e.DstName, e.Timestamp, e.RSSIdBm, e.DurationSec)
+		fmt.Fprintf(&key, "%d %v %s %s %s %s %s %s %v %.1f;", e.ID, e.Active, e.SrcCountry, e.SrcCallsign, e.SrcName, e.TalkerAlias, e.DstName, e.Timestamp, e.RSSIdBm, e.DurationSec)
 	}
 	p.part(&changed, "heard", key.String(), table, func(r rect) { p.heard(r, rows) })
 
@@ -273,10 +274,11 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 	big := p.px(line * 0.25)
 	base := r.y + p.px(line*0.475)
 	half := r.w / 2
-	callX := c.text(p.mono, big, x, base, fit(p.mono, big, call, half), callCol)
+	callX := x
 	if s.Active && s.SrcCountry != "" {
-		c.text(p.bold, p.px(15), callX+p.px(10), base, strings.ToUpper(s.SrcCountry), colDim)
+		callX = p.country(s.SrcCountry, x, base, big*3/4, p.px(15)) + p.px(12)
 	}
+	c.text(p.mono, big, callX, base, fit(p.mono, big, call, half-(callX-x)), callCol)
 	mid := p.px(line * 0.19)
 	target = fit(p.mono, mid, target, half-p.px(60))
 	c.textRight(p.mono, mid, right, base, target, colAccent)
@@ -403,10 +405,11 @@ func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
 		if s == "" {
 			s = fmt.Sprint(e.SrcID)
 		}
-		end := c.text(p.mono, size, x, y, fit(p.mono, size, s, w), colText)
-		if e.SrcCountry != "" && end+size*2 <= x+w {
-			c.text(p.bold, size*3/4, end+size/2, y, strings.ToUpper(e.SrcCountry), colDim)
+		if e.SrcCountry != "" {
+			p.country(e.SrcCountry, x, y+size/7, size, size*3/4)
 		}
+		indent := size * 11 / 6 // the same for all rows, so callsigns line up
+		c.text(p.mono, size, x+indent, y, fit(p.mono, size, s, w-indent), colText)
 	case "NAME":
 		s := e.SrcName
 		if s == "" {

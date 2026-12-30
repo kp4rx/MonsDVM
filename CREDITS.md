@@ -67,6 +67,7 @@ Full text: [`LICENSES/GPL-2.0.txt`](LICENSES/GPL-2.0.txt).
 |---|---|
 | Go standard library and runtime, © The Go Authors, <https://go.dev> | BSD-3-Clause, [`LICENSES/Go-BSD-3-Clause.txt`](LICENSES/Go-BSD-3-Clause.txt) |
 | [Go fonts](https://go.dev/blog/go-fonts) (`internal/screen/fonts`), © 2016 Bigelow & Holmes Inc. | BSD-3-Clause, [`LICENSES/Go-Fonts-BSD-3-Clause.txt`](LICENSES/Go-Fonts-BSD-3-Clause.txt) |
+| [flag-icons](https://github.com/lipis/flag-icons) 7.10.0 (`internal/screen/flags`), © 2013 Panayiotis Lipiridis. The two-letter 4x3 SVG flags converted to 64×48 PNG; `ac.png` is its `sh-ac` | MIT, [`LICENSES/flag-icons-MIT.txt`](LICENSES/flag-icons-MIT.txt) |
 
 The web interface uses no third-party JavaScript, CSS, fonts or images.
 
