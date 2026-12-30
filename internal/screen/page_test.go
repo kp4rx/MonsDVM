@@ -17,7 +17,7 @@ import (
 func sampleView(duplex bool) View {
 	now := time.Date(2026, 1, 2, 20, 15, 30, 0, time.UTC)
 	st := model.FullStatus{
-		System: model.SystemStatus{Callsign: "W1AW", DMRId: 3101234},
+		System: model.SystemStatus{Callsign: "W1AW", DMRId: 3101234, Profile: "Field day"},
 		Modem:  model.ModemStatus{Connected: true, Duplex: duplex, Slot2: true, ColorCode: 1, RXFreqHz: 439_450_000, TXFreqHz: 434_450_000},
 	}
 	st.Slots[1] = model.SlotActivity{Slot: 2, Active: true, Direction: model.DirNet, SrcID: 2621234, SrcCallsign: "DL1ÄBC",
@@ -41,6 +41,9 @@ func TestDrawAtCommonSizes(t *testing.T) {
 			duplex, light := i&1 == 0, i&2 != 0
 			p, v := newPage(s[0], s[1]), sampleView(duplex)
 			v.Light = light
+			if !duplex {
+				v.Status.System.Profile = "Summer holiday, Kleinöd." // the longest: 24 characters
+			}
 			if len(p.draw(v, time.Now())) == 0 {
 				t.Errorf("%v: nothing drawn", s)
 			}
@@ -76,6 +79,32 @@ func TestOnlyChangedPartsAreRedrawn(t *testing.T) {
 	v.Status.Modem.Connected = false
 	if r := p.draw(v, now.Add(time.Second)); len(r) != 1 || r[0].y != 0 {
 		t.Errorf("modem loss redrew %v, want only the header", r)
+	}
+}
+
+func TestProfileNameIsShown(t *testing.T) {
+	p, v, now := newPage(1280, 720), sampleView(true), time.Now()
+	p.draw(v, now)
+	v.Status.System.Profile = "Home"
+	if r := p.draw(v, now); len(r) != 1 || r[0].y != 0 {
+		t.Errorf("a new profile name redrew %v, want only the header", r)
+	}
+	// It never covers the state of the modem, however little room there is.
+	for _, width := range []int{1280, 800, 640, 480, 400, 320} {
+		tail := func(name string) []color {
+			p, v := newPage(width, width*9/16), sampleView(true)
+			v.Status.System.Profile = name
+			p.draw(v, now)
+			var out []color
+			from := width - p.px(20) - p.bold.width("MODEM READY", p.px(12)) - p.px(18)
+			for y := 0; y < p.px(58); y++ {
+				out = append(out, p.c.pix[y*width+from:(y+1)*width]...)
+			}
+			return out
+		}
+		if !slices.Equal(tail(""), tail("WWWWWWWWWWWWWWWWWWWWWWWW")) {
+			t.Errorf("width %d: the profile name runs into the modem state", width)
+		}
 	}
 }
 

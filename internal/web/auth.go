@@ -294,7 +294,7 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.backend.SaveConfig(&cfg); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, errorStatus(err), err.Error())
 		return
 	}
 	startSession(w, cfg.Web.Password)
@@ -345,7 +345,7 @@ func publicStatus(st model.FullStatus) model.FullStatus {
 		heard = []model.LastHeardEntry{}
 	}
 	return model.FullStatus{
-		System:    model.SystemStatus{Callsign: st.System.Callsign, DMRId: st.System.DMRId},
+		System:    model.SystemStatus{Callsign: st.System.Callsign, DMRId: st.System.DMRId, Profile: st.System.Profile},
 		Modem:     publicModem(st.Modem),
 		Slots:     st.Slots,
 		Networks:  []model.NetworkStatus{},

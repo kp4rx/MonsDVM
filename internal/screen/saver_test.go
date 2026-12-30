@@ -90,6 +90,9 @@ func TestScreensaverMovesEverywhere(t *testing.T) { // a simulated half hour
 		for _, light := range []bool{false, true} {
 			p, v, now := newPage(s[0], s[1]), idleView(), time.Now()
 			v.Light = light
+			if light {
+				v.Status.System.Profile = "Summer holiday, Kleinöd."
+			}
 			p.draw(v, now)
 			lit, steps := make([]int, len(p.c.pix)), 600
 			for i := 0; i < steps; i++ {

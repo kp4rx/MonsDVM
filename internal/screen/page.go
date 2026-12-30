@@ -114,7 +114,7 @@ func (p *page) draw(v View, now time.Time) []rect {
 	gap := p.px(10)
 	head := rect{0, 0, p.c.w, p.px(58)}
 	sys, mod := st.System, st.Modem
-	p.part(&changed, "header", fmt.Sprint(sys.Callsign, sys.DMRId, mod.Duplex, mod.ColorCode, mod.RXFreqHz, mod.TXFreqHz, mod.Connected), head,
+	p.part(&changed, "header", fmt.Sprint(sys.Callsign, sys.DMRId, sys.Profile, mod.Duplex, mod.ColorCode, mod.RXFreqHz, mod.TXFreqHz, mod.Connected), head,
 		func(r rect) { p.header(r, st) })
 
 	left, width := p.px(20), p.c.w-2*p.px(20)
@@ -286,7 +286,7 @@ func (p *page) header(r rect, st model.FullStatus) {
 		mode = "DMR DUPLEX"
 	}
 	end = p.pill(end, p.px(19), mode, p.t.accent, mix(p.t.card, p.t.accent, 0.14))
-	p.pill(end, p.px(19), fmt.Sprintf("CC %d", st.Modem.ColorCode), p.t.muted, p.t.surface)
+	end = p.pill(end, p.px(19), fmt.Sprintf("CC %d", st.Modem.ColorCode), p.t.muted, p.t.surface)
 	c.text(p.mono, p.px(13), x, p.px(46),
 		fmt.Sprintf("ID %d  ·  RX %s / TX %s MHz", st.System.DMRId, mhz(st.Modem.RXFreqHz), mhz(st.Modem.TXFreqHz)), p.t.muted)
 
@@ -295,7 +295,18 @@ func (p *page) header(r rect, st model.FullStatus) {
 		state, col = "MODEM OFFLINE", p.t.red
 	}
 	w := p.bold.width(state, p.px(12)) + p.px(18)
-	p.pill(r.w-p.px(20)-w, mid, state, col, mix(p.t.card, col, 0.16))
+	stateX := r.w - p.px(20) - w
+	p.pill(stateX, mid, state, col, mix(p.t.card, col, 0.16))
+
+	// The profile gets the room that is left, without its label if that is little.
+	room := stateX - end - p.px(18+16)
+	name := "Profile: " + st.System.Profile
+	if p.bold.width(name, p.px(12)) > room {
+		name = fit(p.bold, p.px(12), st.System.Profile, room)
+	}
+	if st.System.Profile != "" && room >= p.px(30) {
+		p.pill(end, p.px(19), name, p.t.muted, p.t.surface)
+	}
 }
 
 // tower draws the radio tower of the web interface's logo.

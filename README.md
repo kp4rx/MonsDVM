@@ -25,6 +25,9 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
 - **Embedded Offline Web Dashboard (`internal/web`)**
   - Served directly from the binary via `embed.FS` (no nginx, no PHP, no external CDNs)
   - Live Server-Sent Events (SSE), TS1/TS2 live cards, **real-time Virtual OLED Mirror** (`<canvas>`), Last Heard table, Network controls + Unlink buttons, full Config & Rewrite editor, live log stream, RadioID `DMRIds.dat` updater, and system power actions
+- **Profiles**
+  - Several complete configurations (e.g. home, mobile, field day) that can be switched from the dashboard without a reboot. A new profile takes callsign, DMR ID, frequencies, hardware and display settings from the basic one, or is a full copy of another
+  - The active profile is shown on the web pages, the OLED and the HDMI screen. Login, Wi-Fi, firmware flasher, telemetry and remote management are shared by all profiles
 - **BrandMeister API v2 & TGIF Self-Care (`internal/brandmeister`, `internal/tgif`)**
   - Live BrandMeister static/dynamic talkgroups, link/drop static TG, drop dynamic TGs, drop active QSO, persistent favorite talkgroups, and auto-import of `/etc/bmapi.key`
   - Live TGIF active TS1/TS2 talkgroups, link/unlink (TG 4000) directly from the dashboard

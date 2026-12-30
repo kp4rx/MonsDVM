@@ -30,6 +30,7 @@
           <span class="station-callsign mono" id="hdr-callsign">N0CALL</span>
           <span class="pill pill-mode" id="hdr-mode">DMR DUPLEX</span>
           <span class="pill pill-cc mono" id="hdr-cc">CC 1</span>
+          <span class="pill pill-cc pill-profile" id="hdr-profile" hidden></span>
         </div>
         <div class="station-sub mono">
           <span>ID <strong id="hdr-dmrid">—</strong></span>
@@ -83,6 +84,10 @@
       <button type="button" class="tab" role="tab" id="tab-settings" aria-selected="false" aria-controls="panel-settings" tabindex="-1" data-tab="settings">Settings</button>
       <button type="button" class="tab" role="tab" id="tab-system" aria-selected="false" aria-controls="panel-system" tabindex="-1" data-tab="system">System</button>
     </div>
+    <label class="profile-quick" id="hdr-profile-box" hidden>Profile:
+      <strong id="hdr-profile-name"></strong>
+      <select id="hdr-profile-select" title="Switch to another profile"></select>
+    </label>
     <div class="tabbar-meta mono" id="hdr-version">MonsDVM</div>
   </nav>
 
@@ -418,6 +423,7 @@
     <!-- ==================== SETTINGS ==================== -->
     <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="tabpanel" hidden>
       <nav class="subnav" aria-label="Settings sections">
+        <button type="button" class="subnav-btn" data-goto="settings/profiles">Profiles</button>
         <button type="button" class="subnav-btn" data-goto="settings/station">Station</button>
         <button type="button" class="subnav-btn" data-goto="settings/radio">Radio</button>
         <button type="button" class="subnav-btn" data-goto="settings/networks">Networks</button>
@@ -427,10 +433,39 @@
         <button type="button" class="subnav-btn" data-goto="settings/general">General</button>
         <button type="button" class="subnav-btn" data-goto="settings/advanced">Advanced</button>
       </nav>
+      <div class="subpanel" id="panel-profiles" data-sec="profiles">
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Profiles</h2>
+              <p class="card-sub">Each profile has its own station, radio, networks, modes and display settings. The login, Wi-Fi, firmware flasher, telemetry and remote management are the same for all.</p>
+            </div>
+            <span class="save-feedback" id="prof-feedback" role="status" aria-live="polite"></span>
+          </div>
+          <div class="admin-actions" id="prof-list"></div>
+        </article>
+        <article class="card">
+          <div class="card-header"><h2>New profile</h2></div>
+          <form class="net-add-row prof-new" id="prof-new">
+            <label class="field">
+              <span>Name</span>
+              <input type="text" id="prof-name" maxlength="24" required autocomplete="off" placeholder="Field day">
+            </label>
+            <label class="field">
+              <span>Start from</span>
+              <select id="prof-from"></select>
+            </label>
+            <button type="submit" class="btn btn-primary" id="prof-create">Create profile</button>
+          </form>
+          <p class="hint">Basic settings: callsign, DMR ID, frequencies, hardware and displays of the basic profile, without networks or other modes. You can change everything afterwards.</p>
+        </article>
+      </div>
+
       <form id="config-form" class="subpanel" data-sec="station radio networks modes display general" novalidate>
         <div class="config-bar card">
           <div>
             <h2 id="cfg-title">Settings</h2>
+            <p class="card-sub cfg-profile">Profile: <strong data-profile-name></strong></p>
             <p class="card-sub" id="cfg-dirty" hidden>You have unsaved changes.</p>
           </div>
           <div class="config-bar-actions">
@@ -1131,6 +1166,7 @@
             <div>
               <h2>Advanced configuration</h2>
               <p class="card-sub">Every setting, including talkgroup rewrite rules. Passwords show as ********; leave them that way to keep them.</p>
+              <p class="card-sub cfg-profile">Profile: <strong data-profile-name></strong></p>
             </div>
           </div>
           <div class="adv-toolbar">
@@ -1347,6 +1383,7 @@
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
   <script src="/static/modes.js" defer></script>
+  <script src="/static/profiles.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

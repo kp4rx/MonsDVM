@@ -109,7 +109,7 @@
   // ==================== TABS ====================
   // A location is "tab" or "tab/section". The first section is the default.
   const SECTIONS = {
-    settings: ["station", "radio", "networks", "modes", "wifi", "display", "general", "advanced"],
+    settings: ["station", "radio", "networks", "modes", "wifi", "display", "general", "advanced", "profiles"],
     system: ["logs", "maintenance", "firmware"],
   };
   // Addresses used by earlier versions.
@@ -166,6 +166,8 @@
           loadWiFiSaved();
           loadWiFiAPStatus();
         }
+      } else if (section === "profiles") {
+        MonsProfiles.load();
       } else if (section === "advanced") {
         openAdvanced();
       } else if (!state.configLoaded) {
@@ -901,6 +903,7 @@
     state.status = st;
     if (Array.isArray(st.last_heard)) state.lastHeard = st.last_heard;
     renderHeader(st);
+    MonsProfiles.onStatus(st.system || {});
     if (Array.isArray(st.slots)) {
       renderSlot(0, st.slots[0]);
       renderSlot(1, st.slots[1]);
@@ -925,6 +928,7 @@
       $("cfg-add-net-type").replaceChildren(...nets.map((p) => new Option(p.label, p.id)));
       state.config = cfg;
       state.configLoaded = true;
+      MonsProfiles.renderFormName();
       if (hw) {
         populateHardwarePresets(hw);
       }
@@ -1446,6 +1450,7 @@
     });
 
     return {
+      ...base, // also what has no field here, such as the profile
       general: {
         ...(base.general || {}),
         callsign: $("cfg-callsign").value.trim().toUpperCase(),
@@ -1592,6 +1597,10 @@
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (!state.configLoaded) { // the form may show another profile's settings
+        $("cfg-feedback").textContent = "The settings are not loaded yet. Press Reload.";
+        return;
+      }
       await saveConfig(collectConfigForm(), $("cfg-save-btn"), $("cfg-feedback"));
     });
     initAdvanced();
@@ -1601,6 +1610,41 @@
     state.cfgDirty = dirty;
     $("cfg-dirty").hidden = !dirty;
     if (dirty) $("cfg-feedback").textContent = "";
+  }
+
+  // Shows the settings of the active profile and drops all unsaved edits.
+  async function reloadSettings() {
+    refreshStatus();
+    setConfigDirty(false);
+    state.configLoaded = false;
+    state.config = null;
+    state.advConfig = null;
+    state.advText = $("adv-editor").value = "";
+    const open = state.activeTab === "settings" ? state.sections.settings : "";
+    if (open === "advanced") await openAdvanced(true);
+    else if (open && open !== "wifi" && open !== "profiles") await loadConfig();
+    if (state.activeTab === "selfcare") {
+      loadBMProfile();
+      loadTGIFSession();
+    }
+  }
+
+  // The forms cannot be used while the profile is being switched.
+  function lockSettings(on) {
+    for (const el of document.querySelectorAll("#panel-settings [data-sec]")) {
+      if (el.id !== "panel-wifi") el.inert = on;
+    }
+  }
+
+  function initProfiles() {
+    MonsProfiles.init({
+      api: apiJSON, toast: showToast, confirm: confirmModal, isHome,
+      unsaved: () => state.cfgDirty || Boolean(state.advConfig && advChanged()),
+      inCall: () => ((state.status && state.status.slots) || []).some((s) => s && s.active),
+      settingsProfile: () => ((state.config || state.advConfig || {}).profile || {}).id || "",
+      busy: lockSettings,
+      reload: reloadSettings,
+    });
   }
 
   // Saves a complete configuration and refreshes the form. Returns true on success.
@@ -1656,6 +1700,7 @@
       advFeedback(`Could not load: ${err.message}`, "err");
       return;
     }
+    MonsProfiles.renderFormName();
     const sel = $("adv-section");
     sel.replaceChildren(new Option("Everything", ""), ...Object.keys(state.advConfig).map((k) => new Option(k, k)));
     sel.value = state.advSection;
@@ -3223,6 +3268,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     initTheme();
     initDialogFallback();
+    initProfiles();
     initTabs();
     initOLEDControls();
     initLastHeardControls();

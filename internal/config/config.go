@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -403,8 +404,12 @@ func LoadJSON(path string) (*Config, error) {
 	return cfg, nil
 }
 
-// SaveJSON writes the configuration atomically to path.
+// SaveJSON writes the configuration atomically to path. It does not change cfg,
+// which may already be in use.
 func SaveJSON(path string, cfg *Config) error {
+	cp := *cfg
+	cp.Networks = slices.Clone(cfg.Networks)
+	cfg = &cp
 	cfg.Normalize()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -414,7 +419,19 @@ func SaveJSON(path string, cfg *Config) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(data, '\n'))
+	if err == nil {
+		err = f.Sync() // a power cut must not leave an empty file behind
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -422,15 +439,7 @@ func SaveJSON(path string, cfg *Config) error {
 
 // Normalize fills derived defaults and clamps values to valid ranges.
 func (c *Config) Normalize() {
-	if c.Profile.ID == "" {
-		c.Profile.ID = BasicProfileID
-	}
-	if c.Profile.Name = strings.TrimSpace(c.Profile.Name); c.Profile.Name == "" {
-		c.Profile.Name = c.Profile.ID
-		if c.Profile.ID == BasicProfileID {
-			c.Profile.Name = basicProfileName
-		}
-	}
+	c.Profile.normalize()
 	c.Telemetry.Server = strings.TrimSpace(c.Telemetry.Server)
 	c.Remote.Server = strings.TrimSpace(c.Remote.Server)
 	if g := &c.General; g.GCPercent < 0 {

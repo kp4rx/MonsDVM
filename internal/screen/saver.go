@@ -63,7 +63,7 @@ func (p *page) saver(v View, now time.Time) []rect {
 	lines := []string{
 		fmt.Sprintf("RX %s MHz", mhz(st.Modem.RXFreqHz)),
 		fmt.Sprintf("TX %s MHz", mhz(st.Modem.TXFreqHz)),
-		fmt.Sprintf("CC %d", st.Modem.ColorCode),
+		strings.TrimSuffix(fmt.Sprintf("CC %d · %s", st.Modem.ColorCode, st.System.Profile), " · "),
 		ip,
 	}
 
@@ -98,7 +98,7 @@ func (p *page) saver(v View, now time.Time) []rect {
 	c.text(p.mono, big, x, at.y+p.px(52), call, text)
 	c.text(p.regular, mid, x, at.y+p.px(86), sub, subCol)
 	for i, s := range lines {
-		c.text(p.mono, mid, at.x, at.y+icon+p.px(20)+i*p.px(34)+p.px(24), s, soft)
+		c.text(p.mono, mid, at.x, at.y+icon+p.px(20)+i*p.px(34)+p.px(24), fit(p.mono, mid, s, w), soft)
 	}
 	return changed
 }
