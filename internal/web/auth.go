@@ -330,7 +330,16 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 func publicStatus(st model.FullStatus) model.FullStatus {
 	heard := st.LastHeard
 	if len(heard) > publicLastHeard {
-		heard = heard[:publicLastHeard]
+		older := heard[publicLastHeard:]
+		heard = append([]model.LastHeardEntry(nil), heard[:publicLastHeard]...)
+		// An idle timeslot shows its last talker, however long ago that was.
+		for slot := uint8(1); slot <= 2; slot++ {
+			if model.LastOnSlot(heard, slot) == nil {
+				if e := model.LastOnSlot(older, slot); e != nil {
+					heard = append(heard, *e)
+				}
+			}
+		}
 	}
 	if heard == nil {
 		heard = []model.LastHeardEntry{}

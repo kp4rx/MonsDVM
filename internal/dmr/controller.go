@@ -190,6 +190,10 @@ func (c *Controller) RefreshNames() {
 					changed = true
 				}
 			}
+			if p := c.lookup.Place(s.activity.SrcID); p != "" && s.activity.SrcPlace != p {
+				s.activity.SrcPlace = p
+				changed = true
+			}
 			if cc != "" && s.activity.SrcCountry != cc {
 				s.activity.SrcCountry = cc
 				changed = true
@@ -220,6 +224,10 @@ func (c *Controller) RefreshNames() {
 					lh.SrcName = nm
 					changed = true
 				}
+			}
+			if p := c.lookup.Place(lh.SrcID); p != "" && lh.SrcPlace != p {
+				lh.SrcPlace = p
+				changed = true
 			}
 			if cc != "" && lh.SrcCountry != cc {
 				lh.SrcCountry = cc
@@ -546,6 +554,13 @@ func (c *Controller) lookupID(id uint32) (string, string, string) {
 		ccStr = string(cc[:])
 	}
 	return strconv.FormatUint(uint64(id), 10), "", ccStr
+}
+
+func (c *Controller) lookupPlace(id uint32) string {
+	if c.lookup == nil {
+		return ""
+	}
+	return c.lookup.Place(id)
 }
 
 func (c *Controller) interpolateRSSI(raw uint16) int {

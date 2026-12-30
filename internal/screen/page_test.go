@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ func sampleView(duplex bool) View {
 		Modem:  model.ModemStatus{Connected: true, Duplex: duplex, Slot2: true, ColorCode: 1, RXFreqHz: 439_450_000, TXFreqHz: 434_450_000},
 	}
 	st.Slots[1] = model.SlotActivity{Slot: 2, Active: true, Direction: model.DirNet, SrcID: 2621234, SrcCallsign: "DL1ÄBC",
-		SrcName: "Jürgen Weiß", SrcCountry: "DE", DstID: 91, DstName: "World-wide", FLCO: "Group", Network: "BrandMeister", TalkerAlias: "DL1ABC Jürgen Köln", BER: 0.4, StartedAt: now, DurationSec: 12}
+		SrcName: "Jürgen Weiß", SrcCountry: "DE", SrcPlace: "Köln, Nordrhein-Westfalen, Germany", DstID: 91, DstName: "World-wide", FLCO: "Group", Network: "BrandMeister", TalkerAlias: "DL1ABC Jürgen Köln", BER: 0.4, StartedAt: now, DurationSec: 12}
 	names := []string{"José Núñez", "Иван", "山田太郎", "A very long operator name that cannot possibly fit in the column", ""}
 	for i := 0; i < 12; i++ {
 		st.LastHeard = append(st.LastHeard, model.LastHeardEntry{ID: uint64(100 - i), Timestamp: now.Add(-time.Duration(i) * time.Minute), Slot: uint8(i%2 + 1),
@@ -29,7 +30,7 @@ func sampleView(duplex bool) View {
 	}
 	st.System.IPAddress, st.System.CPUTempC, st.System.UptimeSec = "192.0.2.10", 41.8, 273_900
 	st.System.MemUsedMB, st.System.MemTotalMB = 119, 426
-	return View{Status: st, CPUPercent: 17.4, Places: [2]string{"", "Köln, Nordrhein-Westfalen, Germany"}}
+	return View{Status: st, CPUPercent: 17.4}
 }
 
 // Set SCREEN_PNG to a folder to look at the result.
@@ -92,6 +93,25 @@ func TestSystemStats(t *testing.T) {
 	v.CPUPercent = 30
 	if r := p.draw(v, now); len(r) != 1 || r[0].y < 680 {
 		t.Errorf("redrew %v, want only the bottom line", r)
+	}
+}
+
+func TestIdleSlotKeepsLastTalker(t *testing.T) {
+	p, v, now := newPage(1280, 720), sampleView(true), time.Now()
+	v.Status.LastHeard = v.Status.LastHeard[1:2]
+	v.Status.LastHeard[0].Slot = 1
+	p.draw(v, now)
+	last := p.drawn["slot0"]
+	if !strings.Contains(last, "KD9XYB") {
+		t.Fatalf("idle timeslot shows %q", last)
+	}
+	if r := p.draw(v, now.Add(time.Minute)); len(r) != 1 {
+		t.Errorf("redrew %v, want only the running call on the other timeslot", r)
+	}
+	v.Status.LastHeard = nil
+	p.draw(v, now)
+	if strings.Contains(p.drawn["slot0"], "KD9XYB") {
+		t.Error("talker still shown without a heard list")
 	}
 }
 

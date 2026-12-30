@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -720,6 +722,19 @@ func (e *Engine) Config() *config.Config {
 	return e.cloneConfigLocked()
 }
 
+// onlyScreenDiffers reports whether two configurations are the same apart from
+// the monitor settings, which do not concern the radio.
+func onlyScreenDiffers(a, b *config.Config) bool {
+	if a == b {
+		return false // changed in place: what changed is unknown
+	}
+	x, y := *a, *b
+	x.Screen, y.Screen = config.ScreenConfig{}, config.ScreenConfig{}
+	xj, err1 := json.Marshal(&x)
+	yj, err2 := json.Marshal(&y)
+	return err1 == nil && err2 == nil && bytes.Equal(xj, yj)
+}
+
 func (e *Engine) SaveConfig(cfg *config.Config) error {
 	if cfg == nil {
 		return errors.New("nil config")
@@ -735,6 +750,12 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 	}
 
 	e.mu.Lock()
+	if e.started && onlyScreenDiffers(e.cfg, cfg) {
+		e.cfg = cfg // the monitor output reads its settings every few seconds
+		e.mu.Unlock()
+		e.logf("INFO", "config", "Configuration saved; no restart needed")
+		return nil
+	}
 	e.cfg = cfg
 	e.initFeatureManagersLocked(cfg)
 	oled := e.oled
@@ -928,14 +949,6 @@ func (e *Engine) screenView() screen.View {
 	v := screen.View{Status: st, Light: cfg.Screen.Theme == "light", CPUPercent: -1}
 	if p, ok := e.cpu.Percent(); ok {
 		v.CPUPercent = p
-	}
-	e.mu.RLock()
-	ids := e.dmrIDs
-	e.mu.RUnlock()
-	for i, s := range st.Slots {
-		if s.Active && ids != nil {
-			v.Places[i] = ids.Place(s.SrcID)
-		}
 	}
 	if ap := e.WiFiAPStatus(); ap.Active {
 		v.Notice = fmt.Sprintf("Wi-Fi setup: join the network %s, then open %s", ap.Config.SSID, ap.PortalURL)

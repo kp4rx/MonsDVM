@@ -189,3 +189,37 @@ func TestFlashSurvivesBrowserDisconnect(t *testing.T) {
 	}
 	waitFor(t, "engine to resume", connected(e))
 }
+
+func TestMonitorSettingsDoNotRestartRadio(t *testing.T) {
+	e := newTestEngine(t, Options{MockModem: true, ConfigPath: filepath.Join(t.TempDir(), "c.json")})
+	if err := e.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer e.Stop()
+	radio := func() any { e.mu.RLock(); defer e.mu.RUnlock(); return e.modem }
+	before := radio()
+
+	cfg := e.Config()
+	cfg.Screen.Enable, cfg.Screen.Theme = false, "light"
+	if err := e.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if radio() != before {
+		t.Error("a monitor setting restarted the radio")
+	}
+	if s := e.Config().Screen; s.Enable || s.Theme != "light" {
+		t.Errorf("monitor settings not applied: %+v", s)
+	}
+	if saved, err := config.LoadJSON(e.opts.ConfigPath); err != nil || saved.Screen.Theme != "light" {
+		t.Errorf("monitor settings not saved: %v", err)
+	}
+
+	cfg = e.Config()
+	cfg.Screen.Theme, cfg.DMR.ColorCode = "dark", 9
+	if err := e.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if radio() == before {
+		t.Error("a radio setting did not restart the radio")
+	}
+}

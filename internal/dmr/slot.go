@@ -1474,6 +1474,7 @@ func (s *Slot) handleEmbeddedTalkerAlias(isRF bool, flco model.FLCO, raw []byte)
 
 func (s *Slot) startRFActivity(srcID, dstID uint32, flco model.FLCO, now time.Time) {
 	cs, name, country := s.ctrl.lookupID(srcID)
+	place := s.ctrl.lookupPlace(srcID)
 	dstName := s.ctrl.resolveTGName("", s.slotNo, dstID)
 	s.activity = model.SlotActivity{
 		Slot:        s.slotNo,
@@ -1483,6 +1484,7 @@ func (s *Slot) startRFActivity(srcID, dstID uint32, flco model.FLCO, now time.Ti
 		SrcCallsign: cs,
 		SrcName:     name,
 		SrcCountry:  country,
+		SrcPlace:    place,
 		DstID:       dstID,
 		DstName:     dstName,
 		FLCO:        flco.String(),
@@ -1497,6 +1499,7 @@ func (s *Slot) startRFActivity(srcID, dstID uint32, flco model.FLCO, now time.Ti
 		SrcCallsign: cs,
 		SrcName:     name,
 		SrcCountry:  country,
+		SrcPlace:    place,
 		DstID:       dstID,
 		DstName:     dstName,
 		FLCO:        flco.String(),
@@ -1536,6 +1539,7 @@ func (s *Slot) finishRFCall(now time.Time) {
 
 func (s *Slot) startNetActivity(srcID, dstID uint32, flco model.FLCO, netName string, now time.Time) {
 	cs, name, country := s.ctrl.lookupID(srcID)
+	place := s.ctrl.lookupPlace(srcID)
 	dstName := s.ctrl.resolveTGName(netName, s.slotNo, dstID)
 	s.activity = model.SlotActivity{
 		Slot:        s.slotNo,
@@ -1545,6 +1549,7 @@ func (s *Slot) startNetActivity(srcID, dstID uint32, flco model.FLCO, netName st
 		SrcCallsign: cs,
 		SrcName:     name,
 		SrcCountry:  country,
+		SrcPlace:    place,
 		DstID:       dstID,
 		DstName:     dstName,
 		FLCO:        flco.String(),
@@ -1559,6 +1564,7 @@ func (s *Slot) startNetActivity(srcID, dstID uint32, flco model.FLCO, netName st
 		SrcCallsign: cs,
 		SrcName:     name,
 		SrcCountry:  country,
+		SrcPlace:    place,
 		DstID:       dstID,
 		DstName:     dstName,
 		FLCO:        flco.String(),

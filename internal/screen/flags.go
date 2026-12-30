@@ -83,10 +83,14 @@ func scaleFlag(img image.Image, w, h int) *flag {
 
 // picture draws a flag with a faint outline, so flags in the
 // background's color stand out too.
-func (c *canvas) picture(f *flag, x, y int, outline color) {
+func (c *canvas) picture(f *flag, x, y int, outline color, faded bool) {
+	share := uint32(255)
+	if faded {
+		share = 128
+	}
 	for j := 0; j < f.h; j++ {
 		for i := 0; i < f.w; i++ {
-			c.dot(x+i, y+j, f.pix[j*f.w+i], uint32(f.a[j*f.w+i]))
+			c.dot(x+i, y+j, f.pix[j*f.w+i], uint32(f.a[j*f.w+i])*share/255)
 			if i == 0 || j == 0 || i == f.w-1 || j == f.h-1 {
 				c.dot(x+i, y+j, outline, 50)
 			}
@@ -96,9 +100,9 @@ func (c *canvas) picture(f *flag, x, y int, outline color) {
 
 // country draws a flag that stands on the baseline y, or the country code
 // where there is no flag. It returns the x position after it.
-func (p *page) country(code string, x, y, h, codeSize int) int {
+func (p *page) country(code string, x, y, h, codeSize int, faded bool) int {
 	if f := p.flag(code, h); f != nil {
-		p.c.picture(f, x, y-h, p.t.text)
+		p.c.picture(f, x, y-h, p.t.text, faded)
 		return x + f.w
 	}
 	return p.c.text(p.bold, codeSize, x, y, strings.ToUpper(code), p.t.dim)

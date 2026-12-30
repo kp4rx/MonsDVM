@@ -78,6 +78,7 @@ type SlotActivity struct {
 	SrcCallsign string        `json:"src_callsign,omitempty"`
 	SrcName     string        `json:"src_name,omitempty"`
 	SrcCountry  string        `json:"src_country,omitempty"`
+	SrcPlace    string        `json:"src_place,omitempty"` // where the ID is registered
 	DstID       uint32        `json:"dst_id,omitempty"`
 	DstName     string        `json:"dst_name,omitempty"`
 	FLCO        string        `json:"flco,omitempty"`
@@ -100,6 +101,7 @@ type LastHeardEntry struct {
 	SrcCallsign string        `json:"src_callsign"`
 	SrcName     string        `json:"src_name,omitempty"`
 	SrcCountry  string        `json:"src_country,omitempty"`
+	SrcPlace    string        `json:"src_place,omitempty"` // where the ID is registered
 	DstID       uint32        `json:"dst_id"`
 	DstName     string        `json:"dst_name,omitempty"`
 	FLCO        string        `json:"flco"`
@@ -110,6 +112,17 @@ type LastHeardEntry struct {
 	BERPercent  float64       `json:"ber_percent"`
 	RSSIdBm     int           `json:"rssi_dbm,omitempty"`
 	Active      bool          `json:"active"`
+}
+
+// LastOnSlot returns the most recent finished call on a timeslot, or nil.
+// The list is sorted newest first.
+func LastOnSlot(heard []LastHeardEntry, slot uint8) *LastHeardEntry {
+	for i := range heard {
+		if heard[i].Slot == slot && !heard[i].Active {
+			return &heard[i]
+		}
+	}
+	return nil
 }
 
 // ModemStatus describes the live hardware modem state.

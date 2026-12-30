@@ -31,10 +31,9 @@ var (
 // View is everything the screen shows.
 type View struct {
 	Status     model.FullStatus
-	Places     [2]string // where the talker on each timeslot is registered
-	CPUPercent float64   // negative if unknown
-	Notice     string    // shown instead of the system information
-	Light      bool      // light theme instead of dark
+	CPUPercent float64 // negative if unknown
+	Notice     string  // shown instead of the system information
+	Light      bool    // light theme instead of dark
 }
 
 // page draws the home page. Each part is redrawn only when its content
@@ -118,10 +117,13 @@ func (p *page) draw(v View, now time.Time) []rect {
 		var secs int
 		if s.Active {
 			secs = p.duration(i, s, now)
+		} else if e := model.LastOnSlot(st.LastHeard, uint8(i+1)); e != nil {
+			s = lastTalker(e)
+			secs = int(e.DurationSec)
 		}
 		s.DurationSec = 0
 		r := rect{left, y, width, cardH}
-		p.part(&changed, fmt.Sprint("slot", i), fmt.Sprintf("%+v %d %s", s, secs, v.Places[i]), r, func(r rect) { p.slot(r, i+1, s, v.Places[i], secs) })
+		p.part(&changed, fmt.Sprint("slot", i), fmt.Sprintf("%+v %d", s, secs), r, func(r rect) { p.slot(r, i+1, s, secs) })
 		y += cardH + gap
 	}
 
@@ -271,7 +273,24 @@ func (p *page) tower(r rect) {
 		arc(12, 9, 0.8, 0, 360))
 }
 
-func (p *page) slot(r rect, num int, s model.SlotActivity, place string, secs int) {
+// lastTalker is what an idle timeslot shows: its last call, not active.
+func lastTalker(e *model.LastHeardEntry) model.SlotActivity {
+	return model.SlotActivity{
+		Slot: e.Slot, Direction: e.Direction, SrcID: e.SrcID, SrcCallsign: e.SrcCallsign, SrcName: e.SrcName,
+		SrcCountry: e.SrcCountry, SrcPlace: e.SrcPlace, DstID: e.DstID, DstName: e.DstName, FLCO: e.FLCO,
+		Network: e.Network, TalkerAlias: e.TalkerAlias, BER: e.BERPercent, Loss: e.LossPercent, RSSI: e.RSSIdBm,
+		StartedAt: e.Timestamp,
+	}
+}
+
+// slot draws a timeslot. If nobody is talking but s names a talker, that is the
+// last one, shown dimmed.
+func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
+	known := s.SrcID != 0
+	strong, soft, accent := p.t.text, p.t.muted, p.t.accent
+	if known && !s.Active {
+		strong, soft, accent = p.t.muted, p.t.dim, p.t.muted
+	}
 	c := p.c
 	edge, fill, state := p.t.strong, p.t.card, "LISTENING"
 	switch {
@@ -279,6 +298,8 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, place string, secs in
 		edge, state = p.t.green, "RF RX"
 	case s.Active:
 		edge, state = p.t.amber, "NET TX"
+	case known:
+		state = "LISTENING  ·  LAST TALKER"
 	}
 	if s.Active {
 		fill = mix(p.t.card, edge, 0.10)
@@ -297,7 +318,7 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, place string, secs in
 		pillFG, pillBG = edge, mix(fill, edge, 0.16)
 	}
 	p.pill(x+p.mono.width(label, p.px(14))+p.px(12), top, state, pillFG, pillBG)
-	if s.Active && s.Network != "" {
+	if known && s.Network != "" {
 		n := fit(p.bold, p.px(12), strings.ReplaceAll(s.Network, "_", " "), r.w/3)
 		p.pill(right-p.bold.width(n, p.px(12))-p.px(18), top, n, p.t.muted, p.t.surface)
 	}
@@ -313,8 +334,8 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, place string, secs in
 	call, name, target, kind, callCol := "Idle", "Waiting for RF or network traffic", "—", "Standby", p.t.dim
 	dur := "00:00"
 	ber, loss, rssi := "—", "—", "—"
-	if s.Active {
-		callCol = p.t.text
+	if known {
+		callCol = strong
 		call = s.SrcCallsign
 		if call == "" {
 			call = fmt.Sprint(s.SrcID)
@@ -324,7 +345,7 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, place string, secs in
 		}
 		if !wide {
 			var parts []string
-			for _, v := range []string{s.SrcName, place, fmt.Sprintf("ID %d", s.SrcID), s.TalkerAlias} {
+			for _, v := range []string{s.SrcName, s.SrcPlace, fmt.Sprintf("ID %d", s.SrcID), s.TalkerAlias} {
 				if v != "" {
 					parts = append(parts, v)
 				}
@@ -347,30 +368,30 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, place string, secs in
 	big := p.px(line * 0.25)
 	base := r.y + p.px(line*0.475)
 	callX := x
-	if s.Active && s.SrcCountry != "" {
-		callX = p.country(s.SrcCountry, x, base, big*3/4, p.px(15)) + p.px(12)
+	if known && s.SrcCountry != "" {
+		callX = p.country(s.SrcCountry, x, base, big*3/4, p.px(15), !s.Active) + p.px(12)
 	}
 	c.text(p.mono, big, callX, base, fit(p.mono, big, call, leftW-(callX-x)), callCol)
 	mid := p.px(line * 0.19)
 	target = fit(p.mono, mid, target, rightW)
-	c.textRight(p.mono, mid, right, base, target, p.t.accent)
+	c.textRight(p.mono, mid, right, base, target, accent)
 	sub := base + p.px(line*0.145)
 	nameW := leftW
 	if !wide {
 		nameW = inner*2/3 - p.px(16)
 		rightW = inner / 3
 	}
-	c.text(p.regular, p.px(16), x, sub, fit(p.regular, p.px(16), name, nameW), p.t.muted)
-	if wide && s.Active {
+	c.text(p.regular, p.px(16), x, sub, fit(p.regular, p.px(16), name, nameW), soft)
+	if wide && known {
 		dx, small, size := x+inner*39/100, p.px(12), p.px(16)
 		vx := dx + p.bold.width("LOCATION", small) + p.px(12)
-		for i, d := range [3][2]string{{"LOCATION", place}, {"DMR ID", fmt.Sprint(s.SrcID)}, {"ALIAS", s.TalkerAlias}} {
+		for i, d := range [3][2]string{{"LOCATION", s.SrcPlace}, {"DMR ID", fmt.Sprint(s.SrcID)}, {"ALIAS", s.TalkerAlias}} {
 			y := sub - (2-i)*p.px(line*0.17)
 			c.text(p.bold, small, dx, y, d[0], p.t.dim)
-			c.text(p.regular, size, vx, y, fit(p.regular, size, orDash(d[1]), right-rightW-p.px(16)-vx), p.t.text)
+			c.text(p.regular, size, vx, y, fit(p.regular, size, orDash(d[1]), right-rightW-p.px(16)-vx), strong)
 		}
 	}
-	c.textRight(p.regular, p.px(16), right, sub, fit(p.regular, p.px(16), kind, rightW), p.t.muted)
+	c.textRight(p.regular, p.px(16), right, sub, fit(p.regular, p.px(16), kind, rightW), soft)
 
 	c.fill(rect{x, r.y + p.px(line*0.69), right - x, 1}, p.t.border)
 	vals := [4][2]string{{"BER", ber}, {"LOSS", loss}, {"RSSI", rssi}, {"DURATION", dur}}
@@ -378,7 +399,7 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, place string, secs in
 		vx := x + (right-x)*i/4
 		by := r.y + p.px(line*0.87)
 		end := c.text(p.bold, p.px(12), vx, by, v[0], p.t.dim)
-		c.text(p.mono, p.px(17), end+p.px(10), by, v[1], p.t.text)
+		c.text(p.mono, p.px(17), end+p.px(10), by, v[1], strong)
 	}
 }
 
@@ -492,7 +513,7 @@ func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
 			s = fmt.Sprint(e.SrcID)
 		}
 		if e.SrcCountry != "" {
-			p.country(e.SrcCountry, x, y+size/7, size, size*3/4)
+			p.country(e.SrcCountry, x, y+size/7, size, size*3/4, false)
 		}
 		indent := size * 11 / 6 // the same for all rows, so callsigns line up
 		c.text(p.mono, size, x+indent, y, fit(p.mono, size, s, w-indent), p.t.text)

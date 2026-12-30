@@ -577,6 +577,13 @@ a:hover {
   font-weight: 600;
 }
 
+.slot-last .slot-main,
+.slot-last .slot-alias,
+.slot-last .slot-metrics,
+.slot-last .net-badge {
+  opacity: 0.75;
+}
+
 .slot-name {
   font-size: 0.84rem;
   color: var(--text-muted);

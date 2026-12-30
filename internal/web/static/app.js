@@ -444,14 +444,24 @@
     const targetEl = $(`slot${num}-target`);
     const flcoEl = $(`slot${num}-flco`);
     const aliasEl = $(`slot${num}-alias`);
+    const placeEl = $(`slot${num}-place`);
     const berEl = $(`slot${num}-ber`);
     const lossEl = $(`slot${num}-loss`);
     const rssiEl = $(`slot${num}-rssi`);
     const durEl = $(`slot${num}-dur`);
 
-    if (!slot || !slot.active) {
+    // An idle timeslot keeps showing its last talker, dimmed.
+    const live = Boolean(slot && slot.active);
+    const last = live ? null : state.lastHeard.find((e) => e.slot === num && !e.active);
+    card.classList.toggle("slot-last", Boolean(last));
+    if (last) {
+      slot = { ...last, ber: last.ber_percent, loss: last.loss_percent, rssi: last.rssi_dbm };
+    }
+
+    if (!live && !last) {
       card.dataset.state = "idle";
       stateEl.textContent = "LISTENING";
+      placeEl.textContent = "\u00A0";
       netEl.hidden = true;
       callEl.textContent = "Idle";
       nameEl.textContent = "Waiting for RF or network traffic";
@@ -467,8 +477,8 @@
     }
 
     const isRF = slot.direction === "RF";
-    card.dataset.state = isRF ? "rf" : "net";
-    stateEl.textContent = isRF ? "RF RX" : "NET TX";
+    card.dataset.state = last ? "idle" : isRF ? "rf" : "net";
+    stateEl.textContent = last ? "LISTENING · LAST TALKER" : isRF ? "RF RX" : "NET TX";
 
     if (slot.network) {
       netEl.textContent = slot.network;
@@ -488,6 +498,7 @@
     if (slot.src_name) parts.push(slot.src_name);
     if (slot.src_id) parts.push(`#${slot.src_id}`);
     nameEl.textContent = parts.join(" · ") || "Unknown";
+    placeEl.textContent = slot.src_place || "\u00A0";
 
     const isPriv = slot.flco === "Private";
     targetEl.textContent = slot.dst_id ? `${isPriv ? "PC" : "TG"} ${slot.dst_id}` : "—";
@@ -501,7 +512,7 @@
     lossEl.textContent = `${(slot.loss ?? 0).toFixed(1)}%`;
     rssiEl.textContent = slot.rssi ? `${slot.rssi} dBm` : "—";
 
-    const dur = computeLiveDuration(slot);
+    const dur = last ? last.duration_sec || 0 : computeLiveDuration(slot);
     durEl.textContent = fmtDuration(dur);
   }
 
@@ -762,7 +773,7 @@
       if (!isSimple && state.lhFilter !== "ALL" && row.direction !== state.lhFilter) return false;
       if (!q) return true;
       const countryLabel = row.src_country ? `${row.src_country} ${countryDisplayName(row.src_country)}` : "";
-      const hay = `${row.src_callsign || ""} ${row.src_id || ""} ${row.src_name || ""} ${countryLabel} ${row.talker_alias || ""} ${row.dst_id || ""} ${row.dst_name || ""} ${row.network || ""}`.toLowerCase();
+      const hay = `${row.src_callsign || ""} ${row.src_id || ""} ${row.src_name || ""} ${row.src_place || ""} ${countryLabel} ${row.talker_alias || ""} ${row.dst_id || ""} ${row.dst_name || ""} ${row.network || ""}`.toLowerCase();
       return hay.includes(q);
     });
     if (isSimple && filtered.length > 10) {
@@ -863,6 +874,8 @@
       if (state.lastHeard.length > 100) state.lastHeard.length = 100;
     }
     renderLastHeard();
+    const slot = state.status && state.status.slots && state.status.slots[entry.slot - 1];
+    if (slot && !slot.active) renderSlot(entry.slot - 1, slot);
   }
 
   function initLastHeardControls() {
@@ -884,16 +897,14 @@
   function applyStatus(st) {
     if (!st) return;
     state.status = st;
+    if (Array.isArray(st.last_heard)) state.lastHeard = st.last_heard;
     renderHeader(st);
     if (Array.isArray(st.slots)) {
       renderSlot(0, st.slots[0]);
       renderSlot(1, st.slots[1]);
     }
     renderNetworks(st.networks || []);
-    if (Array.isArray(st.last_heard)) {
-      state.lastHeard = st.last_heard;
-      renderLastHeard();
-    }
+    if (Array.isArray(st.last_heard)) renderLastHeard();
   }
 
   // ==================== CONFIGURATION EDITOR ====================
