@@ -729,8 +729,8 @@ func (o *OLED) renderIdleLocked() {
 	c.DrawHLine(0, 16, ScreenWidth, true)
 
 	// Middle band (y=18..45): Clear RX/TX frequencies + Color Code + Duplex badge
-	rxLine := fmt.Sprintf("RX %s", formatFreqMHz(o.rxFreq))
-	txLine := fmt.Sprintf("TX %s", formatFreqMHz(o.txFreq))
+	rxLine := fmt.Sprintf("RX %s MHz", formatFreqMHz(o.rxFreq))
+	txLine := fmt.Sprintf("TX %s MHz", formatFreqMHz(o.txFreq))
 	c.DrawText(2, 19, rxLine, true)
 	c.DrawText(2, 29, txLine, true)
 
@@ -751,8 +751,7 @@ func (o *OLED) renderIdleLocked() {
 	// The profile name gets the whole row, if there is one.
 	switch {
 	case o.profile == "":
-		c.DrawText(2, 39, "MHz", true)
-		c.DrawText(ScreenWidth-2-MeasureText("Listening"), 39, "Listening", true)
+		c.DrawText(2, 39, "Listening", true)
 	case MeasureText(o.profile) <= ScreenWidth-4 || !o.cfg.Scroll:
 		c.DrawTextClipped(2, 39, 2, ScreenWidth-2, o.profile, true)
 	default:
@@ -765,15 +764,19 @@ func (o *OLED) renderIdleLocked() {
 	c.DrawHLine(0, 47, ScreenWidth, true)
 
 	// Bottom bar (y=48..63): IP address + optional CPU temp
-	ipStr := o.ip
-	if ipStr == "" {
-		ipStr = "No IP"
-	}
+	ipStr := o.ipLabel()
 	if o.hasCPUTemp {
 		tempStr := fmt.Sprintf("%.0fC", o.cpuTempC)
 		tempW := MeasureText(tempStr)
 		if MeasureText(ipStr)+6+tempW <= ScreenWidth-4 {
 			c.DrawText(2, 52, ipStr, true)
+			c.DrawText(ScreenWidth-2-tempW, 52, tempStr, true)
+			return
+		}
+		// The longest addresses fit with a narrower space after the label.
+		if x := 2 + MeasureText("IP") + 3; o.ip != "" && x+MeasureText(o.ip)+4+tempW <= ScreenWidth-2 {
+			c.DrawText(2, 52, "IP", true)
+			c.DrawText(x, 52, o.ip, true)
 			c.DrawText(ScreenWidth-2-tempW, 52, tempStr, true)
 			return
 		}
@@ -797,6 +800,13 @@ func (o *OLED) renderIdleLocked() {
 	} else {
 		c.DrawTextClipped(2, 52, 2, ScreenWidth-2, ipStr, true)
 	}
+}
+
+func (o *OLED) ipLabel() string {
+	if o.ip == "" {
+		return "No IP"
+	}
+	return "IP " + o.ip
 }
 
 // renderScreensaverLocked draws the anti-burn-in screensaver, which drifts slowly:
@@ -832,8 +842,8 @@ func (o *OLED) renderScreensaverLocked() {
 	}
 	c.DrawTextClipped(textX, 18+dy, textX, ScreenWidth-2-maxDX+dx, turn(wrapText(name, ScreenWidth-2-30-maxDX)), true)
 
-	c.DrawText(2+dx, 30+dy, "RX "+formatFreqMHz(o.rxFreq), true)
-	c.DrawText(2+dx, 40+dy, "TX "+formatFreqMHz(o.txFreq), true)
+	c.DrawText(2+dx, 30+dy, "RX "+formatFreqMHz(o.rxFreq)+" MHz", true)
+	c.DrawText(2+dx, 40+dy, "TX "+formatFreqMHz(o.txFreq)+" MHz", true)
 	const right = ScreenWidth - 2 - maxDX
 	if len(o.modes) == 0 || slices.Contains(o.modes, "DMR") {
 		cc := fmt.Sprintf("CC%d", o.colorCode)
@@ -845,10 +855,7 @@ func (o *OLED) renderScreensaverLocked() {
 	}
 	c.DrawText(right-MeasureText(modeTag)+dx, 40+dy, modeTag, true)
 
-	bottom := []string{o.ip}
-	if o.ip == "" {
-		bottom[0] = "No IP"
-	}
+	bottom := []string{o.ipLabel()}
 	if len(o.modes) > 1 || (len(o.modes) == 1 && o.modes[0] != "DMR") {
 		bottom = append(bottom, wrapText(strings.Join(o.modes, " "), right-2)...)
 	}
