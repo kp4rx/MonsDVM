@@ -117,11 +117,7 @@ func main() {
 		switch sig {
 		case syscall.SIGHUP:
 			log.Printf("Received SIGHUP; reloading config from %s", *configPath)
-			if newCfg, err := config.LoadJSON(*configPath); err == nil {
-				if err := eng.SaveConfig(newCfg); err != nil {
-					log.Printf("Reload failed: %v", err)
-				}
-			} else {
+			if err := eng.ReloadConfig(); err != nil {
 				log.Printf("Could not reload %s: %v", *configPath, err)
 			}
 		case syscall.SIGINT, syscall.SIGTERM:

@@ -166,3 +166,34 @@ func TestCounters(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 }
+
+// A profile can have its own modem port and files. The owner may switch to
+// them, a remote console may not.
+func TestRemoteProfileChangesKeepPaths(t *testing.T) {
+	e := newTestEngine(t, Options{MockModem: true, ConfigPath: filepath.Join(t.TempDir(), "monsdvm.json")})
+	other := e.Config()
+	other.Profile = config.ProfileInfo{ID: "other", Name: "Other"}
+	other.General.Callsign, other.Modem.Port, other.OLED.I2CBus = "K1ABC", "/dev/other", "/dev/bus"
+	other.Remote = config.RemoteConfig{Enable: true}
+	if err := e.saveProfile(other); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.telemetryReport("").Profiles; n != 2 {
+		t.Errorf("%d profiles counted, want 2", n)
+	}
+	own := e.Config()
+	p, err := e.CreateProfileRemotely("Copy", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := e.loadProfile(p.ID); err != nil || c.Modem.Port != own.Modem.Port || c.General.Callsign != "K1ABC" {
+		t.Errorf("copy: %+v, %v", c, err)
+	}
+	if err := e.ActivateProfileRemotely("other"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.Config()
+	if c.General.Callsign != "K1ABC" || c.Modem.Port != own.Modem.Port || c.OLED.I2CBus != own.OLED.I2CBus || c.Remote != own.Remote {
+		t.Errorf("after switching: port %q, bus %q, remote %+v", c.Modem.Port, c.OLED.I2CBus, c.Remote)
+	}
+}

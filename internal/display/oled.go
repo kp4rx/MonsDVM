@@ -46,6 +46,7 @@ type OLED struct {
 
 	// Station metadata
 	infoSet   bool
+	profile   string
 	callsign  string
 	rxFreq    uint32
 	txFreq    uint32
@@ -301,6 +302,25 @@ func (o *OLED) SetInfo(callsign string, rxFreq, txFreq uint32, colorCode uint8, 
 	o.duplex = duplex
 	o.ip = strings.TrimSpace(ip)
 	o.firmware = strings.TrimSpace(firmware)
+	cb, frame, fire, _ := o.renderAndFlushLocked()
+	o.mu.Unlock()
+
+	if fire && cb != nil {
+		cb(frame)
+	}
+}
+
+// SetProfile sets the name of the active profile, shown on the idle screen and
+// the screensaver. It appears with the station metadata.
+func (o *OLED) SetProfile(name string) {
+	o.mu.Lock()
+	// The font only has ASCII: one "?" per other character, not one per byte.
+	o.profile = strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7E {
+			return '?'
+		}
+		return r
+	}, strings.TrimSpace(name))
 	cb, frame, fire, _ := o.renderAndFlushLocked()
 	o.mu.Unlock()
 
@@ -664,7 +684,7 @@ func (o *OLED) renderMessageLocked() {
 
 // renderIdleLocked renders the Idle / Listening screen:
 //   - Top bar (y=0..15): Callsign + DMR badge + Network indicator
-//   - Middle (y=18..45): RX/TX frequencies + Duplex/CC badge
+//   - Middle (y=18..45): RX/TX frequencies + Duplex/CC badge, profile name
 //   - Bottom bar (y=48..63): IP address + optional CPU temp
 func (o *OLED) renderIdleLocked() {
 	c := &o.canvas
@@ -713,7 +733,25 @@ func (o *OLED) renderIdleLocked() {
 
 	c.DrawText(2, 39, "MHz", true)
 	idleLabel := "Listening"
-	c.DrawText(ScreenWidth-2-MeasureText(idleLabel), 39, idleLabel, true)
+	idleX := ScreenWidth - 2 - MeasureText(idleLabel)
+
+	// The profile name goes in the gap between the two. If it is too long, it
+	// takes turns with "Listening", or is cut off if moving text is not wanted.
+	gapX := 2 + MeasureText("MHz") + 6
+	room := idleX - 6 - gapX
+	nameW := MeasureText(o.profile)
+	switch {
+	case nameW <= room:
+		c.DrawText(gapX+(room-nameW)/2, 39, o.profile, true)
+	case !o.cfg.Scroll:
+		c.DrawTextClipped(gapX, 39, gapX, gapX+room, o.profile, true)
+	default:
+		o.hasScrollable = true // keeps scrollOffset counting
+		if o.scrollOffset/(scrollStepPixels*screensaverStepTicks)%2 == 1 {
+			idleLabel, idleX = o.profile, max(gapX, ScreenWidth-2-nameW)
+		}
+	}
+	c.DrawTextClipped(idleX, 39, idleX, ScreenWidth-2, idleLabel, true)
 
 	// Bottom separator
 	c.DrawHLine(0, 47, ScreenWidth, true)
@@ -777,7 +815,15 @@ func (o *OLED) renderScreensaverLocked() {
 	if o.duplex {
 		modeTag = "DUP"
 	}
-	c.DrawTextClipped(textX, 18+dy, textX, ScreenWidth-2, fmt.Sprintf("CC%d %s", o.colorCode, modeTag), true)
+	// The profile name follows the color code, or takes turns with it if there
+	// is no room for both.
+	info := fmt.Sprintf("CC%d %s", o.colorCode, modeTag)
+	if both := info + " " + o.profile; MeasureText(both) <= ScreenWidth-2-(30+7) { // 7 is the largest dx
+		info = both
+	} else if o.screensaverPhase%2 == 1 {
+		info = o.profile
+	}
+	c.DrawTextClipped(textX, 18+dy, textX, ScreenWidth-2, info, true)
 
 	// Full RX & TX frequencies in MHz
 	rxLine := fmt.Sprintf("RX %s MHz", formatFreqMHz(o.rxFreq))

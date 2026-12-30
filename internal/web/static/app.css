@@ -216,6 +216,8 @@ a:hover {
   border: 1px solid var(--border);
 }
 
+.pill-profile { text-transform: none; letter-spacing: 0.02em; }
+
 .telemetry-strip {
   display: flex;
   flex-wrap: wrap;
@@ -365,6 +367,7 @@ a:hover {
 }
 
 .tablist {
+  flex-shrink: 0;
   display: flex;
   gap: 4px;
   overflow-x: auto;
@@ -399,6 +402,29 @@ a:hover {
   font-size: 0.74rem;
   color: var(--text-dim);
   white-space: nowrap;
+}
+
+.tabbar-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.profile-quick {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.profile-quick strong { color: var(--text); }
+.profile-quick select {
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* ==================== LAYOUT & CARDS ==================== */
@@ -1040,6 +1066,7 @@ a:hover {
 
 .config-bar h2 { margin: 0; font-size: 1.05rem; }
 .config-bar p { margin: 2px 0 0; color: var(--amber); }
+.config-bar .cfg-profile { color: var(--text-muted); }
 
 .cfg-section {
   min-width: 0; /* fieldsets refuse to shrink otherwise */
@@ -1887,6 +1914,14 @@ a:hover {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.prof-row { flex-wrap: wrap; }
+.prof-info { display: grid; gap: 3px; min-width: 0; flex: 1 1 300px; overflow-wrap: anywhere; }
+.prof-title { display: flex; align-items: center; gap: 8px; }
+.prof-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.prof-rename { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.prof-new { margin-top: 0; }
+.prof-new + .hint { margin: 10px 0 0; }
+
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 1080px) {
   .mid-grid,
@@ -1911,7 +1946,11 @@ a:hover {
 @media (max-width: 760px) {
   .tabbar {
     padding-inline: 6px;
+    flex-wrap: wrap;
+    row-gap: 0;
   }
+  .tablist { flex-shrink: 1; }
+  .profile-quick { margin: 6px 9px 8px auto; }
   .tab {
     padding-inline: 9px;
   }

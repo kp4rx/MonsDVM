@@ -1,6 +1,8 @@
 BINARY := monsdvm
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
-LDFLAGS := -s -w -X main.version=$(VERSION)
+# MQTT server for telemetry and remote management, e.g. mqtts://host:8883. Empty: none is built in.
+MQTT_SERVER ?=
+LDFLAGS := -s -w -X main.version=$(VERSION) -X monsdvm/internal/config.DefaultMQTTServer=$(MQTT_SERVER)
 
 .PHONY: all build build-rpi0 test test-race vet clean
 

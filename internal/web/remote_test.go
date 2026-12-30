@@ -114,13 +114,13 @@ func TestRemoteRoutesMatchTheWebAPI(t *testing.T) {
 		method, path, _ := strings.Cut(p, " ")
 		r := httptest.NewRequest(method, fill.Replace(path), nil)
 		_, got := s.mux.Handler(r)
-		if got == "" && strings.Contains(p, "/api/profiles") {
-			if rec := remoteDo(h, method, fill.Replace(path), "{}"); rec.Code != 404 {
-				t.Errorf("%s = %d, want 404", p, rec.Code)
-			}
-		} else if got != p {
+		if got != p {
 			t.Errorf("%s is registered as %q", p, got)
 		}
+	}
+	s.mux = http.NewServeMux()
+	if rec := remoteDo(h, "GET", "/api/status", ""); rec.Code != 404 {
+		t.Errorf("missing route = %d, want 404", rec.Code)
 	}
 }
 
@@ -172,6 +172,27 @@ func TestRemoteConfigKeepsDeviceAndPaths(t *testing.T) {
 	b, _ := json.Marshal(got)
 	if !bytes.Equal(a, b) {
 		t.Errorf("changed more than allowed:\n%s\n%s", a, b)
+	}
+}
+
+func TestRemoteProfiles(t *testing.T) {
+	mb := &profileMock{mockBackend: newMockBackend()}
+	h := NewServer(mb, ":0").RemoteHandler()
+	for _, c := range []struct {
+		method, path, body, call string
+		want                     int
+	}{
+		{"GET", "/api/profiles", "", "", 200},
+		{"POST", "/api/profiles", `{"name":"A","copy":"b"}`, "remote create A b", 201},
+		{"POST", "/api/profiles/b/activate", "", "remote activate b", 200},
+		{"POST", "/api/profiles/b/rename", `{"name":"C"}`, "rename b C", 200},
+		{"DELETE", "/api/profiles/b", "", "delete b", 200},
+	} {
+		mb.calls = nil
+		rec := remoteDo(h, c.method, c.path, c.body)
+		if rec.Code != c.want || strings.Join(mb.calls, ";") != c.call {
+			t.Errorf("%s %s = %d, calls %v", c.method, c.path, rec.Code, mb.calls)
+		}
 	}
 }
 

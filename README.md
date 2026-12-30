@@ -1,6 +1,6 @@
 # MonsDVM
 
-**MonsDVM** is a single, zero-dependency Go binary built for **Alpine Linux on Raspberry Pi Zero W (`armv6l`)** that replaces the entire WPSD / Pi-Star DMR stack (`MMDVMHost` + `DMRGateway` + `nginx` + `php-fpm` + `WPSD-Dashboard` + `pistar-watchdog`) in one ~8 MB static executable using ~15–20 MB RAM.
+**MonsDVM** is a single, static Go binary without runtime dependencies, built for **Alpine Linux on Raspberry Pi Zero W (`armv6l`)** that replaces the entire WPSD / Pi-Star DMR stack (`MMDVMHost` + `DMRGateway` + `nginx` + `php-fpm` + `WPSD-Dashboard` + `pistar-watchdog`) in one ~11 MB static executable using ~15–20 MB RAM.
 
 Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/ttyAMA0`) and **I2C OLED** (`0.96"` SSD1306 Type 3 & `1.3"` SH1106 Type 6 on `/dev/i2c-1`).
 
@@ -25,6 +25,9 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
 - **Embedded Offline Web Dashboard (`internal/web`)**
   - Served directly from the binary via `embed.FS` (no nginx, no PHP, no external CDNs)
   - Live Server-Sent Events (SSE), TS1/TS2 live cards, **real-time Virtual OLED Mirror** (`<canvas>`), Last Heard table, Network controls + Unlink buttons, full Config & Rewrite editor, live log stream, RadioID `DMRIds.dat` updater, and system power actions
+- **Profiles**
+  - Several complete configurations (e.g. home, mobile, field day) that can be switched from the dashboard without a reboot. A new profile takes callsign, DMR ID, frequencies, hardware and display settings from the basic one, or is a full copy of another
+  - The active profile is shown on the web pages, the OLED and the HDMI screen. Login, Wi-Fi, firmware flasher, telemetry and remote management are shared by all profiles
 - **BrandMeister API v2 & TGIF Self-Care (`internal/brandmeister`, `internal/tgif`)**
   - Live BrandMeister static/dynamic talkgroups, link/drop static TG, drop dynamic TGs, drop active QSO, persistent favorite talkgroups, and auto-import of `/etc/bmapi.key`
   - Live TGIF active TS1/TS2 talkgroups, link/unlink (TG 4000) directly from the dashboard
@@ -35,6 +38,10 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
 - **Read-Only SD Card & RAM-Only Logging (`internal/persist`, `alpine/`)**
   - Boots with `/media/mmcblk0p1` mounted `ro` and `/var/log` + BusyBox `syslogd -C256` strictly in RAM `tmpfs` (zero SD card wear during normal operation)
   - Saving config, Wi-Fi networks, or favorites briefly unlocks `rw`, commits via `lbu commit -d`, syncs, and unconditionally relocks `ro`
+- **Remote Management, off by default (`internal/remote`)**
+  - Manage the hotspot from a remote console through an MQTT server, end to end encrypted with a pairing code. It cannot change the login, Wi-Fi or modem firmware ([`docs/remote-protocol.md`](docs/remote-protocol.md))
+- **Anonymous Telemetry, with opt-out (`internal/telemetry`)**
+  - Version, hardware and counters; never your callsign, ID, location or frequencies. The settings show exactly what is sent ([`docs/telemetry.md`](docs/telemetry.md))
 - **WPSD Drop-in Migration**
   - Directly import your existing `/etc/mmdvmhost`, `/etc/dmrgateway`, and `/etc/bmapi.key` INI files!
 

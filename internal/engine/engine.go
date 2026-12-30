@@ -76,6 +76,12 @@ type Engine struct {
 	started    bool
 	link       link
 
+	// cfgMu serializes everything that changes the configuration, from reading
+	// the old one until the new one is on the SD card, so that nothing ends up in
+	// another profile. It is taken before all other locks and never by the radio.
+	// The configuration in cfg is replaced, not changed in place.
+	cfgMu sync.Mutex
+
 	// lifeMu serializes start, stop and restart. While portHeld is set, the
 	// engine is stopped and the modem's serial port belongs to someone else
 	// (firmware flasher or hardware detection).
@@ -275,6 +281,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 		}
 	}
 	si := sysinfo.Collect()
+	oled.SetProfile(cfg.Profile.Name)
 	oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, "Starting...")
 	oled.SetCPUTemp(si.CPUTempC)
 	oled.ShowSplash(3 * time.Second)
@@ -819,6 +826,8 @@ func (e *Engine) Status() model.FullStatus {
 			Hostname:    si.Hostname,
 			Callsign:    cfg.General.Callsign,
 			DMRId:       cfg.General.ID,
+			Profile:     cfg.Profile.Name,
+			ProfileID:   cfg.Profile.ID,
 			Version:     e.opts.Version,
 			IPAddress:   si.IPAddress,
 			Interface:   si.Interface,
@@ -858,13 +867,14 @@ func calledFrom(dir model.CallDirection, network string) string {
 }
 
 // onlyDisplayDiffers reports whether two configurations are the same apart from
-// what does not concern the radio: what the displays show, telemetry and remote
-// management.
+// what does not concern the radio: what the displays show, the profile's name,
+// telemetry and remote management.
 func onlyDisplayDiffers(a, b *config.Config) bool {
 	if a == b {
 		return false // changed in place: what changed is unknown
 	}
 	x, y := *a, *b
+	x.Profile.Name, y.Profile.Name = "", ""
 	x.Screen, y.Screen = config.ScreenConfig{}, config.ScreenConfig{}
 	x.Telemetry, y.Telemetry = config.TelemetryConfig{}, config.TelemetryConfig{}
 	x.Remote, y.Remote = config.RemoteConfig{}, config.RemoteConfig{}
@@ -883,9 +893,20 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 	if cfg == nil {
 		return errors.New("nil config")
 	}
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
+	active := e.activeProfile()
+	if cfg.Profile.ID != "" && cfg.Profile.ID != active.ID {
+		return web.ErrOtherProfile
+	}
+	cfg.Profile = active
+	return e.saveConfig(cfg)
+}
+
+// saveConfig requires cfgMu.
+func (e *Engine) saveConfig(cfg *config.Config) error {
 	cfg.Normalize()
 	ensureRemoteKey(cfg)
-	file := cloneConfig(cfg) // SaveJSON writes to it, and others read cfg by then
 
 	// Display settings do not need a restart, nor do telemetry and remote
 	// management, where turning off must work at once. Apply them before
@@ -899,6 +920,7 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 			e.tgLists.UpdateNetworks(c.Networks)
 		}
 	}
+	oled := e.oled
 	if displayOnly {
 		use(cfg)
 	} else if cfg != old {
@@ -909,36 +931,55 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 	live := e.cfg
 	e.mu.Unlock()
 	e.linkChanged()
+	if displayOnly {
+		oled.SetProfile(cfg.Profile.Name)
+	}
 
-	if e.opts.ConfigPath != "" {
-		if err := persist.WithWrite(func() error {
-			return config.SaveJSON(e.opts.ConfigPath, file)
-		}); err != nil {
+	if err := e.writeConfig(cfg); err != nil {
+		if live != old {
 			e.mu.Lock()
-			if e.cfg == live && live != old {
-				use(old)
-			}
+			use(old)
 			e.mu.Unlock()
 			e.linkChanged()
-			return err
 		}
+		if displayOnly {
+			oled.SetProfile(old.Profile.Name)
+		}
+		return err
 	}
 	if displayOnly {
 		e.logf("INFO", "config", "Configuration saved; no restart needed")
 		return nil
 	}
+	e.logf("INFO", "config", "Configuration saved; restarting engine")
+	return e.applyConfig(cfg)
+}
 
+// writeConfig writes the main configuration file. It requires cfgMu.
+func (e *Engine) writeConfig(cfg *config.Config) error {
+	if e.opts.ConfigPath == "" {
+		return nil
+	}
+	file := cloneConfig(cfg) // SaveJSON changes what it writes, and others may read cfg by now
+	return persist.WithWrite(func() error { return config.SaveJSON(e.opts.ConfigPath, file) })
+}
+
+// applyConfig restarts the engine with cfg, or lets it apply once the modem is
+// released. It requires cfgMu.
+func (e *Engine) applyConfig(cfg *config.Config) error {
 	e.mu.Lock()
+	if e.cfg.Profile.ID != cfg.Profile.ID {
+		e.bm, e.tgif = nil, nil // they read their data files only when created
+	}
 	e.cfg = cfg
 	e.initFeatureManagersLocked(cfg)
 	oled := e.oled
 	e.mu.Unlock()
-	e.linkChanged() // in case the configuration was changed in place
+	e.linkChanged()
 
 	if oled != nil {
 		oled.UpdateConfig(cfg.OLED)
 	}
-	e.logf("INFO", "config", "Configuration saved; restarting engine")
 	if err := e.RestartEngine(); errors.Is(err, ErrModemBusy) {
 		e.logf("INFO", "config", "Modem is busy; the new configuration applies when it is released")
 	} else if err != nil {
@@ -978,6 +1019,8 @@ func (e *Engine) Unsubscribe(id uint64) {
 }
 
 func (e *Engine) SetNetworkEnabled(name string, enabled bool) error {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
 	e.mu.RLock()
 	gw := e.gateway
 	e.mu.RUnlock()
@@ -991,17 +1034,17 @@ func (e *Engine) SetNetworkEnabled(name string, enabled bool) error {
 		return err
 	}
 	e.mu.Lock()
-	for i := range e.cfg.Networks {
-		if e.cfg.Networks[i].Name == name {
-			e.cfg.Networks[i].Enabled = enabled
+	cfg := e.cloneConfigLocked()
+	for i := range cfg.Networks {
+		if cfg.Networks[i].Name == name {
+			cfg.Networks[i].Enabled = enabled
 		}
 	}
-	if e.opts.ConfigPath != "" {
-		_ = persist.WithWrite(func() error {
-			return config.SaveJSON(e.opts.ConfigPath, e.cfg)
-		})
-	}
+	e.cfg = cfg
 	e.mu.Unlock()
+	if err := e.writeConfig(cfg); err != nil {
+		e.logf("WARN", "persist", "Network %s switched in RAM but SD commit failed: %v", name, err)
+	}
 	e.logf("INFO", "network", "Set network %s enabled=%v", name, enabled)
 	return nil
 }

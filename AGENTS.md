@@ -1,10 +1,10 @@
 # MonsDVM — Project Memory & Engineering Guide
 
 ## 1. Project Goal & Architecture
-**MonsDVM** is a single, zero-dependency, statically linked Go binary (`CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6`) targeting **Alpine Linux 3.25+ (`armhf`) on Raspberry Pi Zero W (`armv6l`, 512 MB RAM)**. It replaces the full WPSD / Pi-Star DMR hotspot stack (`MMDVMHost`, `DMRGateway`, `nginx`, `php-fpm`, `WPSD-Dashboard`, `hostapd`, `dnsmasq`, `pistar-watchdog`) in one ~7.8 MB static executable using ~12–18 MB RAM.
+**MonsDVM** is a single, statically linked Go binary without runtime dependencies (`CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6`) targeting **Alpine Linux 3.25+ (`armhf`) on Raspberry Pi Zero W (`armv6l`, 512 MB RAM)**. It replaces the full WPSD / Pi-Star DMR hotspot stack (`MMDVMHost`, `DMRGateway`, `nginx`, `php-fpm`, `WPSD-Dashboard`, `hostapd`, `dnsmasq`, `pistar-watchdog`) in one ~10.7 MB static executable using ~12–18 MB RAM.
 
 ### Core Design Constraints
-- **Zero external Go dependencies**: Go stdlib + Linux syscalls only (`go.mod` has no `require` block).
+- **One external Go dependency**: `github.com/eclipse/paho.mqtt.golang` (MQTT, used under its EDL-1.0 licence) and what it needs. Everything else is Go stdlib + Linux syscalls. Do not add others without asking.
 - **Offline, zero-CDN Web UI**: HTML/CSS/JS embedded via `embed.FS` in `internal/web/static/`.
 - **Read-only SD Card protection**: Boots Alpine in diskless RAM mode with `/media/mmcblk0p1` mounted `ro`, `/var/log` and `/tmp` in `tmpfs`, and BusyBox `syslogd -t -C256`. Writes briefly `mount -o remount,rw`, run `lbu commit -d`, `sync`, and unconditionally `mount -o remount,ro`.
 - **License**: MonsDVM is GPL-2.0-only (`LICENSE`). Only add code under compatible terms; GPL-3.0-only and Apache-2.0 code are not compatible. `BCH.cpp` of MMDVMHost is non-commercial only: do not port it.
@@ -19,7 +19,7 @@
 | Package | Responsibility |
 |---|---|
 | `cmd/monsdvm` | Single CLI entrypoint (`-config`, `-import-mmdvm`, `-import-dmrgw`, `-import-bmapi`, `-write-config`, `-listen`, `-mock-modem`, `-no-oled`, `-version`, `SIGHUP` reload). |
-| `internal/config` | Unified JSON config + WPSD `/etc/mmdvmhost` & `/etc/dmrgateway` INI importer. `SlotList` custom JSON type marshals `[1,2]` and accepts legacy base64 `"AQI="`. |
+| `internal/config` | Unified JSON config + WPSD `/etc/mmdvmhost` & `/etc/dmrgateway` INI importer. `SlotList` custom JSON type marshals `[1,2]` and accepts legacy base64 `"AQI="`. `profiles.go`: the active profile is the main file, the others are complete files `profiles/<id>.json` next to it (no index); `device.go`: `KeepDevice` is what profiles share (login, Wi-Fi, flasher, telemetry, remote management). |
 | `internal/model` | Shared domain structs (`DMRFrame`, `SlotActivity` with `SrcCountry`/`DstName`, `LastHeardEntry`, `ModemStatus` with `Slot1`/`Slot2`, `NetworkStatus`, `SystemStatus`, `EventBus`). |
 | `internal/modem` | Pure-Go Linux `termios` UART driver, MMDVM v1/v2 serial protocol, auto-`ModeDMR` before `WriteDMRStart(true)` (Duplex) and TX/RX (Simplex), `ProbePort`/`DetectModems`, satellite-band NAK diagnostics. |
 | `internal/dmr` | Full Duplex TS1/TS2 + Simplex DMR RF/Net controller, ETSI TS 102 361 FEC, Talker Alias (7-bit/ISO-8/UTF-8/UTF-16), Duplex BS wakeup on TS1 & TS2, Simplex TS1 hardware bridging (`DATA2` → `slots[0]`), `RefreshNames()` async startup backfill. |
@@ -35,12 +35,16 @@
 | `internal/brandmeister` | BrandMeister API v2 Self-Care (`profile`, link/drop static, drop dynamic, drop QSO, favorites, `/etc/bmapi.key`). Transparently maps user's TS1/TS2 choice to BM's wire `slot=0` on Simplex and calls `dropCallRoute` when dropping static/dynamic TGs so in-progress QSOs stop immediately. |
 | `internal/tgif` | TGIF Self-Care client + live UDP gateway fallback + HTTP+DMRD link/unlink. |
 | `internal/wifi` | Station Wi-Fi manager (`wpa_supplicant.conf`, `wpa_cli`/`iw`) + zero-dependency **Auto-AP Captive Portal** using Alpine's built-in `wpa_supplicant` `mode=2` SoftAP + pure-Go RFC 2131 DHCPv4 (`dhcp.go`, RFC 8910 Option 114) + pure-Go RFC 1035 wildcard DNS (`dns.go`) + background watchdog (`ap.go`). |
+| `internal/device` | The hotspot's identity for MQTT servers: ID from the serial number or MAC address, secret in `device.json` (written only when telemetry or remote management is really used), MQTT login and connection options. |
+| `internal/telemetry` | Anonymous statistics, on by default, idle without a server (`docs/telemetry.md`). `Report` lists every field; `TestNothingPersonalIsSent` guards it. |
+| `internal/remote` | Remote management through MQTT, off by default: sessions, replay protection, one request at a time. Keeps running while the engine restarts. `internal/securelink` has the encryption and pairing code. `internal/engine/link.go` connects both to the engine. |
+| `internal/mqtttest` | Small MQTT server for tests; not in the program. |
 | `internal/flasher` | Wraps `stm32flash` with WPSD GPIO 20/21 BOOT0/NRST sequence, swapped-polarity fallback, Linux `gpiochip*` base offset detection, `.bin`/`.hex` validation, live SSE progress. |
 | `internal/hardware` | 53 Pi-Star/WPSD board presets (Simplex & Duplex) + 8 LCD/OLED presets, firmware auto-matching, per-board default LCD with override. |
 | `internal/persist` | Detects `alpine-ram-ro` / `root-ro` / `rw`; `WithWrite(fn)` unlocks `remount,rw` before running `fn()`, runs `lbu commit -d`, syncs, and unconditionally relocks `remount,ro`. |
 | `internal/sysinfo` | Host telemetry (IP, CPU temp, system RAM, process memory (RSS) MB, loadavg, uptime). |
-| `internal/engine` | Coordinates all subsystems; dedicated 5ms real-time RF goroutine isolated from 150ms I2C OLED ticks and disk/network I/O. `arbiter.go` decides which mode has the modem (hang times `rf_hang`/`net_hang`); with only DMR enabled it is not used and the modem stays in DMR mode. |
-| `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = tabs Dashboard, Self-Care, Settings (Station, Radio, Networks, Wi-Fi, Display, General, Advanced JSON editor) and System (Logs, Maintenance, Firmware), linked as `#tab/section`; rewrite rules are edited only in Advanced, and `config.NetworkPresets()` holds the WPSD-compatible prefixes (BM none, SystemX 4, TGIF 5, FreeDMR 8, other 9); `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
+| `internal/engine` | Coordinates all subsystems; dedicated 5ms real-time RF goroutine isolated from 150ms I2C OLED ticks and disk/network I/O. `arbiter.go` decides which mode has the modem (hang times `rf_hang`/`net_hang`); with only DMR enabled it is not used and the modem stays in DMR mode. `profiles.go`: create, switch, rename and delete profiles. |
+| `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = tabs Dashboard, Self-Care, Settings (Station, Radio, Networks, Wi-Fi, Display, General, Telemetry & remote, Advanced JSON editor) and System (Logs, Maintenance, Firmware), linked as `#tab/section`; rewrite rules are edited only in Advanced, and `config.NetworkPresets()` holds the WPSD-compatible prefixes (BM none, SystemX 4, TGIF 5, FreeDMR 8, other 9); profiles in Settings → Profiles and the drop-down next to the tabs (`profiles.go`, `static/profiles.js`; the API is in `docs/remote-protocol.md`); `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
 | `alpine/` | Diskless Alpine 3.25.1 `armhf` Raspberry Pi Zero W image builder (`build-sd-image.sh`, `usercfg.txt`, `cmdline.txt`, `init.d/monsdvm`). |
 
 ---
@@ -49,7 +53,7 @@
 
 1. **Go `[]uint8` JSON Base64 Trap**: Never use raw `[]uint8` in JSON config structs — Go encodes it as base64 (`"AQI="`) instead of `[1,2]`. Always use `config.SlotList` (`MarshalJSON` → JSON int array; `UnmarshalJSON` → array or legacy base64).
 2. **DOM `e.currentTarget` After `await`**: Always capture `const btn = e.currentTarget` *before* `await confirmModal(...)` or any `await`, because browsers clear `e.currentTarget` to `null` once synchronous event dispatch ends.
-3. **Mutex Re-Entry in `Engine`**: Never fire `Engine` state-change callbacks from inside `initFeatureManagersLocked` (which holds `e.mu.Lock()`). `APController.UpdateConfig` must NOT invoke `onStateChange`.
+3. **Mutex Re-Entry in `Engine`**: Never fire `Engine` state-change callbacks from inside `initFeatureManagersLocked` (which holds `e.mu.Lock()`). `APController.UpdateConfig` must NOT invoke `onStateChange`. Whatever changes the configuration holds `Engine.cfgMu` from reading the old one until the new one is saved, otherwise a slow save can put one profile's settings into another. Take it before every other lock, and replace `e.cfg` instead of changing it in place.
 4. **Pi Zero W 5ms RT Loop Isolation**: Never perform I2C OLED flushes or disk I/O on the 5ms modem/DMR goroutine; gate RF ticks on `m.IsOpen()` (not `Connected`), clamp per-tick elapsed to 100ms, and keep modem `inactivityMs = 5000`.
 5. **Pi Zero W Boot Contention**: Parsing 320k `DMRIds.dat` takes ~20s on single-core ARMv6. Give `tglist` HTTP client `TLSHandshakeTimeout: 30s` + boot retries, and call `dmrCtrl.RefreshNames()` after both `dmrid.Load()` and `tglist` complete to backfill any in-flight QSO.
 6. **MMDVM_HS Hardware & Firmware Quirks**:
@@ -76,6 +80,11 @@
    - Alpine's `openssh-server` has no `scp`; deploy binaries by streaming `gzip` over `ssh` (`gunzip -c > /tmp/monsdvm.new && ...`).
    - Alpine's `wpa_supplicant v2.12.2` includes `CONFIG_AP` (`mode=2`), enabling SoftAP on Pi Zero W `brcmfmac` with zero extra packages.
 9. **Memory on the Pi Zero W** (`docs/memory.md`): `internal/engine/memory.go` sets Go's GC to 50 % and returns freed memory after the ID list is loaded. If audio gets choppy or the CPU load rises, first try `general.gc_percent: 100` (the old behaviour). Compare hotspots over minutes: single readings differ by 10 MB or more.
+10. **Telemetry and remote management** (`docs/remote-protocol.md` is the contract with two other repositories; change that file first):
+   - `web/remote.go` `remoteRoutes` is the complete list of what a console may do. It is compared by registered route pattern, not by text. Remote handlers check `isRemote(r)`; config writes go through `keepLocal` (`config.KeepDevice`, `config.KeepPaths`).
+   - The pairing code and `remote.key` must never reach a log, the config API or a console.
+   - Never put text that a user typed, or a firmware or board name as is, into telemetry.
+   - `Engine.saveConfig` applies telemetry and remote settings before writing to the SD card, so that turning them off works at once, and does not restart the radio for them.
 
 ---
 
@@ -92,6 +101,7 @@ node -e 'const vm=require("vm"), fs=require("fs"); new vm.Script(fs.readFileSync
 
 # Build static ARMv6 binary for Raspberry Pi Zero W
 CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" -o dist/monsdvm-linux-armv6 ./cmd/monsdvm
+# With a built-in MQTT server: make build-rpi0 MQTT_SERVER=mqtts://host:8883
 ```
 
 - **Note**: Loopback HTTP/UDP tests (`internal/brandmeister`, `internal/tgif`, `internal/network`), live SSH deploy, and macOS `hdiutil` `.img` packing require network / DiskArbitration access outside the sandbox.

@@ -41,7 +41,7 @@ func renderIndexHTML() ([]byte, error) {
 			return
 		}
 		h := sha256.New()
-		for _, p := range []string{"static/app.css", "static/modes.js", "static/remote.js", "static/app.js"} {
+		for _, p := range []string{"static/app.css", "static/modes.js", "static/remote.js", "static/profiles.js", "static/app.js"} {
 			if b, err := staticFS.ReadFile(p); err == nil {
 				_, _ = h.Write(b)
 			}
@@ -51,6 +51,7 @@ func renderIndexHTML() ([]byte, error) {
 		html = strings.ReplaceAll(html, `"/static/app.js"`, fmt.Sprintf(`"/static/app.js?v=%s"`, ver))
 		html = strings.ReplaceAll(html, `"/static/modes.js"`, fmt.Sprintf(`"/static/modes.js?v=%s"`, ver))
 		html = strings.ReplaceAll(html, `"/static/remote.js"`, fmt.Sprintf(`"/static/remote.js?v=%s"`, ver))
+		html = strings.ReplaceAll(html, `"/static/profiles.js"`, fmt.Sprintf(`"/static/profiles.js?v=%s"`, ver))
 		indexHTMLData = []byte(html)
 	})
 	if loadErr != nil {
@@ -71,6 +72,8 @@ var ErrNotFound = errors.New("not found")
 type Backend interface {
 	Status() model.FullStatus
 	Config() *config.Config
+	// SaveConfig refuses a configuration that names another profile than the
+	// active one, and ignores a changed profile name.
 	SaveConfig(cfg *config.Config) error
 	OLEDSnapshot() [1024]byte
 	RecentLogs(limit int) []model.LogEntry
@@ -110,7 +113,7 @@ type Server struct {
 	loginDelay        time.Duration // pause after a wrong password
 	auth              authState
 	publicStreams     atomic.Int32
-	saveMu            sync.Mutex // held while the configuration is read, changed and saved
+	saveMu            sync.Mutex // held from reading the login and secrets until they are saved
 
 	mu       sync.Mutex
 	httpSrv  *http.Server
@@ -255,6 +258,7 @@ func (s *Server) buildRouter() http.Handler {
 
 	s.registerExtensionRoutes(mux)
 	s.registerLinkRoutes(mux)
+	s.registerProfileRoutes(mux)
 
 	return s.securityHeaders(s.captivePortalMiddleware(rejectCrossSiteWrites(s.requireLogin(mux))))
 }
@@ -521,6 +525,10 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 
 	// Preserve existing secrets if redacted placeholders were submitted.
 	existing := s.backend.Config()
+	if err := useActiveProfile(&cfg, existing); err != nil {
+		writeError(w, errorStatus(err), err.Error())
+		return
+	}
 	if isRemote(r) {
 		keepLocal(&cfg, existing)
 	}
@@ -540,7 +548,7 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	cfg.Normalize()
 
 	if err := s.backend.SaveConfig(&cfg); err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("save config: %v", err))
+		writeError(w, errorStatus(err), fmt.Sprintf("save config: %v", err))
 		return
 	}
 

@@ -55,13 +55,22 @@ func (e *Engine) StartLink(ctx context.Context, h http.Handler) {
 	e.link.remote.Handler = h
 	go e.link.telemetry.Run(ctx)
 	go func() {
-		if cfg := e.Config(); cfg.Remote.Enable && !validRemoteKey(cfg.Remote.Key) { // the file was edited by hand
-			if err := e.SaveConfig(cfg); err != nil {
-				e.logf("ERROR", "remote", "Remote: could not save a new pairing code: %v", err)
-			}
+		if err := e.repairRemoteKey(); err != nil {
+			e.logf("ERROR", "remote", "Remote: could not save a new pairing code: %v", err)
 		}
 		e.link.remote.Run(ctx)
 	}()
+}
+
+// repairRemoteKey makes a pairing secret if the file was edited by hand and has
+// none.
+func (e *Engine) repairRemoteKey() error {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
+	if cfg := e.Config(); cfg.Remote.Enable && !validRemoteKey(cfg.Remote.Key) {
+		return e.saveConfig(cfg)
+	}
+	return nil
 }
 
 // linkChanged makes telemetry and remote management look at the configuration.
@@ -96,7 +105,7 @@ func (e *Engine) telemetryReport(id string) telemetry.Report {
 	in := telemetry.Input{
 		ID: id, Version: e.opts.Version, Config: e.Config(),
 		Monitor:  strings.HasPrefix(e.screen.State(), "showing"),
-		Profiles: 1,
+		Profiles: len(e.profileIDs()),
 		Counters: &e.link.counters,
 	}
 	if m != nil {
@@ -148,9 +157,11 @@ func (e *Engine) RemoteStatus() web.RemoteStatus {
 
 // NewRemoteKey replaces the pairing secret, which locks out all consoles.
 func (e *Engine) NewRemoteKey() error {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
 	cfg := e.Config()
 	cfg.Remote.Key = securelink.NewSecret()
-	if err := e.SaveConfig(cfg); err != nil {
+	if err := e.saveConfig(cfg); err != nil {
 		return err
 	}
 	e.logf("INFO", "remote", "Remote: made a new pairing code; consoles with the old one are locked out")

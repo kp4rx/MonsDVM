@@ -479,29 +479,27 @@ func (e *Engine) WiFiAPUpdateConfig(apCfg wifi.APConfig) (wifi.APStatus, error) 
 		return wifi.APStatus{}, err
 	}
 
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
 	ap := e.wifiAPController()
 	if err := ap.UpdateConfig(norm); err != nil {
 		return wifi.APStatus{}, err
 	}
 
 	e.mu.Lock()
-	e.cfg.WiFi.APEnable = config.BoolPtr(norm.Enabled)
-	e.cfg.WiFi.APSSID = norm.SSID
-	e.cfg.WiFi.APPassword = norm.Password
-	e.cfg.WiFi.APChannel = norm.Channel
-	e.cfg.WiFi.APIP = norm.IP
-	e.cfg.WiFi.APTimeoutSec = norm.TimeoutSec
-	e.cfg.WiFi.APRetryIntervalSec = norm.RetryIntervalSec
-	cfgCopy := e.cloneConfigLocked()
-	cfgPath := e.opts.ConfigPath
+	cfg := e.cloneConfigLocked()
+	cfg.WiFi.APEnable = config.BoolPtr(norm.Enabled)
+	cfg.WiFi.APSSID = norm.SSID
+	cfg.WiFi.APPassword = norm.Password
+	cfg.WiFi.APChannel = norm.Channel
+	cfg.WiFi.APIP = norm.IP
+	cfg.WiFi.APTimeoutSec = norm.TimeoutSec
+	cfg.WiFi.APRetryIntervalSec = norm.RetryIntervalSec
+	e.cfg = cfg
 	e.mu.Unlock()
 
-	if cfgPath != "" {
-		if err := persist.WithWrite(func() error {
-			return config.SaveJSON(cfgPath, cfgCopy)
-		}); err != nil {
-			e.logf("WARN", "persist", "Setup AP settings applied in RAM but SD commit failed: %v", err)
-		}
+	if err := e.writeConfig(cfg); err != nil {
+		e.logf("WARN", "persist", "Setup AP settings applied in RAM but SD commit failed: %v", err)
 	}
 
 	e.logf("INFO", "wifi-ap", "Updated Setup AP config (enabled=%v ssid=%q ch=%d ip=%s timeout=%ds)",
@@ -709,6 +707,8 @@ func (e *Engine) HardwarePresets() web.HardwarePresetsResponse {
 }
 
 func (e *Engine) ApplyHardware(req web.ApplyHardwareRequest) (hardware.BoardPreset, *hardware.DisplayPreset, error) {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
 	e.mu.RLock()
 	cfg := e.cloneConfigLocked()
 	e.mu.RUnlock()
@@ -741,7 +741,7 @@ func (e *Engine) ApplyHardware(req web.ApplyHardwareRequest) (hardware.BoardPres
 		appliedDisp = &dp
 	}
 
-	if err := e.SaveConfig(cfg); err != nil {
+	if err := e.saveConfig(cfg); err != nil {
 		return hardware.BoardPreset{}, nil, err
 	}
 	e.logf("INFO", "hardware", "Applied hardware preset board=%q display=%q (duplex=%v port=%s speed=%d)",

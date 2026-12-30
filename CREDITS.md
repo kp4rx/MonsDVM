@@ -7,7 +7,7 @@ Last checked against upstream: 2026-12-30.
 
 ## 1. Code ported into MonsDVM
 
-MonsDVM imports no third-party Go modules, but parts of it are Go translations of GPL-licensed C++.
+Parts of MonsDVM are Go translations of GPL-licensed C++. The Go modules it imports are in section 2.
 
 ### MMDVMHost (G4KLX)
 
@@ -104,6 +104,14 @@ Full text: [`LICENSES/GPL-2.0.txt`](LICENSES/GPL-2.0.txt).
 | Go standard library and runtime, © The Go Authors, <https://go.dev> | BSD-3-Clause, [`LICENSES/Go-BSD-3-Clause.txt`](LICENSES/Go-BSD-3-Clause.txt) |
 | [Go fonts](https://go.dev/blog/go-fonts) (`internal/screen/fonts`), © 2016 Bigelow & Holmes Inc. | BSD-3-Clause, [`LICENSES/Go-Fonts-BSD-3-Clause.txt`](LICENSES/Go-Fonts-BSD-3-Clause.txt) |
 | [flag-icons](https://github.com/lipis/flag-icons) 7.10.0 (`internal/screen/flags`), © 2013 Panayiotis Lipiridis. The two-letter 4x3 SVG flags converted to 64×48 PNG; `ac.png` is its `sh-ac` | MIT, [`LICENSES/flag-icons-MIT.txt`](LICENSES/flag-icons-MIT.txt) |
+
+Go modules, needed for MQTT (telemetry and remote management):
+
+| Module | Licence |
+|---|---|
+| [Eclipse Paho MQTT Go client](https://github.com/eclipse/paho.mqtt.golang) 1.5.2, © the Eclipse Paho contributors | EPL-2.0 or EDL-1.0 (BSD-3-Clause). MonsDVM uses it under EDL-1.0, which is compatible with GPL-2.0: [`LICENSES/Paho-MQTT-EDL-1.0.txt`](LICENSES/Paho-MQTT-EDL-1.0.txt) |
+| [Gorilla WebSocket](https://github.com/gorilla/websocket) 1.5.3, © 2013 The Gorilla WebSocket Authors (part of Paho, not used by MonsDVM) | BSD-2-Clause, [`LICENSES/gorilla-websocket-BSD-2-Clause.txt`](LICENSES/gorilla-websocket-BSD-2-Clause.txt) |
+| [golang.org/x/net](https://pkg.go.dev/golang.org/x/net) 0.55.0 and [golang.org/x/sync](https://pkg.go.dev/golang.org/x/sync) 0.19.0, © The Go Authors | BSD-3-Clause, [`LICENSES/Go-BSD-3-Clause.txt`](LICENSES/Go-BSD-3-Clause.txt) |
 
 The web interface uses no third-party JavaScript, CSS, fonts or images.
 

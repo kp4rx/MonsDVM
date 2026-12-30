@@ -217,6 +217,8 @@ type SystemStatus struct {
 	Hostname    string  `json:"hostname"`
 	Callsign    string  `json:"callsign"`
 	DMRId       uint32  `json:"dmr_id"`
+	Profile     string  `json:"profile"` // name of the active profile
+	ProfileID   string  `json:"profile_id,omitempty"`
 	Version     string  `json:"version"`
 	IPAddress   string  `json:"ip_address"`
 	Interface   string  `json:"interface"`
