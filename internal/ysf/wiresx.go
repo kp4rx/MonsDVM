@@ -146,7 +146,7 @@ func (h *Handler) wiresFrame(body []byte, f *fich) {
 	}
 	r, ok := parseWires(cmd[:])
 	if !ok {
-		h.logf("DEBUG", "YSF: unknown Wires-X command % X", cmd[:end+1])
+		h.logf("DEBUG", "YSF: unknown Wires-X command of %d bytes", end+1)
 		return
 	}
 	r.source = clean(h.rfPayload.source)
@@ -234,7 +234,7 @@ func (h *Handler) runWires(ctx context.Context) {
 
 // wiresRequest acts on a command and returns what makes the reply.
 func (h *Handler) wiresRequest(r wiresRequest) func() [][]byte {
-	h.d.Logf("DEBUG", "YSF: Wires-X request %d from %s", r.kind, r.source)
+	h.d.Logf("DEBUG", "YSF: Wires-X request %d", r.kind)
 	switch r.kind {
 	case wiresAll:
 		if r.start == 0 {
@@ -267,19 +267,19 @@ func (h *Handler) wiresRequest(r wiresRequest) func() [][]byte {
 		}
 		h.mu.Unlock()
 		if !ok {
-			h.d.Logf("WARN", "YSF: %s asked for the unknown reflector %s", r.source, ascii(r.ids[0]))
+			h.d.Logf("WARN", "YSF: a radio asked for the unknown reflector %s", ascii(r.ids[0]))
 			return func() [][]byte {
 				return append(h.stateReply(0x41, '0', nil), h.stateReply(0x41, '2', nil)...)
 			}
 		}
-		h.d.Logf("INFO", "YSF: %s connects to %s", r.source, strings.TrimSpace(e.name))
+		h.d.Logf("RF", "YSF: %s connects to %s", r.source, strings.TrimSpace(e.name))
 		return func() [][]byte { return h.stateReply(0x41, '3', &e) }
 
 	case wiresDisconnect:
 		h.mu.Lock()
 		h.setLink("")
 		h.mu.Unlock()
-		h.d.Logf("INFO", "YSF: %s disconnects", r.source)
+		h.d.Logf("RF", "YSF: %s disconnects", r.source)
 		return func() [][]byte { return h.stateReply(0x41, '2', nil) }
 	}
 

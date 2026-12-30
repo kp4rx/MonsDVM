@@ -399,7 +399,7 @@ func (h *Handler) startRF(state rfState, how string) bool {
 	f := &h.lastFICH
 	source := clean(h.rfPayload.source)
 	if h.selfOnly && !h.ownCallsign(h.rfPayload.source) {
-		h.logf("INFO", "YSF: rejected %s, only %s may use this hotspot", source, h.own)
+		h.logf("RF", "YSF: rejected %s, only %s may use this hotspot", source, h.own)
 		h.rf = rfRejected
 		return false
 	}
@@ -421,7 +421,7 @@ func (h *Handler) startRF(state rfState, how string) bool {
 		Callsign: source, Dst: clean(h.rfDest), Private: f.cm() == cmIndividual,
 		Text: dgText(f.dgID()),
 	}
-	h.logf("INFO", "YSF: RF %s from %s to %s %s", how, source, h.rfCall.Dst, h.rfCall.Text)
+	h.logf("RF", "YSF: RF %s from %s to %s %s", how, source, h.rfCall.Dst, h.rfCall.Text)
 	h.reportRF()
 	return true
 }
@@ -463,7 +463,7 @@ func (h *Handler) endRF(how string) {
 	h.rfCall.Active = false
 	h.reportRF()
 	c := &h.rfCall
-	h.logf("INFO", "YSF: RF %s from %s, %.1f s, BER %.1f%%", how, c.Callsign, c.Seconds, c.BER)
+	h.logf("RF", "YSF: RF %s from %s, %.1f s, BER %.1f%%", how, c.Callsign, c.Seconds, c.BER)
 	h.rf = rfListening
 	h.rfTimeout.stop()
 	h.rfPayload.reset()
@@ -649,7 +649,7 @@ func (h *Handler) netFrame(body []byte, f *fich, keep bool) {
 	source, dest, text := clean(h.netSource), clean(h.netDest), dgText(f.dgID())
 	if source != "" && (!h.netReported || source != c.Callsign || dest != c.Dst || text != c.Text) {
 		if !h.netReported && !h.netOwn {
-			h.logf("INFO", "YSF: network call from %s to %s %s at %s", source, dest, text, h.link.name)
+			h.logf("NET", "YSF: network call from %s to %s %s at %s", source, dest, text, h.link.name)
 		}
 		c.Callsign, c.Dst, c.Text, c.Private = source, dest, text, f.cm() == cmIndividual
 		h.reportNet()
@@ -661,7 +661,7 @@ func (h *Handler) endNet(how string) {
 		h.netCall.Active = false
 		h.reportNet()
 		c := &h.netCall
-		h.logf("INFO", "YSF: network %s from %s, %.1f s, %.0f%% packet loss", how, c.Callsign, c.Seconds, c.Loss)
+		h.logf("NET", "YSF: network %s from %s, %.1f s, %.0f%% packet loss", how, c.Callsign, c.Seconds, c.Loss)
 	}
 	h.netActive, h.netOwn = false, false
 	h.netTimeout.stop()

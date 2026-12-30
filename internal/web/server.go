@@ -317,6 +317,10 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.backend.Status()
+	if isRemote(r) {
+		writeJSON(w, http.StatusOK, newRemoteStatus(st))
+		return
+	}
 	if st.Networks == nil {
 		st.Networks = []model.NetworkStatus{}
 	}
@@ -340,6 +344,10 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	if limit > maxLogLimit {
 		limit = maxLogLimit
+	}
+	if isRemote(r) {
+		writeJSON(w, http.StatusOK, remoteLogs(s.backend.RecentLogs(maxLogLimit), limit))
+		return
 	}
 	logs := s.backend.RecentLogs(limit)
 	if logs == nil {

@@ -100,6 +100,9 @@ type Engine struct {
 
 	logMu   sync.RWMutex
 	logRing []model.LogEntry
+
+	recentMu sync.Mutex
+	recent   [2]model.RecentCalls // the entries are never changed
 }
 
 // Compile-time check that *Engine implements web.Backend.
@@ -147,6 +150,20 @@ func logRank(level string) int32 {
 		return 3
 	}
 	return 1
+}
+
+// noteCall remembers the last calls of each timeslot.
+func (e *Engine) noteCall(lh model.LastHeardEntry) {
+	if lh.Slot < 1 || lh.Slot > 2 {
+		return
+	}
+	e.recentMu.Lock()
+	defer e.recentMu.Unlock()
+	r := &e.recent[lh.Slot-1]
+	r.Last = &lh
+	if lh.Direction == model.DirRF {
+		r.LastRF = &lh
+	}
 }
 
 func (e *Engine) logf(level, source, format string, args ...any) {
@@ -506,6 +523,7 @@ func (e *Engine) runLoops(
 			case "last_heard":
 				if lh, ok := ev.Data.(model.LastHeardEntry); ok && !lh.Active {
 					e.link.countCall(lh.Direction)
+					e.noteCall(lh)
 					if lh.Mode != "" {
 						e.logf(string(lh.Direction), strings.ToLower(lh.Mode), "%s (%d) -> %s %d [%s] %.1fs loss=%.0f%% BER=%.1f%%",
 							lh.SrcCallsign, lh.SrcID, lh.DstText, lh.DstID, lh.Network, lh.DurationSec, lh.LossPercent, lh.BERPercent)
@@ -784,6 +802,22 @@ func (e *Engine) Status() model.FullStatus {
 		slots = dmrCtrl.Slots()
 		lh = dmrCtrl.LastHeard()
 	}
+	e.recentMu.Lock()
+	recent := e.recent
+	e.recentMu.Unlock()
+	if tgMgr != nil {
+		for i := range recent {
+			if recent[i].Last == nil {
+				continue
+			}
+			c := *recent[i].Last
+			c.DstShown = tgMgr.WithoutPrefix(calledFrom(c.Direction, c.Network), c.Slot, c.DstID, c.FLCO == "Private")
+			if c.DstName == "" && c.DstID != 0 {
+				c.DstName = tgMgr.Resolve(c.Network, c.Slot, c.DstID)
+			}
+			recent[i].Last = &c
+		}
+	}
 	var nets []model.NetworkStatus
 	if gw != nil {
 		nets = gw.Statuses()
@@ -854,6 +888,7 @@ func (e *Engine) Status() model.FullStatus {
 		Networks:  nets,
 		LastHeard: lh,
 		Modes:     modeStatuses(modes, m),
+		Recent:    recent,
 	}
 }
 

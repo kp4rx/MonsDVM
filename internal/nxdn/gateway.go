@@ -507,12 +507,12 @@ func (s *session) switchTo(tg uint16) {
 		return
 	}
 	if _, ok := g.find(tg); ok {
-		g.d.Logf("INFO", "NXDN: %d switches to talkgroup %d", s.src, tg)
+		g.d.Logf("RF", "NXDN: %d switches to talkgroup %d", s.src, tg)
 		g.touch()
 		s.linkTo(tg)
 		return
 	}
-	g.d.Logf("WARN", "NXDN: there is no reflector for talkgroup %d, called by %d", tg, s.src)
+	g.d.Logf("WARN", "NXDN: there is no reflector for talkgroup %d, called by a radio", tg)
 	g.mu.Lock()
 	home := g.home
 	g.mu.Unlock()

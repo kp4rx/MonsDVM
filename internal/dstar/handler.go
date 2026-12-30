@@ -333,7 +333,7 @@ func (h *Handler) Clock(ms uint32) {
 		h.rfLost()
 	}
 	if h.rf.timeout.tick(t) {
-		h.deps.Logf("WARN", "D-Star: %s has been talking too long", h.rf.call.Callsign)
+		h.deps.Logf("WARN", "D-Star: the radio has been talking too long")
 		h.sendEndRF()
 		h.rf.timedOut = true
 	}
@@ -444,13 +444,13 @@ func (h *Handler) startRF(hdr header, late bool) bool {
 	}
 	switch {
 	case !hdr.isRepeater():
-		h.deps.Logf("INFO", "D-Star: %s is not using a repeater setting (RPT1)", my)
+		h.deps.Logf("RF", "D-Star: %s is not using a repeater setting (RPT1)", my)
 		return refuse(rfInvalid)
 	case hdr.rpt1() != h.callsign:
-		h.deps.Logf("INFO", "D-Star: %s called RPT1 %q, this station is %q", my, printable(hdr.rpt1()), h.callsign)
+		h.deps.Logf("RF", "D-Star: %s called RPT1 %q, this station is %q", my, printable(hdr.rpt1()), h.callsign)
 		return refuse(rfInvalid)
 	case h.selfOnly && hdr.my1()[:7] != h.callsign[:7]:
-		h.deps.Logf("INFO", "D-Star: %s may not use this station", my)
+		h.deps.Logf("RF", "D-Star: %s may not use this station", my)
 		return refuse(rfRejected)
 	}
 
@@ -494,7 +494,7 @@ func (h *Handler) startRF(hdr header, late bool) bool {
 			h.link.send(netFrame{tag: mode.TagHeader, id: r.netID, hdr: hdr})
 		}
 	}
-	h.deps.Logf("INFO", "D-Star: %s calls %s from the radio", my, r.call.Dst)
+	h.deps.Logf("RF", "D-Star: %s calls %s from the radio", my, r.call.Dst)
 	h.reportRF(true)
 	return true
 }
@@ -519,7 +519,7 @@ func (h *Handler) command(hdr *header) {
 	r.toNet = false // all the others are not for the reflector
 	last := your[7]
 	if !h.urcall {
-		h.deps.Logf("INFO", "D-Star: URCALL %q ignored, commands from the radio are off", printable(your))
+		h.deps.Logf("RF", "D-Star: URCALL %q ignored, commands from the radio are off", printable(your))
 		return
 	}
 	switch {
@@ -532,7 +532,7 @@ func (h *Handler) command(hdr *header) {
 	case your == "       I":
 		h.info = infoStatus
 	case your[0] == '/':
-		h.deps.Logf("INFO", "D-Star: calls to a repeater (%s) are not supported", printable(your))
+		h.deps.Logf("RF", "D-Star: calls to a repeater (%s) are not supported", printable(your))
 	case last == 'U':
 		h.link.want(target{}, "")
 		h.info = infoStatus
@@ -563,7 +563,7 @@ func (h *Handler) command(hdr *header) {
 			}
 		})
 	default:
-		h.deps.Logf("INFO", "D-Star: calls to a station (%s) are not supported", printable(your))
+		h.deps.Logf("RF", "D-Star: calls to a station (%s) are not supported", printable(your))
 	}
 }
 
@@ -720,7 +720,7 @@ func (h *Handler) finishRF() {
 	r.look = nil
 	h.reportRF(false)
 	c := &r.call
-	h.deps.Logf("INFO", "D-Star: end of %s from the radio, %.1f s, BER %.1f%%", c.Callsign, c.Seconds, c.BER)
+	h.deps.Logf("RF", "D-Star: end of %s from the radio, %.1f s, BER %.1f%%", c.Callsign, c.Seconds, c.BER)
 }
 
 // endRF ends a transmission and prepares the answer to it.
@@ -854,7 +854,7 @@ func (h *Handler) startNet(f *netFrame) {
 		n.call.Network = i.target.call()
 	}
 	h.pushHeader(hdr)
-	h.deps.Logf("INFO", "D-Star: %s from %s", n.call.Callsign, n.call.Network)
+	h.deps.Logf("NET", "D-Star: %s from %s", n.call.Callsign, n.call.Network)
 	h.reportNet(true)
 }
 
@@ -949,7 +949,7 @@ func (h *Handler) endNet() {
 	n.fill.stop()
 	h.reportNet(false)
 	c := &n.call
-	h.deps.Logf("INFO", "D-Star: end of %s, %.1f s, loss %.0f%%", c.Callsign, c.Seconds, c.Loss)
+	h.deps.Logf("NET", "D-Star: end of %s, %.1f s, loss %.0f%%", c.Callsign, c.Seconds, c.Loss)
 }
 
 func (h *Handler) clockNet(ms int) {
@@ -959,7 +959,7 @@ func (h *Handler) clockNet(ms int) {
 	}
 	n.elapsed += ms
 	if n.timeout.tick(ms) {
-		h.deps.Logf("WARN", "D-Star: %s has been talking too long", n.call.Callsign)
+		h.deps.Logf("WARN", "D-Star: the network has been talking too long")
 		h.push(mode.TagEOT, nil)
 		n.timedOut = true
 	}

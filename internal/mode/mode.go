@@ -158,12 +158,14 @@ const (
 )
 
 // Deps is what a mode gets from the engine. All functions are set, are safe for
-// concurrent use, and Report and Logf return at once.
+// concurrent use, and Report and Logf return at once. Log lines that name a person
+// (callsign, ID, pager) or quote a message have the level "RF" or "NET": those do not
+// go to remote consoles.
 type Deps struct {
 	Config *config.Config // read only
 
 	Report func(Call)
-	Logf   func(level, format string, args ...any) // "DEBUG", "INFO", "WARN", "ERROR"
+	Logf   func(level, format string, args ...any) // "DEBUG", "INFO", "WARN", "ERROR", "RF", "NET"
 	RSSI   func(raw uint16) int                    // dBm
 
 	// Find looks up a reflector by ID, ignoring case.

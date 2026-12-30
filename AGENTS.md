@@ -82,6 +82,7 @@
 9. **Memory on the Pi Zero W** (`docs/memory.md`): `internal/engine/memory.go` sets Go's GC to 50 % and returns freed memory after the ID list is loaded. If audio gets choppy or the CPU load rises, first try `general.gc_percent: 100` (the old behaviour). Compare hotspots over minutes: single readings differ by 10 MB or more.
 10. **Telemetry and remote management** (`docs/remote-protocol.md` is the contract with two other repositories; change that file first):
    - `web/remote.go` `remoteRoutes` is the complete list of what a console may do. It is compared by registered route pattern, not by text. Remote handlers check `isRemote(r)`; config writes go through `keepLocal` (`config.KeepDevice`, `config.KeepPaths`).
+   - Consoles never learn who talks: `web/remote_status.go` makes their status, and log lines that name a person (callsign, ID, pager) or quote a message must have the level `RF` or `NET`, which are not sent.
    - The pairing code and `remote.key` must never reach a log, the config API or a console.
    - The callsign is always in the telemetry report (user decision). Never put other text that a user typed, or a firmware or board name as is, into telemetry.
    - `Engine.saveConfig` applies telemetry and remote settings before writing to the SD card, so that turning them off works at once, and does not restart the radio for them.

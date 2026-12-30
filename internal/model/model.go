@@ -125,6 +125,11 @@ type LastHeardEntry struct {
 // Target returns the destination number to display.
 func (s SlotActivity) Target() uint32 { return target(s.DstShown, s.DstID) }
 
+// Ended returns when a finished call ended.
+func (e LastHeardEntry) Ended() time.Time {
+	return e.Timestamp.Add(time.Duration(e.DurationSec * float64(time.Second)))
+}
+
 // Target returns the destination number to display.
 func (e LastHeardEntry) Target() uint32 { return target(e.DstShown, e.DstID) }
 
@@ -245,6 +250,13 @@ type FullStatus struct {
 	Networks  []NetworkStatus  `json:"networks"`
 	LastHeard []LastHeardEntry `json:"last_heard"`
 	Modes     []ModeStatus     `json:"modes,omitempty"` // enabled modes other than DMR
+	Recent    [2]RecentCalls   `json:"-"`               // by timeslot
+}
+
+// RecentCalls are the last finished calls of a timeslot, nil if there was none.
+// LastHeard may have lost them after many calls on the other timeslot.
+type RecentCalls struct {
+	Last, LastRF *LastHeardEntry
 }
 
 // ModeStatus is the state of a digital mode other than DMR.
@@ -268,7 +280,7 @@ type Page struct {
 // LogEntry represents a structured log line streamed to SSE clients and ring buffer.
 type LogEntry struct {
 	Time    time.Time `json:"time"`
-	Level   string    `json:"level"` // INFO, WARN, ERROR, DEBUG, RF, NET
+	Level   string    `json:"level"` // INFO, WARN, ERROR, DEBUG; RF and NET are about calls and stay on the hotspot
 	Source  string    `json:"source"`
 	Message string    `json:"message"`
 }

@@ -286,17 +286,17 @@ func (h *Handler) startRF(l *lsf, late bool) bool {
 	source, dest := l.source(), l.dest()
 	if can := l.can(); can != h.d.Config.Modes.M17.CAN {
 		if !late {
-			h.logf("INFO", "[M17] Call from %s ignored, its CAN is %d", source, can)
+			h.logf("RF", "[M17] Call from %s ignored, its CAN is %d", source, can)
 		}
 		return false
 	}
 	h.rfState = rfRejected
 	if l.encryption() != encryptionNone {
-		h.logf("INFO", "[M17] Encrypted call from %s to %s rejected", source, dest)
+		h.logf("RF", "[M17] Encrypted call from %s to %s rejected", source, dest)
 		return false
 	}
 	if h.d.Config.Modes.M17.SelfOnly && (h.callsign == "" || !strings.HasPrefix(source, h.callsign)) {
-		h.logf("INFO", "[M17] Call from %s to %s rejected, only %s may transmit", source, dest, h.callsign)
+		h.logf("RF", "[M17] Call from %s to %s rejected, only %s may transmit", source, dest, h.callsign)
 		return false
 	}
 	switch l.dataType() {
@@ -313,7 +313,7 @@ func (h *Handler) startRF(l *lsf, late bool) bool {
 	r.streamID = uint16(1 + rand.IntN(0xFFFE))
 	r.call = mode.Call{Mode: mode.M17, FromRF: true, Active: true, Started: time.Now(),
 		Callsign: firstWord(source), Dst: strings.TrimSpace(dest)}
-	h.logf("INFO", "[M17] RF call from %s to %s", source, dest)
+	h.logf("RF", "[M17] RF call from %s to %s", source, dest)
 	h.makeRepeated(true)
 	if h.duplex {
 		h.queueRF(headerFrame(&r.repeated))
@@ -358,7 +358,7 @@ func (h *Handler) endRF(how string) {
 		h.rf.call.Active = false
 		h.reportRF()
 		c := &h.rf.call
-		h.logf("INFO", "[M17] RF call from %s to %s %s, %.1f s, BER %.1f%%", c.Callsign, c.Dst, how, c.Seconds, c.BER)
+		h.logf("RF", "[M17] RF call from %s to %s %s, %.1f s, BER %.1f%%", c.Callsign, c.Dst, how, c.Seconds, c.BER)
 	}
 	h.rf = rfCall{}
 	h.rfState = rfListening
@@ -472,7 +472,7 @@ func (h *Handler) fromNetwork(p *netPacket) {
 		h.net = netCall{streamID: id, fn: fn&0x7FFF - 1, timeout: timer{limit: h.timeout}, watchdog: timer{limit: netWatchdog}}
 		nc.call = mode.Call{Mode: mode.M17, Active: true, Started: time.Now(),
 			Callsign: firstWord(source), Dst: strings.TrimSpace(dest), Network: p.from}
-		h.logf("INFO", "[M17] Network call from %s to %s", source, dest)
+		h.logf("NET", "[M17] Network call from %s to %s", source, dest)
 		h.setNetLSF(&l)
 		h.queueNet(headerFrame(&nc.lsf))
 		h.reportNet()
@@ -527,7 +527,7 @@ func (h *Handler) endNet(how string) {
 		h.net.call.Active = false
 		h.reportNet()
 		c := &h.net.call
-		h.logf("INFO", "[M17] Network call from %s %s, %.1f s, %.0f%% lost", c.Callsign, how, c.Seconds, c.Loss)
+		h.logf("NET", "[M17] Network call from %s %s, %.1f s, %.0f%% lost", c.Callsign, how, c.Seconds, c.Loss)
 	}
 	h.net = netCall{}
 }

@@ -161,7 +161,7 @@ func (h *Handler) setSchedule(line string) {
 func (h *Handler) enqueue(m *message) {
 	c := &h.d.Config.Modes.POCSAG
 	if len(c.WhiteList) > 0 && !slices.Contains(c.WhiteList, m.ric) || slices.Contains(c.BlackList, m.ric) {
-		h.d.Logf("DEBUG", "[POCSAG] Message to %07d left out by the white or black list", m.ric)
+		h.d.Logf("NET", "[POCSAG] Message to %07d left out by the white or black list", m.ric)
 		return
 	}
 	h.mu.Lock()

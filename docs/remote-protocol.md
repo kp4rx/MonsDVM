@@ -128,8 +128,8 @@ Allowed requests (all others: 403):
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/status` | |
-| GET | `/api/logs?limit=200` | |
+| GET | `/api/status` | short form without callers, see below |
+| GET | `/api/logs?limit=200` | without the lines about calls (levels `RF` and `NET`) |
 | GET, PUT | `/api/config` | passwords are masked with `********`; sending the mask keeps the stored one |
 | GET | `/api/network-presets` | |
 | GET, POST | `/api/profiles` | see below |
@@ -149,6 +149,23 @@ Allowed requests (all others: 403):
 
 A remote change cannot touch the login, Wi-Fi, the flasher, telemetry, remote management itself, or file and
 device paths: the hotspot keeps its own values (`config.KeepDevice`, `config.KeepPaths`).
+
+### Status
+
+Remote consoles do not learn who talks. The answer has `system`, `modem`, `networks` and `modes` as on the hotspot's own
+page, no `last_heard`, and always two short `slots`:
+
+```json
+{"slot": 1, "active": false, "mode": "DMR", "direction": "NET", "network": "BrandMeister", "target": "TG 3100", "target_name": "USA",
+ "age_sec": 60, "signal": {"ber": 0.4, "rssi_dbm": -71, "age_sec": 990}}
+```
+
+- It is the running call (`active`) or else the last one. Without any call yet, `direction` is missing.
+- `direction`: `RF` from a radio, `NET` from a network. `age_sec`: since the call began or, if idle, ended.
+- `target` is a talkgroup, `Private call`, or missing in modes whose destination can be a person (D-Star, YSF, M17, POCSAG).
+- `signal` is that of the last call from a radio on this timeslot; `rssi_dbm` is missing if the firmware does not send it.
+- Older hotspots send the full status with callsigns and all log lines. Consoles must drop those parts on arrival
+  and neither show nor store them.
 
 ### Talkgroups API
 

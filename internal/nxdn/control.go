@@ -288,7 +288,7 @@ func (h *Handler) rejected(l *layer3) bool {
 	if !h.selfOnly || l.src() == h.id {
 		return false
 	}
-	h.d.Logf("INFO", "NXDN: ignored ID %d, only %d is allowed", l.src(), h.id)
+	h.d.Logf("RF", "NXDN: ignored ID %d, only %d is allowed", l.src(), h.id)
 	return true
 }
 
@@ -438,7 +438,7 @@ func (h *Handler) startRF(how string) {
 	h.rfTimer.start()
 	h.rfTimedOut = false
 	h.rfCall = newCall(&h.rfL3, true)
-	h.d.Logf("INFO", "NXDN: RF %s from %d to %s%d", how, h.rfCall.SrcID, groupText(h.rfCall.Private), h.rfCall.DstID)
+	h.d.Logf("RF", "NXDN: RF %s from %d to %s%d", how, h.rfCall.SrcID, groupText(h.rfCall.Private), h.rfCall.DstID)
 	h.reportRF(true)
 }
 
@@ -473,7 +473,7 @@ func (h *Handler) endRF(release bool) {
 		if release {
 			how = "signal lost"
 		}
-		h.d.Logf("INFO", "NXDN: RF %s from %d to %s%d, %.1f s, BER %.1f%%, RSSI %d dBm", how,
+		h.d.Logf("RF", "NXDN: RF %s from %d to %s%d, %.1f s, BER %.1f%%, RSSI %d dBm", how,
 			c.SrcID, groupText(c.Private), c.DstID, c.Seconds, c.BER, c.RSSI)
 	}
 	h.rfState = stIdle
@@ -502,7 +502,7 @@ func (h *Handler) rfData(f *frame) bool {
 		}
 		h.rfL3 = l3
 		h.rfState = stData
-		h.d.Logf("INFO", "NXDN: RF data from %d to %s%d", l3.src(), groupText(l3.private()), l3.dst())
+		h.d.Logf("RF", "NXDN: RF data from %d to %s%d", l3.src(), groupText(l3.private()), l3.dst())
 	}
 	if h.rfState != stData {
 		return false
@@ -589,7 +589,7 @@ func (h *Handler) Clock(ms uint32) {
 	h.netTimer.clock(ms)
 	if h.rfTimer.expired() && !h.rfTimedOut {
 		h.rfTimedOut = true
-		h.d.Logf("WARN", "NXDN: RF call from %d has timed out", h.rfCall.SrcID)
+		h.d.Logf("WARN", "NXDN: a call from the radio has timed out")
 	}
 
 	// Collect a few frames, then send one per frame time. The remainder is kept,
@@ -651,7 +651,7 @@ func (h *Handler) netData(n *netFrame, l lich) {
 			return
 		}
 		h.netState = stData
-		h.d.Logf("INFO", "NXDN: network data from %d to %s%d", l3.src(), groupText(l3.private()), l3.dst())
+		h.d.Logf("NET", "NXDN: network data from %d to %s%d", l3.src(), groupText(l3.private()), l3.dst())
 	}
 	if h.netState != stData {
 		return
@@ -752,7 +752,7 @@ func (h *Handler) startNet() {
 	h.jitter = h.jitter[:0]
 	h.netCall = newCall(&h.netL3, false)
 	c := &h.netCall
-	h.d.Logf("INFO", "NXDN: network call from %d to %s%d", c.SrcID, groupText(c.Private), c.DstID)
+	h.d.Logf("NET", "NXDN: network call from %d to %s%d", c.SrcID, groupText(c.Private), c.DstID)
 	h.reportNet(true)
 }
 
@@ -771,7 +771,7 @@ func (h *Handler) endNet() {
 	if h.netState == stAudio {
 		h.reportNet(false)
 		c := &h.netCall
-		h.d.Logf("INFO", "NXDN: network end from %d to %s%d, %.1f s, %.0f%% lost",
+		h.d.Logf("NET", "NXDN: network end from %d to %s%d, %.1f s, %.0f%% lost",
 			c.SrcID, groupText(c.Private), c.DstID, c.Seconds, c.Loss)
 	}
 	h.netState = stIdle

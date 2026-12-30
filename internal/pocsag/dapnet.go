@@ -158,7 +158,7 @@ func (h *Handler) session(ctx context.Context) (loggedIn bool, err error) {
 		case '#':
 			reply = h.receive(line)
 		default:
-			h.d.Logf("DEBUG", "[POCSAG] Unknown message from DAPNET: %q", strings.ReplaceAll(line, h.authKey, "***"))
+			h.d.Logf("DEBUG", "[POCSAG] Unknown message from DAPNET, %d characters", len(line))
 			reply = "-\r\n"
 		}
 		if err := send(reply); err != nil {
@@ -171,7 +171,7 @@ func (h *Handler) session(ctx context.Context) (loggedIn bool, err error) {
 func (h *Handler) receive(line string) string {
 	id, m := parseMessage(line)
 	if m == nil {
-		h.d.Logf("WARN", "[POCSAG] Malformed message from DAPNET: %q", line)
+		h.d.Logf("WARN", "[POCSAG] Malformed message from DAPNET, %d characters", len(line))
 		return fmt.Sprintf("#%02X -\r\n", id)
 	}
 	h.enqueue(m)

@@ -570,7 +570,7 @@ func (g *gateway) fromRadio(p *[netFrame]byte) {
 		return
 	case dst == "UNLINK":
 		if g.target.name != "" {
-			h.d.Logf("INFO", "[M17] Unlinked by %s", decodeCallsign(p[12:]))
+			h.d.Logf("RF", "[M17] Unlinked by %s", decodeCallsign(p[12:]))
 			h.setTarget(target{})
 		}
 		return
@@ -580,11 +580,11 @@ func (g *gateway) fromRadio(p *[netFrame]byte) {
 			return // the link is being made
 		}
 		if _, ok := h.d.Find(mode.KindM17, t.name); ok {
-			h.d.Logf("INFO", "[M17] %s links to %s", decodeCallsign(p[12:]), t)
+			h.d.Logf("RF", "[M17] %s links to %s", decodeCallsign(p[12:]), t)
 			h.setTarget(t)
 		} else {
 			if dst != g.unknown {
-				h.d.Logf("WARN", "[M17] %s asks for the unknown reflector %s", decodeCallsign(p[12:]), t)
+				h.d.Logf("WARN", "[M17] a radio asks for the unknown reflector %s", t)
 			}
 			if g.target.name != "" {
 				h.setTarget(target{})
