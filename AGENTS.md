@@ -75,6 +75,7 @@
    - `/etc/dhcpcd.conf` must use `clientid` (MAC address), not `duid`. The Pi has no clock and `/var/lib/dhcpcd` is in RAM, so a DUID is regenerated at each boot, often one second different, and the router then assigns a new IP.
    - Alpine's `openssh-server` has no `scp`; deploy binaries by streaming `gzip` over `ssh` (`gunzip -c > /tmp/monsdvm.new && ...`).
    - Alpine's `wpa_supplicant v2.12.2` includes `CONFIG_AP` (`mode=2`), enabling SoftAP on Pi Zero W `brcmfmac` with zero extra packages.
+9. **Memory on the Pi Zero W** (`docs/memory.md`): `internal/engine/memory.go` sets Go's GC to 50 % and returns freed memory after the ID list is loaded. If audio gets choppy or the CPU load rises, first try `general.gc_percent: 100` (the old behaviour). Compare hotspots over minutes: single readings differ by 10 MB or more.
 
 ---
 

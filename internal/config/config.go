@@ -33,6 +33,10 @@ type GeneralConfig struct {
 	ID       uint32 `json:"id"`
 	Timeout  int    `json:"timeout"` // Transmit timeout seconds (default 240)
 	Duplex   bool   `json:"duplex"`  // True for dual-hat full duplex
+
+	// Memory cleanup, 20-400: lower uses less memory and more processor.
+	// 0 = automatic (50), 100 = Go's standard behaviour. See docs/memory.md.
+	GCPercent int `json:"gc_percent,omitempty"`
 }
 
 type InfoConfig struct {
@@ -412,6 +416,11 @@ func SaveJSON(path string, cfg *Config) error {
 
 // Normalize fills derived defaults and clamps values to valid ranges.
 func (c *Config) Normalize() {
+	if g := &c.General; g.GCPercent < 0 {
+		g.GCPercent = 0
+	} else if g.GCPercent > 0 {
+		g.GCPercent = min(max(g.GCPercent, 20), 400)
+	}
 	if c.Screen.Theme = strings.ToLower(strings.TrimSpace(c.Screen.Theme)); c.Screen.Theme != "light" {
 		c.Screen.Theme = "dark"
 	}

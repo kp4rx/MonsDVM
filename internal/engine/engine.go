@@ -226,6 +226,8 @@ func (e *Engine) start(parentCtx context.Context) error {
 	e.mu.Unlock()
 	e.logMin.Store(logRank(cfg.Log.Level))
 
+	setMemoryUse(cfg)
+
 	ctx, cancel := context.WithCancel(parentCtx)
 
 	// 1. RSSI mapping
@@ -247,6 +249,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 			}
 			e.logf("INFO", "dmrid", "Loaded %d DMR IDs in %s", lookup.Count(), time.Since(start).Round(time.Millisecond))
 			e.refreshDMRNames()
+			releaseMemory(cfg)
 		}()
 	}
 
@@ -1002,6 +1005,7 @@ func (e *Engine) UpdateDMRIDs(ctx context.Context) (int, error) {
 	e.mu.RLock()
 	lookup := e.dmrIDs
 	url := e.cfg.DMR.DMRIdURL
+	cfg := e.cloneConfigLocked()
 	e.mu.RUnlock()
 	if lookup == nil {
 		return 0, errors.New("DMR ID lookup not initialized")
@@ -1019,6 +1023,7 @@ func (e *Engine) UpdateDMRIDs(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	e.logf("INFO", "dmrid", "Updated DMR ID database: %d records", n)
+	releaseMemory(cfg)
 	return n, nil
 }
 
