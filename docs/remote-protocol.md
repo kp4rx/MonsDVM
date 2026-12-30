@@ -137,11 +137,30 @@ Allowed requests (all others: 403):
 | DELETE | `/api/profiles/{id}` | |
 | POST | `/api/networks/{name}/toggle` | `{"enabled": true}` |
 | POST | `/api/networks/{name}/unlink` | `{"slot": 1}` |
+| GET | `/api/bm/profile` | BrandMeister talkgroups, see below |
+| POST | `/api/bm/static`, `/api/bm/favorites` | `{"slot": 2, "tg": 3100}` links it / saves it as a favorite |
+| DELETE | `/api/bm/static/{slot}/{tg}`, `/api/bm/favorites/{slot}/{tg}` | |
+| POST | `/api/bm/static/drop-all`, `/api/bm/favorites/link-all` | |
+| POST | `/api/bm/drop-dynamic`, `/api/bm/drop-qso` | `{"slot": 2}`; `drop-qso` ends the running call |
+| GET | `/api/tgif/session` | TGIF talkgroups, see below |
+| POST | `/api/tgif/link`, `/api/tgif/unlink` | `{"slot": 2, "tg": 31665}`; `unlink` needs only the slot |
 | POST | `/api/system/restart` | restarts the radio part |
 | POST | `/api/system/power` | only `{"action": "reboot"}` |
 
 A remote change cannot touch the login, Wi-Fi, the flasher, telemetry, remote management itself, or file and
 device paths: the hotspot keeps its own values (`config.KeepDevice`, `config.KeepPaths`).
+
+### Talkgroups API
+
+Hotspots before 2026-12-31 answer 403 to these. The slot is 1 or 2, also on a simplex hotspot. The numbers are those of
+the network, without the prefix that is dialed on the radio.
+
+- `GET /api/bm/profile` → `{"dmr_id": 123456701, "has_api_key": true, "static": [{"talkgroup": 3100, "slot": 2, "name": "USA"}],
+  "dynamic": [{"talkgroup": 91, "slot": 2, "name": "World-wide", "timeout": 1767200000}], "favorites": [{"talkgroup": 3100, "slot": 2,
+  "name": "USA", "linked": true}], "raw": {}}`. `timeout` is the time it ends (Unix seconds) or the seconds left. `raw` is
+  BrandMeister's own answer; consoles should not use it. Without an API key (`web.brandmeister_api_key`), changes answer 428.
+- `GET /api/tgif/session` → `{"dmr_id": 123456701, "found": true, "slot1_tg": 0, "slot2_tg": 31665, "slot2_name": "…"}`.
+  0 and 4000 mean nothing is linked.
 
 ### Profiles API
 

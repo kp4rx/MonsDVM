@@ -109,7 +109,7 @@ func TestRemoteAllowList(t *testing.T) {
 func TestRemoteRoutesMatchTheWebAPI(t *testing.T) {
 	s := NewServer(newMockBackend(), ":0")
 	h := s.RemoteHandler()
-	fill := strings.NewReplacer("{id}", "x", "{name}", "x")
+	fill := strings.NewReplacer("{id}", "x", "{name}", "x", "{slot}", "2", "{tg}", "91")
 	for _, p := range remoteRoutes {
 		method, path, _ := strings.Cut(p, " ")
 		r := httptest.NewRequest(method, fill.Replace(path), nil)

@@ -87,6 +87,18 @@ var remoteRoutes = []string{
 	"DELETE /api/profiles/{id}",
 	"POST /api/networks/{name}/toggle",
 	"POST /api/networks/{name}/unlink",
+	"GET /api/bm/profile",
+	"POST /api/bm/static",
+	"DELETE /api/bm/static/{slot}/{tg}",
+	"POST /api/bm/static/drop-all",
+	"POST /api/bm/drop-dynamic",
+	"POST /api/bm/drop-qso",
+	"POST /api/bm/favorites",
+	"DELETE /api/bm/favorites/{slot}/{tg}",
+	"POST /api/bm/favorites/link-all",
+	"GET /api/tgif/session",
+	"POST /api/tgif/link",
+	"POST /api/tgif/unlink",
 	"POST /api/system/restart",
 	"POST /api/system/power", // only "reboot"
 }
