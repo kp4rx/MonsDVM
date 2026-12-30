@@ -21,6 +21,7 @@ const DefaultMockFirmware = "MMDVM_HS_Dual_Hat-v1.6.3 20240504 14.7456MHz dual A
 // MockTransport is a thread-safe in-memory Transport for unit tests and
 // --mock-modem dry-run mode on hosts without MMDVM hardware.
 type MockTransport struct {
+	enabled     uint8 // modes turned on by the last configuration, 0 = DMR only
 	mu          sync.Mutex
 	closed      bool
 	rxBuf       []byte
@@ -216,11 +217,19 @@ func (m *MockTransport) handleAutoFrameLocked(frame []byte) {
 		if m.TX {
 			flags |= StatusFlagTX
 		}
+		enabled := m.enabled
+		if enabled == 0 {
+			enabled = Cap1DMR
+		}
+		var nxdnSpace uint8
+		if enabled&Cap1NXDN != 0 {
+			nxdnSpace = 10
+		}
 		resp := []byte{
 			FrameStart,
-			11,
+			13,
 			CmdGetStatus,
-			Cap1DMR, // enabled modes
+			enabled,
 			m.Mode,
 			flags,
 			10,          // dstarSpace
@@ -228,10 +237,21 @@ func (m *MockTransport) handleAutoFrameLocked(frame []byte) {
 			m.DMRSpace2, // dmrSpace2
 			10,          // ysfSpace
 			10,          // p25Space
+			nxdnSpace,
+			10, // pocsagSpace
 		}
 		m.rxBuf = append(m.rxBuf, resp...)
 
-	case CmdSetFreq, CmdSetConfig, CmdDMRShortLC, CmdDMRAbort, CmdSendCWID:
+	case CmdSetConfig:
+		if len(frame) >= 5 {
+			m.enabled = frame[4] &^ 0x40
+			if frame[4]&0x40 != 0 {
+				m.enabled |= 0x80 // MMDVM_HS reports M17 with another bit than it takes
+			}
+		}
+		m.rxBuf = append(m.rxBuf, FrameStart, 4, CmdAck, cmd)
+
+	case CmdSetFreq, CmdDMRShortLC, CmdDMRAbort, CmdSendCWID:
 		m.rxBuf = append(m.rxBuf, FrameStart, 4, CmdAck, cmd)
 
 	case CmdSetMode:

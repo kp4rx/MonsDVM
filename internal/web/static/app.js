@@ -1340,7 +1340,7 @@
       return Number.isFinite(n) && n > 0 && n <= 127 ? n : 0x3c;
     };
 
-    const networks = Array.from(document.querySelectorAll(".cfg-net-card")).map((card) => {
+    const networks = Array.from(document.querySelectorAll("#cfg-networks-editor .cfg-net-card")).map((card) => {
       const getVal = (sel) => card.querySelector(sel).value;
       const getChk = (sel) => card.querySelector(sel).checked;
       return {

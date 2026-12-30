@@ -42,7 +42,17 @@ func TestModeFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	// The mock reports room for D-Star, YSF and P25, but none for NXDN.
+	if err := m.Clock(250); err != nil {
+		t.Fatal(err)
+	}
+	_ = m.Clock(10)
+	if missing := m.Unsupported(); len(missing) != 0 {
+		t.Errorf("reported as missing: %v", missing)
+	}
+	// From here on a firmware without NXDN, M17 and POCSAG.
+	mock.mu.Lock()
+	mock.enabled = Cap1DStar | Cap1DMR | Cap1YSF | Cap1P25
+	mock.mu.Unlock()
 	if err := m.Clock(250); err != nil {
 		t.Fatal(err)
 	}

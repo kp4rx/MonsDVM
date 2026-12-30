@@ -138,6 +138,9 @@ func (m *ModesConfig) normalize() {
 	if m.POCSAG.Frequency == 0 {
 		m.POCSAG.Frequency = 439987500
 	}
+	if m.POCSAG.Server == "" {
+		m.POCSAG.Server = "dapnet.afu.rwth-aachen.de"
+	}
 	if m.POCSAG.Port <= 0 || m.POCSAG.Port > 65535 {
 		m.POCSAG.Port = 43434
 	}

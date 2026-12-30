@@ -308,12 +308,14 @@ window.MonsModes = (() => {
     }
     list.forEach((m, i) => {
       const r = box.children[i];
-      r.querySelector(".dot").className = `dot ${m.connected ? "dot-ok" : m.target && m.supported ? "dot-warn" : "dot-muted"}`;
+      r.querySelector(".dot").className = `dot ${m.connected && m.supported ? "dot-ok" : m.target && m.supported ? "dot-warn" : "dot-muted"}`;
       const text = !m.supported ? "The modem's firmware does not support this mode"
         : [m.target || (m.key === "pocsag" ? "" : "Not linked"), m.name && m.name !== m.target ? m.name : "", m.connected ? "" : m.detail].filter(Boolean).join(" · ");
       r.querySelector(".mode-state").textContent = text || (m.connected ? "Connected" : "Not connected");
       const un = r.querySelector(".mode-unlink");
-      if (un) un.hidden = !m.target;
+      if (un) un.hidden = !m.target || !m.supported;
+      const ch = r.querySelector(".mode-choose");
+      if (ch) ch.hidden = !m.supported;
     });
   }
 
@@ -334,7 +336,7 @@ window.MonsModes = (() => {
       btn.disabled = false;
     };
     if (def.lists) {
-      const change = el("button", "btn btn-secondary btn-sm", "Change");
+      const change = el("button", "btn btn-secondary btn-sm mode-choose", "Change");
       change.type = "button";
       const un = el("button", "btn btn-secondary btn-sm mode-unlink", "Disconnect");
       un.type = "button";
