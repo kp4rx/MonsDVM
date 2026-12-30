@@ -13,11 +13,14 @@ import (
 	"monsdvm/internal/config"
 )
 
-const connectTimeout = 30 * time.Second
+const (
+	connectTimeout = 30 * time.Second
+	websocketPath  = "/mqtt" // docs/remote-protocol.md
+)
 
 // ClientOptions prepares a connection to a server. The caller reconnects.
 func (i Identity) ClientOptions(srv config.MQTTServer, clientID string) (*mqtt.ClientOptions, error) {
-	hostPort, useTLS, err := config.ParseMQTTAddress(srv.Address())
+	hostPort, scheme, err := config.ParseMQTTAddress(srv.Address())
 	if err != nil {
 		return nil, err
 	}
@@ -26,10 +29,13 @@ func (i Identity) ClientOptions(srv config.MQTTServer, clientID string) (*mqtt.C
 	if o.Username, o.Password = srv.Username, srv.Password; o.Username == "" {
 		o.Username, o.Password = i.ID, i.Password(hostPort)
 	}
-	if useTLS {
+	o.SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12})
+	switch scheme {
+	case "wss":
+		o.AddBroker("wss://" + hostPort + websocketPath)
+	case "mqtts":
 		o.AddBroker("ssl://" + hostPort)
-		o.SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12})
-	} else {
+	default:
 		o.AddBroker("tcp://" + hostPort)
 	}
 	o.SetProtocolVersion(4) // 3.1.1, without a second attempt with 3.1

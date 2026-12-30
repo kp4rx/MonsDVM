@@ -69,7 +69,7 @@ window.MonsRemote = (() => {
   }
 
   const ago = (t) => new Date(t).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
-  const usual = (part, server) => (server && !(saved[part] || {}).server ? `Leave blank to use ${server}` : "Looks like mqtts://example.org:8883");
+  const usual = (part, server) => (server && !(saved[part] || {}).server ? `Leave blank to use ${server}` : "Looks like wss://example.org or mqtts://example.org:8883");
 
   function showTelemetry(t) {
     const last = t.last_sent ? ` Last sent: ${ago(t.last_sent)}.` : "";

@@ -57,7 +57,7 @@ The first message is sent 2 to 4 minutes after the start or after turning teleme
 every 15 minutes. For each one, the hotspot connects, sends about 1 KB and disconnects. If that fails, it
 tries again after 5 minutes, then less and less often, at most every 2 hours.
 
-The server address looks like `mqtts://host:8883`. With `mqtt://` the connection is not encrypted; use that
+The server address looks like `wss://host` (MQTT through a WebSocket on the usual https port) or `mqtts://host:8883`. With `mqtt://` the connection is not encrypted; use that
 only in your own network. You can run the server yourself (`monsdvm-telemetry`).
 
 The first time it sends something, the hotspot writes a small file `device.json` next to `monsdvm.json`,

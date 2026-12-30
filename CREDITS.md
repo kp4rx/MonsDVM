@@ -110,7 +110,7 @@ Go modules, needed for MQTT (telemetry and remote management):
 | Module | Licence |
 |---|---|
 | [Eclipse Paho MQTT Go client](https://github.com/eclipse/paho.mqtt.golang) 1.5.2, © the Eclipse Paho contributors | EPL-2.0 or EDL-1.0 (BSD-3-Clause). MonsDVM uses it under EDL-1.0, which is compatible with GPL-2.0: [`LICENSES/Paho-MQTT-EDL-1.0.txt`](LICENSES/Paho-MQTT-EDL-1.0.txt) |
-| [Gorilla WebSocket](https://github.com/gorilla/websocket) 1.5.3, © 2013 The Gorilla WebSocket Authors (part of Paho, not used by MonsDVM) | BSD-2-Clause, [`LICENSES/gorilla-websocket-BSD-2-Clause.txt`](LICENSES/gorilla-websocket-BSD-2-Clause.txt) |
+| [Gorilla WebSocket](https://github.com/gorilla/websocket) 1.5.3, © 2013 The Gorilla WebSocket Authors (part of Paho, for `wss://` servers) | BSD-2-Clause, [`LICENSES/gorilla-websocket-BSD-2-Clause.txt`](LICENSES/gorilla-websocket-BSD-2-Clause.txt) |
 | [golang.org/x/net](https://pkg.go.dev/golang.org/x/net) 0.55.0 and [golang.org/x/sync](https://pkg.go.dev/golang.org/x/sync) 0.19.0, © The Go Authors | BSD-3-Clause, [`LICENSES/Go-BSD-3-Clause.txt`](LICENSES/Go-BSD-3-Clause.txt) |
 
 The web interface uses no third-party JavaScript, CSS, fonts or images.

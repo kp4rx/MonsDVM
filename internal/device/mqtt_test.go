@@ -16,6 +16,20 @@ import (
 	"monsdvm/internal/mqtttest"
 )
 
+func TestServerURL(t *testing.T) {
+	id, _ := newIdentity(nil)
+	for in, want := range map[string]string{
+		"wss://A.example":   "wss://a.example:443/mqtt",
+		"mqtts://a.example": "ssl://a.example:8883",
+		"mqtt://a.example":  "tcp://a.example:1883",
+	} {
+		o, err := id.ClientOptions(config.MQTTServer{Server: in}, "x")
+		if err != nil || len(o.Servers) != 1 || o.Servers[0].String() != want || o.TLSConfig.InsecureSkipVerify {
+			t.Errorf("%s: %v, %v", in, o.Servers, err)
+		}
+	}
+}
+
 // An mqtts:// server needs a certificate that is trusted and names the host.
 func TestTLS(t *testing.T) {
 	b := mqtttest.New(t)

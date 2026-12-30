@@ -8,8 +8,12 @@ Three programs, one repository each:
 | `monsdvm-telemetry` | MQTT server for all hotspots, telemetry storage and its web page |
 | `monsdvm-remote` | remote console: a web interface that manages paired hotspots through the same MQTT server |
 
-This file is the contract between them. MQTT 3.1.1, `mqtts://host:8883` (TLS) or `mqtt://host:1883`
+This file is the contract between them. MQTT 3.1.1, `mqtts://host:8883` (TLS), `wss://host` (TLS and WebSocket, see below) or `mqtt://host:1883`
 for a private network. All payloads are at most 512 KiB.
+
+`wss://host` is for servers behind a web proxy such as Cloudflare, which passes on only https: the usual port is 443, the
+path is always `/mqtt`, the subprotocol `mqtt`, and MQTT goes into binary messages. The proxy decrypts the connection, so
+it can read telemetry and logins, but not remote management, which is encrypted from end to end.
 
 ## Identity
 
@@ -19,7 +23,7 @@ for a private network. All payloads are at most 512 KiB.
   a Pi's serial has only about 32 varying bits, so whoever has an ID can find the serial by trying them all. The ID
   is not a secret and proves nothing.
 - **Device secret**: 32 random bytes made by the hotspot. Its MQTT password for a server is hexadecimal
-  HMAC-SHA256(key = device secret, message = lowercase `host:port` of the server, always with the port, also 8883 or 1883), so one server cannot
+  HMAC-SHA256(key = device secret, message = lowercase `host:port` of the server, always with the port, also 8883, 1883 or 443), so one server cannot
   log in to another one as the hotspot.
 
 ## MQTT accounts

@@ -101,7 +101,7 @@ node -e 'const vm=require("vm"), fs=require("fs"); new vm.Script(fs.readFileSync
 
 # Build static ARMv6 binary for Raspberry Pi Zero W
 CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" -o dist/monsdvm-linux-armv6 ./cmd/monsdvm
-# With a built-in MQTT server: make build-rpi0 MQTT_SERVER=mqtts://host:8883
+# With a built-in MQTT server: make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com
 ```
 
 - **Note**: Loopback HTTP/UDP tests (`internal/brandmeister`, `internal/tgif`, `internal/network`), live SSH deploy, and macOS `hdiutil` `.img` packing require network / DiskArbitration access outside the sandbox.
@@ -111,7 +111,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" 
 
 ## 5. Planned / Future Roadmap Items
 - **Sibling repositories** (Go, next to this one): `monsdvm-telemetry` (MQTT server, statistics, admin page) and `monsdvm-remote` (remote console). `docs/remote-protocol.md` is the contract and its master copy is here; `internal/securelink` is copied to `monsdvm-remote`. Change all three together.
-- **Default server**: `config.DefaultMQTTServer` is empty, so telemetry sends nothing until a public server exists (`make build-rpi0 MQTT_SERVER=mqtts://host:8883`).
+- **Default server**: `config.DefaultMQTTServer` is empty, so a plain `go build` sends no telemetry. The public server is `wss://telemetry.kp4rx.com`; the units and the distributable image are built with it (`make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com`).
 - **Distributable SD image** (goal: no personal settings at all; build it only after everything else is finished). Do not build images before then, and never feed `dist/wpsd-backup` into one.
   1. Clean defaults: no callsign, DMR ID, networks, passwords or location, including `configs/monsdvm.example.json` and tests.
   2. First boot without Wi-Fi starts Setup AP mode and opens the setup page. The transmitter stays off until callsign, DMR ID and frequency are set.

@@ -3,7 +3,7 @@ package config
 // DefaultMQTTServer receives telemetry and carries remote management if the
 // configuration names no other server. Set at build time:
 //
-//	-ldflags "-X monsdvm/internal/config.DefaultMQTTServer=mqtts://host:8883"
+//	-ldflags "-X monsdvm/internal/config.DefaultMQTTServer=wss://host"
 //
 // While it is empty and none is configured, nothing is sent.
 var DefaultMQTTServer = ""
@@ -22,7 +22,7 @@ type ProfileInfo struct {
 
 // MQTTServer is the server for telemetry or remote management.
 type MQTTServer struct {
-	Server string `json:"server"` // "mqtts://host:8883" or "mqtt://host:1883"; "" for DefaultMQTTServer
+	Server string `json:"server"` // "wss://host", "mqtts://host:8883" or "mqtt://host:1883"; "" for DefaultMQTTServer
 	// Only for servers with their own accounts; normally the hotspot's own ID
 	// and secret are used.
 	Username string `json:"username,omitempty"`

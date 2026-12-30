@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseMQTTAddress(t *testing.T) {
 	for in, want := range map[string]string{
@@ -8,6 +11,10 @@ func TestParseMQTTAddress(t *testing.T) {
 		"mqtt://192.0.2.1":               "192.0.2.1:1883",
 		" mqtts://a.example:443 ":        "a.example:443",
 		"mqtt://[2001:db8::1]":           "[2001:db8::1]:1883",
+		"wss://Mqtt.example.org":         "mqtt.example.org:443",
+		"wss://a.example:8443":           "a.example:8443",
+		"wss://a.example/mqtt":           "",
+		"ws://a.example":                 "",
 		"":                               "",
 		"mqtt.example.org":               "",
 		"mqtt.example.org:1883":          "",
@@ -27,12 +34,12 @@ func TestParseMQTTAddress(t *testing.T) {
 		"unix:///var/run/docker.sock":    "",
 		"mqtts://%65xample.org/../../..": "",
 	} {
-		got, tls, err := ParseMQTTAddress(in)
+		got, scheme, err := ParseMQTTAddress(in)
 		if got != want || (err == nil) != (want != "") {
 			t.Errorf("%q: got %q, %v; want %q", in, got, err, want)
 		}
-		if err == nil && tls != (in[:5] == "mqtts" || in[:6] == " mqtts") {
-			t.Errorf("%q: tls=%v", in, tls)
+		if err == nil && !strings.HasPrefix(strings.TrimSpace(in), scheme+"://") {
+			t.Errorf("%q: scheme %q", in, scheme)
 		}
 	}
 }
