@@ -37,7 +37,7 @@ func (s MQTTServer) Address() string {
 	return DefaultMQTTServer
 }
 
-// TelemetryConfig controls the anonymous usage statistics (docs/telemetry.md).
+// TelemetryConfig controls the usage statistics (docs/telemetry.md).
 type TelemetryConfig struct {
 	Enable bool `json:"enable"`
 	MQTTServer

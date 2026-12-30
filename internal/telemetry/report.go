@@ -1,4 +1,4 @@
-// Package telemetry sends anonymous usage statistics to an MQTT server. See
+// Package telemetry sends usage statistics to an MQTT server. See
 // docs/telemetry.md for what is sent and docs/remote-protocol.md for how.
 //
 // SPDX-License-Identifier: GPL-2.0-only

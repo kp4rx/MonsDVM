@@ -1,11 +1,11 @@
 # Telemetry
 
-MonsDVM can send anonymous statistics about the hotspot. They show which hardware, modes and versions
+MonsDVM can send usage statistics about the hotspot. They show which hardware, modes and versions
 are in use and where problems are.
 
 ## Turning it off
 
-Settings → Telemetry & remote → untick **Send anonymous statistics** → Save & Apply. It stops at once.
+Settings → Telemetry & remote → untick **Send usage statistics** → Save & Apply. It stops at once.
 Or set `telemetry.enable` to `false` in `monsdvm.json`.
 
 It is on by default, but nothing is sent while no server is set up. The page says so. A version of

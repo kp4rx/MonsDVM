@@ -36,7 +36,7 @@
 | `internal/tgif` | TGIF Self-Care client + live UDP gateway fallback + HTTP+DMRD link/unlink. |
 | `internal/wifi` | Station Wi-Fi manager (`wpa_supplicant.conf`, `wpa_cli`/`iw`) + zero-dependency **Auto-AP Captive Portal** using Alpine's built-in `wpa_supplicant` `mode=2` SoftAP + pure-Go RFC 2131 DHCPv4 (`dhcp.go`, RFC 8910 Option 114) + pure-Go RFC 1035 wildcard DNS (`dns.go`) + background watchdog (`ap.go`). |
 | `internal/device` | The hotspot's identity for MQTT servers: ID from the serial number or MAC address, secret in `device.json` (written only when telemetry or remote management is really used), MQTT login and connection options. |
-| `internal/telemetry` | Anonymous statistics, on by default, idle without a server (`docs/telemetry.md`). `Report` lists every field; `TestNothingPersonalIsSent` guards it. |
+| `internal/telemetry` | Usage statistics, on by default, idle without a server (`docs/telemetry.md`). `Report` lists every field; `TestNothingPersonalIsSent` guards it. |
 | `internal/remote` | Remote management through MQTT, off by default: sessions, replay protection, one request at a time. Keeps running while the engine restarts. `internal/securelink` has the encryption and pairing code. `internal/engine/link.go` connects both to the engine. |
 | `internal/mqtttest` | Small MQTT server for tests; not in the program. |
 | `internal/flasher` | Wraps `stm32flash` with WPSD GPIO 20/21 BOOT0/NRST sequence, swapped-polarity fallback, Linux `gpiochip*` base offset detection, `.bin`/`.hex` validation, live SSE progress. |
