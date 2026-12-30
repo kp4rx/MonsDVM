@@ -741,21 +741,34 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 	}
 	cfg.Normalize()
 
+	// The monitor output reads its settings every few seconds. Apply them before
+	// writing to the SD card, which can take 20 seconds on a Pi Zero.
+	e.mu.Lock()
+	old := e.cfg
+	screenOnly := e.started && onlyScreenDiffers(old, cfg)
+	if screenOnly {
+		e.cfg = cfg
+	}
+	e.mu.Unlock()
+
 	if e.opts.ConfigPath != "" {
 		if err := persist.WithWrite(func() error {
 			return config.SaveJSON(e.opts.ConfigPath, cfg)
 		}); err != nil {
+			e.mu.Lock()
+			if screenOnly && e.cfg == cfg {
+				e.cfg = old
+			}
+			e.mu.Unlock()
 			return err
 		}
 	}
-
-	e.mu.Lock()
-	if e.started && onlyScreenDiffers(e.cfg, cfg) {
-		e.cfg = cfg // the monitor output reads its settings every few seconds
-		e.mu.Unlock()
+	if screenOnly {
 		e.logf("INFO", "config", "Configuration saved; no restart needed")
 		return nil
 	}
+
+	e.mu.Lock()
 	e.cfg = cfg
 	e.initFeatureManagersLocked(cfg)
 	oled := e.oled

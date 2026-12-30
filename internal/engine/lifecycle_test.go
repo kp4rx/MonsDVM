@@ -214,6 +214,16 @@ func TestMonitorSettingsDoNotRestartRadio(t *testing.T) {
 		t.Errorf("monitor settings not saved: %v", err)
 	}
 
+	// A setting that cannot be saved does not stay in use.
+	path := e.opts.ConfigPath
+	e.opts.ConfigPath = filepath.Join(path, "not-a-folder", "c.json")
+	cfg = e.Config()
+	cfg.Screen.Theme = "dark"
+	if err := e.SaveConfig(cfg); err == nil || e.Config().Screen.Theme != "light" {
+		t.Errorf("failed save: err = %v, theme %q", err, e.Config().Screen.Theme)
+	}
+	e.opts.ConfigPath = path
+
 	cfg = e.Config()
 	cfg.Screen.Theme, cfg.DMR.ColorCode = "dark", 9
 	if err := e.SaveConfig(cfg); err != nil {

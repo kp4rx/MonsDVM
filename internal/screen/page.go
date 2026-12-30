@@ -299,7 +299,7 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 	case s.Active:
 		edge, state = p.t.amber, "NET TX"
 	case known:
-		state = "LISTENING  ·  LAST TALKER"
+		state = "LAST TALKER"
 	}
 	if s.Active {
 		fill = mix(p.t.card, edge, 0.10)

@@ -478,7 +478,7 @@
 
     const isRF = slot.direction === "RF";
     card.dataset.state = last ? "idle" : isRF ? "rf" : "net";
-    stateEl.textContent = last ? "LISTENING · LAST TALKER" : isRF ? "RF RX" : "NET TX";
+    stateEl.textContent = last ? "LAST TALKER" : isRF ? "RF RX" : "NET TX";
 
     if (slot.network) {
       netEl.textContent = slot.network;
