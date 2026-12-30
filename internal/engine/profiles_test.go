@@ -120,7 +120,7 @@ func TestProfileRoundTrip(t *testing.T) {
 	must(t, e.DeleteProfile("field-day"))
 	wantStatus(t, "deleting it twice", e.DeleteProfile("field-day"), 404)
 	wantStatus(t, "using a deleted profile", e.ActivateProfile("field-day"), 404)
-	if n := names(e); n != "Basic" {
+	if n := names(e); n != "Default" {
 		t.Errorf("left over: %s", n)
 	}
 }
@@ -136,7 +136,7 @@ func TestProfileCopyNamesAndOrder(t *testing.T) {
 		_, err := e.CreateProfile(name, "zoo")
 		must(t, err)
 	}
-	if n := names(e); n != "Basic,Alpha,zoo,ZOO!,山田" {
+	if n := names(e); n != "Default,Alpha,zoo,ZOO!,山田" {
 		t.Errorf("order: %s", n)
 	}
 	for _, id := range []string{"profile", "zoo-2"} {
@@ -144,7 +144,7 @@ func TestProfileCopyNamesAndOrder(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	_, err = e.CreateProfile("BASIC", "")
+	_, err = e.CreateProfile("DEFAULT", "")
 	wantStatus(t, "name in use", err, 409)
 	_, err = e.CreateProfile("", "")
 	wantStatus(t, "no name", err, 400)
@@ -189,7 +189,7 @@ func TestDamagedProfileFiles(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "basic.json"), []byte("{old"), 0o600)) // of the active profile
 	must(t, os.WriteFile(filepath.Join(dir, "good.json.tmp"), nil, 0o600))
 	must(t, os.Mkdir(filepath.Join(dir, "folder.json"), 0o700))
-	if n := names(e); n != "Basic,Good" {
+	if n := names(e); n != "Default,Good" {
 		t.Errorf("list: %s", n)
 	}
 	if e.ActivateProfile("bad") == nil || e.activeProfile().ID != "basic" {
@@ -211,7 +211,7 @@ func TestDamagedProfileFiles(t *testing.T) {
 	// The basic profile's file disappears while another one is active.
 	must(t, e.ActivateProfile(p.ID))
 	must(t, os.Remove(filepath.Join(dir, "basic.json")))
-	if n := names(e); n != "Basic,Bad,Good" {
+	if n := names(e); n != "Default,Bad,Good" {
 		t.Errorf("list without the basic file: %s", n)
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "basic.json"), []byte("{oops"), 0o600))
@@ -220,7 +220,7 @@ func TestDamagedProfileFiles(t *testing.T) {
 	}
 	must(t, os.Remove(filepath.Join(dir, "basic.json")))
 	must(t, e.ActivateProfile("basic"))
-	if c := e.Config(); c.General.Callsign != "W1AW" || c.Profile.Name != "Basic" {
+	if c := e.Config(); c.General.Callsign != "W1AW" || c.Profile.Name != "Default" {
 		t.Errorf("restored basic profile: %+v", c)
 	}
 }
@@ -301,7 +301,7 @@ func TestReloadEditedFile(t *testing.T) {
 	if got := e.Config(); got.Profile.ID != "guest" || got.DMR.ColorCode != 6 || got.Web.Password != "edited" {
 		t.Errorf("reloaded: %+v", got)
 	}
-	if n := names(e); n != "Basic,Guest" || onDisk(t, config.ProfilePath(e.opts.ConfigPath, "basic")).DMR.ColorCode != 5 {
+	if n := names(e); n != "Default,Guest" || onDisk(t, config.ProfilePath(e.opts.ConfigPath, "basic")).DMR.ColorCode != 5 {
 		t.Errorf("profiles: %s", n)
 	}
 	must(t, os.WriteFile(e.opts.ConfigPath, []byte("{"), 0o600))
@@ -397,4 +397,23 @@ func TestProfileListHasNoSecrets(t *testing.T) {
 	if strings.Contains(string(raw), "secret") {
 		t.Errorf("leaks: %s", raw)
 	}
+}
+
+func TestNameIsShownOnlyWithOtherProfiles(t *testing.T) {
+	e := profileEngine(t)
+	shown := func(want string, count int) {
+		t.Helper()
+		if v := e.screenView(); v.Status.System.Profile != want || e.Status().System.Profiles != count {
+			t.Errorf("shows %q with %d profiles, want %q with %d", v.Status.System.Profile, e.Status().System.Profiles, want, count)
+		}
+	}
+	shown("", 1)
+	p, err := e.CreateProfile("Field day", "")
+	must(t, err)
+	shown("Default", 2)
+	must(t, e.ActivateProfile(p.ID))
+	shown("Field day", 2)
+	must(t, e.ActivateProfile("basic"))
+	must(t, e.DeleteProfile(p.ID))
+	shown("", 1)
 }

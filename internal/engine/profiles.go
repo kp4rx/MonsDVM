@@ -30,6 +30,26 @@ func (e *Engine) activeProfile() config.ProfileInfo {
 	return e.cfg.Profile
 }
 
+// countProfiles notes how many profiles there are, because the displays name the
+// active one only if there are others. Call it after every change to the files.
+func (e *Engine) countProfiles() {
+	e.profileCount.Store(int32(len(e.profileIDs())))
+	e.mu.RLock()
+	oled, cfg := e.oled, e.cfg
+	e.mu.RUnlock()
+	if oled != nil {
+		oled.SetProfile(e.shownProfile(cfg))
+	}
+}
+
+// shownProfile is the name for the displays, "" if there is only one profile.
+func (e *Engine) shownProfile(cfg *config.Config) string {
+	if e.profileCount.Load() < 2 {
+		return ""
+	}
+	return cfg.Profile.Name
+}
+
 // loadProfile reads a profile other than the active one.
 func (e *Engine) loadProfile(id string) (*config.Config, error) {
 	if !config.ValidProfileID(id) || e.opts.ConfigPath == "" {
@@ -46,7 +66,7 @@ func (e *Engine) loadProfile(id string) (*config.Config, error) {
 	case !errors.Is(err, os.ErrNotExist):
 		return nil, fmt.Errorf("cannot read the profile %s: %w", path, err)
 	case id == config.BasicProfileID:
-		// Someone removed the file. The basic profile always exists.
+		// Someone removed the file. The default profile always exists.
 		return config.NewProfile(e.Config(), config.ProfileInfo{ID: id}), nil
 	}
 	return nil, errNoProfile
@@ -66,7 +86,7 @@ func (e *Engine) profileIDs() map[string]bool {
 	return ids
 }
 
-// allProfiles returns every readable profile, the basic one first, then by
+// allProfiles returns every readable profile, the default one first, then by
 // name. The active one comes from memory; an old file with its ID is ignored.
 func (e *Engine) allProfiles() []*config.Config {
 	active := e.Config()
@@ -221,6 +241,7 @@ func (e *Engine) createProfile(name, copyFrom string, keepPaths bool) (config.Pr
 	if err := e.saveProfile(cfg); err != nil {
 		return none, err
 	}
+	e.countProfiles()
 	e.logf("INFO", "profiles", "Created profile %q", name)
 	return p, nil
 }
@@ -269,7 +290,7 @@ func (e *Engine) DeleteProfile(id string) error {
 	defer e.cfgMu.Unlock()
 	switch id {
 	case config.BasicProfileID:
-		return refuse(http.StatusConflict, "the basic profile cannot be deleted")
+		return refuse(http.StatusConflict, "the default profile cannot be deleted")
 	case e.activeProfile().ID:
 		return refuse(http.StatusConflict, "this profile is in use; switch to another one first")
 	}
@@ -283,6 +304,7 @@ func (e *Engine) DeleteProfile(id string) error {
 	if err := writeKeeping(path, func() error { return os.Remove(path) }); err != nil {
 		return err
 	}
+	e.countProfiles()
 	e.logf("INFO", "profiles", "Deleted profile %s", id)
 	return nil
 }
@@ -317,6 +339,7 @@ func (e *Engine) activateProfile(id string, keepPaths bool) error {
 // It requires cfgMu. The radio changes over first, because writing to the SD
 // card can take 20 seconds on a Pi Zero; if that fails, it changes back.
 func (e *Engine) switchProfile(cfg *config.Config) error {
+	defer e.countProfiles()
 	e.mu.RLock()
 	old := e.cfg
 	e.mu.RUnlock()
@@ -349,6 +372,7 @@ func (e *Engine) switchProfile(cfg *config.Config) error {
 func (e *Engine) ReloadConfig() error {
 	e.cfgMu.Lock()
 	defer e.cfgMu.Unlock()
+	defer e.countProfiles() // someone may also have added or removed files
 	cfg, err := config.LoadJSON(e.opts.ConfigPath)
 	if err != nil {
 		return err

@@ -11,7 +11,7 @@ var DefaultMQTTServer = ""
 // The profile that new profiles take their station data from. It always exists.
 const (
 	BasicProfileID   = "basic"
-	basicProfileName = "Basic"
+	basicProfileName = "Default"
 )
 
 // ProfileInfo tells which profile a configuration belongs to.

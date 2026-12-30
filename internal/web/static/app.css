@@ -217,6 +217,29 @@ a:hover {
 }
 
 .pill-profile { text-transform: none; letter-spacing: 0.02em; }
+.pill-profile select {
+  max-width: 130px;
+  field-sizing: content; /* as wide as the name, where supported */
+  margin: -2px -5px -2px 1px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+/* The header stays on one row: a long firmware name is cut off (see its title). */
+@media (min-width: 1100px) and (max-width: 1480px) {
+  #hdr-modem {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.pill-profile option { background: var(--bg-elev); }
 
 .telemetry-strip {
   display: flex;
@@ -405,27 +428,6 @@ a:hover {
 }
 
 .tabbar-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-
-.profile-quick {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-.profile-quick strong { color: var(--text); }
-.profile-quick select {
-  padding: 4px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-input);
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
 
 /* ==================== LAYOUT & CARDS ==================== */
 .main-wrap {
@@ -1950,7 +1952,6 @@ a:hover {
     row-gap: 0;
   }
   .tablist { flex-shrink: 1; }
-  .profile-quick { margin: 6px 9px 8px auto; }
   .tab {
     padding-inline: 9px;
   }

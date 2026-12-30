@@ -1,5 +1,5 @@
 "use strict";
-// Profiles: the list in the settings, and the name or quick switch in the header.
+// Profiles: the list in the settings, and the quick switch in the header.
 window.MonsProfiles = (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => {
@@ -19,6 +19,7 @@ window.MonsProfiles = (() => {
   // reload() (all settings forms) and settingsProfile() (whose settings they show).
   let app = null;
   let active = { id: "", name: "" };
+  let count = 0; // the name is shown only if there are other profiles
   let list = [];
   let switching = false;
   let warnedFor = "";
@@ -28,14 +29,11 @@ window.MonsProfiles = (() => {
   function renderHeader() {
     if (app.isHome) {
       $("hdr-profile").textContent = `Profile: ${active.name}`;
-      $("hdr-profile").hidden = !active.name;
+      $("hdr-profile").hidden = !active.name || count < 2;
       return;
     }
     const sel = $("hdr-profile-select");
-    $("hdr-profile-box").hidden = !active.name;
-    $("hdr-profile-name").textContent = active.name;
-    $("hdr-profile-name").hidden = list.length > 1;
-    sel.hidden = list.length < 2;
+    $("hdr-profile-box").hidden = list.length < 2;
     if (!switching) {
       sel.replaceChildren(...list.map((p) => new Option(p.name, p.id)));
       sel.value = active.id;
@@ -47,15 +45,19 @@ window.MonsProfiles = (() => {
   function renderFormName() {
     const id = app.settingsProfile();
     const name = !id || id === active.id ? active.name : nameOf(id);
-    document.querySelectorAll("[data-profile-name]").forEach((n) => { n.textContent = name; });
+    document.querySelectorAll("[data-profile-name]").forEach((n) => {
+      n.textContent = name;
+      n.parentElement.hidden = list.length < 2;
+    });
   }
 
   // Called with every status. Another browser or the remote console may have
   // switched the profile.
   function onStatus(sys) {
     const next = { id: sys.profile_id || "", name: sys.profile || "" };
-    const changed = next.id !== active.id || next.name !== active.name;
+    const changed = next.id !== active.id || next.name !== active.name || sys.profiles !== count;
     active = next;
+    count = sys.profiles;
     if (changed) {
       renderHeader();
       if (!app.isHome && !switching) load();
@@ -139,7 +141,7 @@ window.MonsProfiles = (() => {
     const from = $("prof-from");
     const keep = from.value;
     from.replaceChildren(
-      new Option("Basic settings", ""),
+      new Option("Station data of the default profile", ""),
       ...list.map((p) => new Option(`Full copy of ${p.name}`, p.id)),
     );
     from.value = list.some((p) => p.id === keep) ? keep : "";

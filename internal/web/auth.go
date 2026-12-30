@@ -347,7 +347,7 @@ func publicStatus(st model.FullStatus) model.FullStatus {
 		heard = []model.LastHeardEntry{}
 	}
 	return model.FullStatus{
-		System:    model.SystemStatus{Callsign: st.System.Callsign, DMRId: st.System.DMRId, Profile: st.System.Profile},
+		System:    model.SystemStatus{Callsign: st.System.Callsign, DMRId: st.System.DMRId, Profile: st.System.Profile, Profiles: st.System.Profiles},
 		Modem:     publicModem(st.Modem),
 		Slots:     st.Slots,
 		Networks:  []model.NetworkStatus{},

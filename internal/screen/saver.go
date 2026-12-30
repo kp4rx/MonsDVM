@@ -2,6 +2,7 @@ package screen
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -56,29 +57,51 @@ func (p *page) saver(v View, now time.Time) []rect {
 	if !st.Modem.Connected {
 		sub, subCol = "Modem offline", p.t.red
 	}
-	ip := "IP " + st.System.IPAddress
-	if st.System.IPAddress == "" || strings.HasPrefix(st.System.IPAddress, "127.") {
-		ip = "No network connection"
-	}
-	lines := []string{
-		fmt.Sprintf("RX %s MHz", mhz(st.Modem.RXFreqHz)),
-		fmt.Sprintf("TX %s MHz", mhz(st.Modem.TXFreqHz)),
-		strings.TrimSuffix(fmt.Sprintf("CC %d · %s", st.Modem.ColorCode, st.System.Profile), " · "),
-		ip,
+	ip := st.System.IPAddress
+	if ip == "" || strings.HasPrefix(ip, "127.") {
+		ip = "Not connected"
 	}
 
-	big, mid, icon, gap := p.px(60), p.px(24), p.px(92), p.px(22)
+	big, mid, small, icon, gap := p.px(60), p.px(24), p.px(15), p.px(92), p.px(22)
 	logo := icon * 3 / 4 // its width
-	w := logo + gap + max(p.mono.width(call, big), p.regular.width(sub, mid))
-	for _, s := range lines {
-		w = max(w, p.mono.width(s, mid))
+	headW := logo + gap + max(p.mono.width(call, big), p.regular.width(sub, mid))
+	labelW := max(logo+gap, p.bold.width("PROFILE", small)+p.px(14))
+
+	// The table under the callsign. Values are lined up in their own column.
+	type row struct{ label, value string }
+	var rows []row
+	if st.System.Profile != "" {
+		rows = append(rows, row{"PROFILE", st.System.Profile})
+	}
+	rows = append(rows, row{"RX", mhz(st.Modem.RXFreqHz) + " MHz"}, row{"TX", mhz(st.Modem.TXFreqHz) + " MHz"})
+	if len(v.Modes) == 0 || slices.Contains(v.Modes, "DMR") {
+		rows = append(rows, row{"CC", fmt.Sprint(st.Modem.ColorCode)})
+	}
+	if len(v.Modes) > 1 || (len(v.Modes) == 1 && v.Modes[0] != "DMR") {
+		label, line := "MODES", ""
+		for _, m := range v.Modes {
+			next := strings.TrimPrefix(line+" · "+m, " · ")
+			if line != "" && p.mono.width(next, mid) > max(headW-labelW, p.px(355)) {
+				rows = append(rows, row{label, line})
+				label, next = "", m
+			}
+			line = next
+		}
+		rows = append(rows, row{label, line})
+	}
+	rows = append(rows, row{"IP", ip})
+
+	w := headW
+	for _, r := range rows {
+		w = max(w, labelW+p.mono.width(r.value, mid))
 	}
 	w = min(w+p.px(4), c.w)
-	h := min(icon+p.px(20)+len(lines)*p.px(34), c.h)
+	top, step := icon+p.px(26), p.px(34)
+	h := min(top+len(rows)*step, c.h)
 	n := int(now.Sub(p.idleSince) / saverStep)
 	at := rect{bounce(n*p.px(14), c.w-w), bounce(n*p.px(9), c.h-h), w, h}
 
-	key := fmt.Sprint(at, call, sub, lines, v.Light)
+	key := fmt.Sprint(at, call, sub, rows, v.Light)
 	if p.saving && p.drawn["saver"] == key {
 		return nil
 	}
@@ -97,8 +120,11 @@ func (p *page) saver(v View, now time.Time) []rect {
 	x := at.x + logo + gap
 	c.text(p.mono, big, x, at.y+p.px(52), call, text)
 	c.text(p.regular, mid, x, at.y+p.px(86), sub, subCol)
-	for i, s := range lines {
-		c.text(p.mono, mid, at.x, at.y+icon+p.px(20)+i*p.px(34)+p.px(24), fit(p.mono, mid, s, w), soft)
+	c.fill(rect{at.x, at.y + icon + p.px(9), w, max(1, p.px(1))}, mix(soft, 0, 0.55))
+	for i, r := range rows {
+		y := at.y + top + i*step + p.px(24)
+		c.text(p.bold, small, at.x, y, r.label, mix(soft, 0, 0.25))
+		c.text(p.mono, mid, at.x+labelW, y, fit(p.mono, mid, r.value, w-labelW), soft)
 	}
 	return changed
 }

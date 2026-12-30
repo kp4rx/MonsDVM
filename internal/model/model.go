@@ -219,6 +219,7 @@ type SystemStatus struct {
 	DMRId       uint32  `json:"dmr_id"`
 	Profile     string  `json:"profile"` // name of the active profile
 	ProfileID   string  `json:"profile_id,omitempty"`
+	Profiles    int     `json:"profiles"` // how many there are; displays name the active one only if there are others
 	Version     string  `json:"version"`
 	IPAddress   string  `json:"ip_address"`
 	Interface   string  `json:"interface"`

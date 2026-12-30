@@ -25,6 +25,15 @@ var modeKeys = map[mode.ID]string{
 	mode.DStar: "dstar", mode.YSF: "ysf", mode.P25: "p25", mode.NXDN: "nxdn", mode.M17: "m17", mode.POCSAG: "pocsag",
 }
 
+// enabledModes names the modes that are turned on, for the displays.
+func enabledModes(cfg *config.Config) []string {
+	var out []string
+	for _, id := range modem.EnabledModes(cfg) {
+		out = append(out, id.String())
+	}
+	return out
+}
+
 // modeSet is what runs while a mode other than DMR is on.
 type modeSet struct {
 	arb   *arbiter

@@ -31,6 +31,9 @@
           <span class="pill pill-mode" id="hdr-mode">DMR DUPLEX</span>
           <span class="pill pill-cc mono" id="hdr-cc">CC 1</span>
           <span class="pill pill-cc pill-profile" id="hdr-profile" hidden></span>
+          <label class="pill pill-cc pill-profile" id="hdr-profile-box" hidden>Profile:
+            <select id="hdr-profile-select" title="Switch to another profile"></select>
+          </label>
         </div>
         <div class="station-sub mono">
           <span>ID <strong id="hdr-dmrid">—</strong></span>
@@ -84,10 +87,6 @@
       <button type="button" class="tab" role="tab" id="tab-settings" aria-selected="false" aria-controls="panel-settings" tabindex="-1" data-tab="settings">Settings</button>
       <button type="button" class="tab" role="tab" id="tab-system" aria-selected="false" aria-controls="panel-system" tabindex="-1" data-tab="system">System</button>
     </div>
-    <label class="profile-quick" id="hdr-profile-box" hidden>Profile:
-      <strong id="hdr-profile-name"></strong>
-      <select id="hdr-profile-select" title="Switch to another profile"></select>
-    </label>
     <div class="tabbar-meta mono" id="hdr-version">MonsDVM</div>
   </nav>
 
@@ -458,7 +457,7 @@
             </label>
             <button type="submit" class="btn btn-primary" id="prof-create">Create profile</button>
           </form>
-          <p class="hint">Basic settings: callsign, DMR ID, frequencies, hardware and displays of the basic profile, without networks or other modes. You can change everything afterwards.</p>
+          <p class="hint">Station data: callsign, DMR ID, frequencies, hardware and displays of the default profile, without networks or other modes. You can change everything afterwards.</p>
         </article>
       </div>
 

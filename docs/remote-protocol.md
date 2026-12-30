@@ -138,15 +138,15 @@ device paths: the hotspot keeps its own values (`config.KeepDevice`, `config.Kee
 
 ### Profiles API
 
-- `GET /api/profiles` → `{"active": "basic", "profiles": [{"id": "basic", "name": "Basic", "callsign": "N0CALL",
+- `GET /api/profiles` → `{"active": "basic", "profiles": [{"id": "basic", "name": "Default", "callsign": "N0CALL",
   "dmr_id": 1234567, "rx_frequency": 439450000, "tx_frequency": 434450000, "duplex": true, "networks": ["BrandMeister"], "active": true}]}`.
-  `networks` has the enabled ones. The basic profile comes first, then by name.
+  `networks` has the enabled ones. The default profile (its ID is always `basic`) comes first, then by name.
 - `POST /api/profiles` `{"name": "Field day", "copy": ""}` → 201 `{"id": "field-day", "name": "Field day"}`.
-  Without `copy` the new profile takes station, radio, hardware and display settings from the basic
+  Without `copy` the new profile takes station, radio, hardware and display settings from the default
   profile, with no networks and no other modes. With `copy` (a profile ID) it is a full copy.
 - `POST /api/profiles/{id}/activate` → `{"ok": true, "active": "field-day"}`
 - `POST /api/profiles/{id}/rename` `{"name": "…"}` → `{"ok": true}`
-- `DELETE /api/profiles/{id}` → `{"ok": true}`; 409 for the basic and the active profile.
+- `DELETE /api/profiles/{id}` → `{"ok": true}`; 409 for the default and the active profile.
 - `PUT /api/config` carries `profile.id`. If that is not the active profile, the answer is 409 and nothing
   changes, so a page opened before a switch cannot overwrite the other profile.
 

@@ -38,53 +38,43 @@ func savePNG(t *testing.T, name string, buf [BufferSize]byte) {
 	}
 }
 
-func TestProfileNameKeepsOffOtherText(t *testing.T) {
+func TestIdleAndScreensaverLayout(t *testing.T) {
+	all := []string{"DMR", "D-Star", "YSF", "P25", "NXDN", "M17", "POCSAG"}
 	for _, tc := range []struct {
 		file, name string
-		scroll     bool
+		modes      []string
 		cc         uint8
+		scroll     bool
+		names      int // parts of the name on the screensaver
+		bottoms    int // texts taking turns in its last line
 	}{
-		{"basic", "Basic", true, 1}, {"field", "Field day", true, 1},
-		{"long", "WWWWWWWWWWWWWWWWWWWWWWWW", true, 15}, {"long-noscroll", "Summer holiday, Kleinöd.", false, 15},
+		{"one", "", all[:1], 1, true, 1, 1},
+		{"field", "Field day", all[:3], 1, true, 1, 2},
+		{"all", "Summer holiday, Kleinöd.", all, 15, true, 2, 3},
+		{"wide", "WWWWWWWWWWWWWWWWWWWWWWWW", all[2:3], 15, false, 1, 2},
 	} {
 		now := time.Now()
 		o := New(config.OLEDConfig{Enable: true, Scroll: tc.scroll, LogoScreensaver: true}, NopBus{})
 		o.now = func() time.Time { return now }
 		o.lastActivity = now
-		o.SetInfo("KP4RX", 439450000, 434450000, tc.cc, true, "192.168.100.123", "fw")
+		o.SetModes(tc.modes)
+		o.SetInfo("KP4RXX", 439450000, 434450000, tc.cc, true, "192.168.100.123", "fw")
 		o.SetCPUTemp(47)
-		check := func(what string, x0, x1, y0, y1 int, without, with [BufferSize]byte) {
-			t.Helper()
-			a, b, changed := Canvas{Buf: without}, Canvas{Buf: with}, false
-			for y := 0; y < ScreenHeight; y++ {
-				for x := 0; x < ScreenWidth; x++ {
-					if a.GetPixel(x, y) == b.GetPixel(x, y) {
-						continue
-					}
-					changed = true
-					if x < x0 || x >= x1 || y < y0 || y > y1 {
-						t.Fatalf("%s %s: pixel %d,%d changed", tc.file, what, x, y)
-					}
+
+		// On the idle screen, the name only touches its own row.
+		o.SetProfile("")
+		plain := Canvas{Buf: o.Snapshot()}
+		o.SetProfile(tc.name)
+		with := Canvas{Buf: o.Snapshot()}
+		if tc.name != "" && plain.Buf == with.Buf {
+			t.Errorf("%s: the name is not on the idle screen", tc.file)
+		}
+		for y := 0; y < ScreenHeight; y++ {
+			for x := 0; x < ScreenWidth; x++ {
+				if plain.GetPixel(x, y) != with.GetPixel(x, y) && (y < 39 || y > 46) {
+					t.Fatalf("%s: the name changed pixel %d,%d of the idle screen", tc.file, x, y)
 				}
 			}
-			if !changed {
-				t.Errorf("%s %s: the name is not shown", tc.file, what)
-			}
-		}
-
-		plain := o.Snapshot()
-		o.SetProfile(tc.name)
-		turns := tc.scroll && len(tc.name) > 7
-		if turns { // with "Listening", every 3 seconds
-			if o.Snapshot() != plain {
-				t.Errorf("%s: the name should not show yet", tc.file)
-			}
-			for i := 0; i < screensaverStepTicks; i++ {
-				o.Tick()
-			}
-			check("idle", 25, ScreenWidth-2, 39, 45, plain, o.Snapshot())
-		} else {
-			check("idle", 25, 67, 39, 45, plain, o.Snapshot())
 		}
 		savePNG(t, "idle-"+tc.file, o.Snapshot())
 
@@ -93,20 +83,35 @@ func TestProfileNameKeepsOffOtherText(t *testing.T) {
 		if !o.screensaverActive {
 			t.Fatal("no screensaver")
 		}
-		for i := range screensaverOffsets {
+		// Undo the drift, so that only the texts taking turns differ.
+		names, bottoms := map[string]bool{}, map[string]bool{}
+		for i, off := range screensaverOffsets {
 			o.screensaverPhase = i
-			o.SetProfile("")
 			o.renderLocked()
-			plain := o.canvas.Buf
-			o.SetProfile(tc.name)
-			o.renderLocked()
-			dy := screensaverOffsets[i][1] / 2
-			if i < 2 {
+			if i < 3 {
 				savePNG(t, "saver-"+tc.file+string(rune('0'+i)), o.canvas.Buf)
 			}
-			if MeasureText(tc.name) <= 40 || i%2 == 1 {
-				check("screensaver", 30, ScreenWidth-2, 18+dy, 24+dy, plain, o.canvas.Buf)
+			band := func(from, to int) string {
+				var b []byte
+				for y := from; y <= to; y++ {
+					for x := 0; x < ScreenWidth-7; x++ {
+						if o.canvas.GetPixel(x+off[0]/2, y+off[1]/2) {
+							b = append(b, byte(y), byte(x))
+						}
+					}
+				}
+				return string(b)
 			}
+			names[band(18, 25)] = true
+			bottoms[band(52, 59)] = true
+			for _, y := range []int{26, 28, 38, 48, 50} { // between the rows
+				if band(y, y) != "" {
+					t.Errorf("%s: row %d is not empty", tc.file, y)
+				}
+			}
+		}
+		if len(names) != tc.names || len(bottoms) != tc.bottoms {
+			t.Errorf("%s: %d names and %d last lines, want %d and %d", tc.file, len(names), len(bottoms), tc.names, tc.bottoms)
 		}
 	}
 }

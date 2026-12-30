@@ -22,7 +22,7 @@ func (p *profileMock) do(s ...string) error {
 	return p.err
 }
 func (p *profileMock) Profiles() []ProfileSummary {
-	return []ProfileSummary{{ID: "basic", Name: "Basic", Networks: []string{}}, {ID: "b", Name: "B", Networks: []string{}, Active: true}}
+	return []ProfileSummary{{ID: "basic", Name: "Default", Networks: []string{}}, {ID: "b", Name: "B", Networks: []string{}, Active: true}}
 }
 func (p *profileMock) CreateProfile(name, from string) (config.ProfileInfo, error) {
 	return config.ProfileInfo{ID: "new", Name: name}, p.do("create", name, from)

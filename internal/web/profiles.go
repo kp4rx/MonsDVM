@@ -22,9 +22,9 @@ type ProfileSummary struct {
 
 // ProfileBackend is optionally implemented by Backend for profiles.
 type ProfileBackend interface {
-	// Profiles lists the basic profile first, then the others by name.
+	// Profiles lists the default profile first, then the others by name.
 	Profiles() []ProfileSummary
-	// CreateProfile starts from the basic settings, or from a full copy of the
+	// CreateProfile starts from the default settings, or from a full copy of the
 	// profile copyFrom.
 	CreateProfile(name, copyFrom string) (config.ProfileInfo, error)
 	ActivateProfile(id string) error

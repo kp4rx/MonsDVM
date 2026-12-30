@@ -3,6 +3,7 @@ package display
 import (
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,7 +47,8 @@ type OLED struct {
 
 	// Station metadata
 	infoSet   bool
-	profile   string
+	profile   string   // empty if there is only one
+	modes     []string // tags of the modes that are on
 	callsign  string
 	rxFreq    uint32
 	txFreq    uint32
@@ -310,7 +312,7 @@ func (o *OLED) SetInfo(callsign string, rxFreq, txFreq uint32, colorCode uint8, 
 	}
 }
 
-// SetProfile sets the name of the active profile, shown on the idle screen and
+// SetProfile sets the name of the active profile, "" to show none. It is on the idle screen and
 // the screensaver. It appears with the station metadata.
 func (o *OLED) SetProfile(name string) {
 	o.mu.Lock()
@@ -326,6 +328,17 @@ func (o *OLED) SetProfile(name string) {
 
 	if fire && cb != nil {
 		cb(frame)
+	}
+}
+
+// SetModes sets the modes that are turned on, by name. It appears with the
+// station metadata.
+func (o *OLED) SetModes(names []string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.modes = nil
+	for _, n := range names {
+		o.modes = append(o.modes, modeTag(model.SlotActivity{Mode: n}))
 	}
 }
 
@@ -684,7 +697,7 @@ func (o *OLED) renderMessageLocked() {
 
 // renderIdleLocked renders the Idle / Listening screen:
 //   - Top bar (y=0..15): Callsign + DMR badge + Network indicator
-//   - Middle (y=18..45): RX/TX frequencies + Duplex/CC badge, profile name
+//   - Middle (y=18..45): RX/TX frequencies + Duplex/CC badge, "Listening" or profile name
 //   - Bottom bar (y=48..63): IP address + optional CPU temp
 func (o *OLED) renderIdleLocked() {
 	c := &o.canvas
@@ -700,9 +713,13 @@ func (o *OLED) renderIdleLocked() {
 		c.DrawTextClipped(1, 4, 1, 74, call, true)
 	}
 
-	// Inverted "DMR" badge
+	// Inverted mode badge
+	badge := "DMR"
+	if len(o.modes) > 0 {
+		badge = o.modes[0]
+	}
 	c.FillRect(76, 3, 21, 9, true)
-	c.DrawText(78, 4, "DMR", false)
+	c.DrawText(78, 4, badge, false)
 
 	// Network status badge (right-aligned)
 	netStr := formatNetworkBadge(o.netConnected, o.netTotal)
@@ -731,27 +748,18 @@ func (o *OLED) renderIdleLocked() {
 	c.DrawRect(ScreenWidth-2-modeW, 28, modeW, 9, true)
 	c.DrawText(ScreenWidth-modeW, 29, modeTag, true)
 
-	c.DrawText(2, 39, "MHz", true)
-	idleLabel := "Listening"
-	idleX := ScreenWidth - 2 - MeasureText(idleLabel)
-
-	// The profile name goes in the gap between the two. If it is too long, it
-	// takes turns with "Listening", or is cut off if moving text is not wanted.
-	gapX := 2 + MeasureText("MHz") + 6
-	room := idleX - 6 - gapX
-	nameW := MeasureText(o.profile)
+	// The profile name gets the whole row, if there is one.
 	switch {
-	case nameW <= room:
-		c.DrawText(gapX+(room-nameW)/2, 39, o.profile, true)
-	case !o.cfg.Scroll:
-		c.DrawTextClipped(gapX, 39, gapX, gapX+room, o.profile, true)
+	case o.profile == "":
+		c.DrawText(2, 39, "MHz", true)
+		c.DrawText(ScreenWidth-2-MeasureText("Listening"), 39, "Listening", true)
+	case MeasureText(o.profile) <= ScreenWidth-4 || !o.cfg.Scroll:
+		c.DrawTextClipped(2, 39, 2, ScreenWidth-2, o.profile, true)
 	default:
-		o.hasScrollable = true // keeps scrollOffset counting
-		if o.scrollOffset/(scrollStepPixels*screensaverStepTicks)%2 == 1 {
-			idleLabel, idleX = o.profile, max(gapX, ScreenWidth-2-nameW)
+		if c.DrawScrollingText(2, 39, ScreenWidth-4, o.profile, o.scrollOffset, true) {
+			o.hasScrollable = true
 		}
 	}
-	c.DrawTextClipped(idleX, 39, idleX, ScreenWidth-2, idleLabel, true)
 
 	// Bottom separator
 	c.DrawHLine(0, 47, ScreenWidth, true)
@@ -791,59 +799,75 @@ func (o *OLED) renderIdleLocked() {
 	}
 }
 
-// renderScreensaverLocked draws the anti-burn-in MonsDVM logo screensaver with
-// slowly drifting coordinates, showing Callsign, Color Code, RX/TX frequencies, and IP.
+// renderScreensaverLocked draws the anti-burn-in screensaver, which drifts slowly:
+//
+//	logo  CALLSIGN
+//	      profile name, or MonsDVM if there is only one profile
+//	RX frequency   CC
+//	TX frequency   DUP/SIM
+//	IP address, taking turns with the modes if there are others than DMR
 func (o *OLED) renderScreensaverLocked() {
 	c := &o.canvas
 	off := screensaverOffsets[o.screensaverPhase%len(screensaverOffsets)]
-	dx, dy := off[0]/2, off[1]/2 // Keep drift subtle (0..7px X, 0..4px Y) so all 4 rows stay crisp
+	dx, dy := off[0]/2, off[1]/2 // Keep drift subtle (0..7px X, 0..4px Y) so all 5 rows stay crisp
+	const maxDX = 7
+	// A text with several parts shows the next one each time the picture moves.
+	turn := func(parts []string) string { return parts[o.screensaverPhase%len(parts)] }
 
 	c.DrawBitmap(2+dx, 2+dy, radioWaveLogoWidth, radioWaveLogoHeight, radioWaveLogo, true)
 
 	call := o.callsign
 	if call == "" {
-		call = "MonsDVM"
+		call = "N0CALL"
 	}
 	textX := 30 + dx
 	if MeasureText2x(call) <= ScreenWidth-textX-2 {
-		c.DrawText2x(textX, 2+dy, call, true)
+		c.DrawText2x(textX, 1+dy, call, true)
 	} else {
 		c.DrawTextClipped(textX, 5+dy, textX, ScreenWidth-2, call, true)
 	}
+	name := o.profile
+	if name == "" {
+		name = "MonsDVM"
+	}
+	c.DrawTextClipped(textX, 18+dy, textX, ScreenWidth-2-maxDX+dx, turn(wrapText(name, ScreenWidth-2-30-maxDX)), true)
 
+	c.DrawText(2+dx, 30+dy, "RX "+formatFreqMHz(o.rxFreq), true)
+	c.DrawText(2+dx, 40+dy, "TX "+formatFreqMHz(o.txFreq), true)
+	const right = ScreenWidth - 2 - maxDX
+	if len(o.modes) == 0 || slices.Contains(o.modes, "DMR") {
+		cc := fmt.Sprintf("CC%d", o.colorCode)
+		c.DrawText(right-MeasureText(cc)+dx, 30+dy, cc, true)
+	}
 	modeTag := "SIM"
 	if o.duplex {
 		modeTag = "DUP"
 	}
-	// The profile name follows the color code, or takes turns with it if there
-	// is no room for both.
-	info := fmt.Sprintf("CC%d %s", o.colorCode, modeTag)
-	if both := info + " " + o.profile; MeasureText(both) <= ScreenWidth-2-(30+7) { // 7 is the largest dx
-		info = both
-	} else if o.screensaverPhase%2 == 1 {
-		info = o.profile
-	}
-	c.DrawTextClipped(textX, 18+dy, textX, ScreenWidth-2, info, true)
+	c.DrawText(right-MeasureText(modeTag)+dx, 40+dy, modeTag, true)
 
-	// Full RX & TX frequencies in MHz
-	rxLine := fmt.Sprintf("RX %s MHz", formatFreqMHz(o.rxFreq))
-	txLine := fmt.Sprintf("TX %s MHz", formatFreqMHz(o.txFreq))
-	c.DrawTextClipped(2+dx, 29+dy, 1, ScreenWidth-1, rxLine, true)
-	c.DrawTextClipped(2+dx, 39+dy, 1, ScreenWidth-1, txLine, true)
+	bottom := []string{o.ip}
+	if o.ip == "" {
+		bottom[0] = "No IP"
+	}
+	if len(o.modes) > 1 || (len(o.modes) == 1 && o.modes[0] != "DMR") {
+		bottom = append(bottom, wrapText(strings.Join(o.modes, " "), right-2)...)
+	}
+	c.DrawTextClipped(2+dx, 52+dy, 2, ScreenWidth-2, turn(bottom), true)
+}
 
-	ipStr := o.ip
-	if ipStr == "" {
-		ipStr = "No IP"
+// wrapText splits s between words into lines of at most width pixels. A longer
+// word gets a line of its own. There is at least one line.
+func wrapText(s string, width int) []string {
+	var lines []string
+	line := ""
+	for _, word := range strings.Fields(s) {
+		if line != "" && MeasureText(line+" "+word) > width {
+			lines = append(lines, line)
+			line = ""
+		}
+		line = strings.TrimSpace(line + " " + word)
 	}
-	ipX := 2 + dx
-	maxIPX := ScreenWidth - 2 - MeasureText(ipStr)
-	if maxIPX < 2 {
-		maxIPX = 2
-	}
-	if ipX > maxIPX {
-		ipX = maxIPX
-	}
-	c.DrawTextClipped(ipX, 51+dy, 2, ScreenWidth-2, ipStr, true)
+	return append(lines, line)
 }
 
 // renderActiveDMRLocked renders a clean, spacious single-slot active screen.

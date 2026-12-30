@@ -39,7 +39,7 @@ func TestProfileNames(t *testing.T) {
 
 func TestProfileInfoIsRepaired(t *testing.T) {
 	for in, want := range map[ProfileInfo]ProfileInfo{
-		{}: {"basic", "Basic"}, {ID: "../x"}: {"x", "x"}, {ID: "/", Name: "Hi\n"}: {"basic", "Hi"},
+		{}: {"basic", "Default"}, {ID: "../x"}: {"x", "x"}, {ID: "/", Name: "Hi\n"}: {"basic", "Hi"},
 		{ID: "a", Name: strings.Repeat("y", 40)}: {"a", strings.Repeat("y", 24)},
 	} {
 		if in.normalize(); in != want {

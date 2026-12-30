@@ -82,6 +82,8 @@ type Engine struct {
 	// The configuration in cfg is replaced, not changed in place.
 	cfgMu sync.Mutex
 
+	profileCount atomic.Int32 // see countProfiles
+
 	// lifeMu serializes start, stop and restart. While portHeld is set, the
 	// engine is stopped and the modem's serial port belongs to someone else
 	// (firmware flasher or hardware detection).
@@ -119,6 +121,7 @@ func New(cfg *config.Config, opts Options) *Engine {
 	}
 	e.hosts = hosts.New(modeFile(cfg, "reflectors.json.gz"), opts.Version, cfg)
 	e.hosts.OnFirst = e.linkDefaults
+	e.countProfiles()
 	e.initLink()
 	e.screen = &screen.Screen{
 		Bus:  e.bus,
@@ -281,7 +284,8 @@ func (e *Engine) start(parentCtx context.Context) error {
 		}
 	}
 	si := sysinfo.Collect()
-	oled.SetProfile(cfg.Profile.Name)
+	oled.SetProfile(e.shownProfile(cfg))
+	oled.SetModes(enabledModes(cfg))
 	oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, "Starting...")
 	oled.SetCPUTemp(si.CPUTempC)
 	oled.ShowSplash(3 * time.Second)
@@ -828,6 +832,7 @@ func (e *Engine) Status() model.FullStatus {
 			DMRId:       cfg.General.ID,
 			Profile:     cfg.Profile.Name,
 			ProfileID:   cfg.Profile.ID,
+			Profiles:    int(e.profileCount.Load()),
 			Version:     e.opts.Version,
 			IPAddress:   si.IPAddress,
 			Interface:   si.Interface,
@@ -932,7 +937,7 @@ func (e *Engine) saveConfig(cfg *config.Config) error {
 	e.mu.Unlock()
 	e.linkChanged()
 	if displayOnly {
-		oled.SetProfile(cfg.Profile.Name)
+		oled.SetProfile(e.shownProfile(cfg))
 	}
 
 	if err := e.writeConfig(cfg); err != nil {
@@ -943,7 +948,7 @@ func (e *Engine) saveConfig(cfg *config.Config) error {
 			e.linkChanged()
 		}
 		if displayOnly {
-			oled.SetProfile(old.Profile.Name)
+			oled.SetProfile(e.shownProfile(old))
 		}
 		return err
 	}
@@ -1165,7 +1170,8 @@ func (e *Engine) SystemPower(action string) error {
 func (e *Engine) screenView() screen.View {
 	st := e.Status()
 	cfg := e.Config()
-	v := screen.View{Status: st, Light: cfg.Screen.Theme == "light", CPUPercent: -1,
+	st.System.Profile = e.shownProfile(cfg)
+	v := screen.View{Status: st, Modes: enabledModes(cfg), Light: cfg.Screen.Theme == "light", CPUPercent: -1,
 		SaverAfter: time.Duration(cfg.Screen.SaverMinutes) * time.Minute}
 	if p, ok := e.cpu.Percent(); ok {
 		v.CPUPercent = p

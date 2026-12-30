@@ -32,6 +32,7 @@ var (
 // View is everything the screen shows.
 type View struct {
 	Status     model.FullStatus
+	Modes      []string      // the modes that are turned on
 	CPUPercent float64       // negative if unknown
 	Notice     string        // shown instead of the system information
 	Light      bool          // light theme instead of dark
