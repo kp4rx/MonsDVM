@@ -76,6 +76,12 @@ func (l *Lookup) LoadReader(r io.Reader) error {
 	return nil
 }
 
+// placeInfo is what parse remembers about a place it has already seen.
+type placeInfo struct {
+	off     uint32
+	country [2]byte
+}
+
 // database is a parsed DMR ID list, sorted by ID.
 type database struct {
 	entries []compactEntry
@@ -94,7 +100,8 @@ func parse(r io.Reader) (database, error) {
 	lines := 0
 	var entries []compactEntry
 	arena := make([]byte, 1, 1024*1024) // offset 0 is never used
-	places := map[string]uint32{}
+	places := map[string]placeInfo{}
+	var fields []string // reused for each line
 
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 256*1024)
@@ -105,7 +112,8 @@ func parse(r io.Reader) (database, error) {
 		}
 		lines++
 
-		var idStr, call, name, countryStr, place string
+		var idStr, call, name, countryStr string
+		var place []string
 		if strings.ContainsRune(line, ';') {
 			parts := strings.Split(line, ";")
 			if len(parts) < 2 {
@@ -130,7 +138,13 @@ func parse(r io.Reader) (database, error) {
 				name = strings.TrimSpace(parts[2])
 			}
 		} else if strings.ContainsRune(line, ',') {
-			parts := strings.Split(line, ",")
+			fields = fields[:0]
+			for rest, more := line, true; more; {
+				var part string
+				part, rest, more = strings.Cut(rest, ",")
+				fields = append(fields, part)
+			}
+			parts := fields
 			if len(parts) < 2 {
 				continue
 			}
@@ -152,7 +166,7 @@ func parse(r io.Reader) (database, error) {
 			}
 			if len(parts) >= 7 {
 				countryStr = strings.Trim(strings.TrimSpace(parts[len(parts)-1]), `"`)
-				place = joinPlace(parts[4], parts[len(parts)-2], countryStr)
+				place = parts[4:]
 			}
 		} else {
 			fields := strings.Fields(line)
@@ -182,14 +196,29 @@ func parse(r io.Reader) (database, error) {
 		nameOff := uint32(len(arena))
 		arena = append(arena, name...)
 
-		placeOff := places[place]
-		if placeOff == 0 && place != "" {
-			placeOff = uint32(len(arena))
-			arena = append(append(arena, uint8(len(place))), place...)
-			places[strings.Clone(place)] = placeOff
+		var at placeInfo
+		if len(place) > 0 {
+			// The end of the line identifies the place. Most lines name a
+			// place seen before, which saves a lot of time on a Pi Zero.
+			n := len(place) - 1 // commas
+			for _, p := range place {
+				n += len(p)
+			}
+			raw := line[len(line)-n:]
+			known := false
+			if at, known = places[raw]; !known {
+				at.country = CountryCodeFromName(countryStr)
+				if s := joinPlace(place[0], place[len(place)-2], countryStr); s != "" {
+					at.off = uint32(len(arena))
+					arena = append(append(arena, uint8(len(s))), s...)
+				}
+				places[strings.Clone(raw)] = at
+			}
+		} else {
+			at.country = CountryCodeFromName(countryStr)
 		}
 
-		cc := CountryCodeFromName(countryStr)
+		cc := at.country
 		if cc[0] == 0 {
 			cc = CountryCodeFromMCC(uint32(id64))
 		}
@@ -198,7 +227,7 @@ func parse(r io.Reader) (database, error) {
 			id:      uint32(id64),
 			csOff:   csOff,
 			nameOff: nameOff,
-			place:   placeOff,
+			place:   at.off,
 			csLen:   uint8(len(call)),
 			nameLen: uint8(len(name)),
 			country: cc,
