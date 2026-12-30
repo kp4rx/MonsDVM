@@ -1083,6 +1083,15 @@ a:hover {
   cursor: pointer;
 }
 
+.check-field select {
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  font: inherit;
+}
+
 .check-field input[type="checkbox"] {
   accent-color: var(--accent);
   width: 16px;

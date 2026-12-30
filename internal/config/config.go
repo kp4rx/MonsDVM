@@ -91,7 +91,8 @@ type DMRConfig struct {
 
 // ScreenConfig controls the home page shown on a monitor (HDMI).
 type ScreenConfig struct {
-	Enable bool `json:"enable"`
+	Enable bool   `json:"enable"`
+	Theme  string `json:"theme"` // "dark" or "light"
 }
 
 type OLEDConfig struct {
@@ -291,7 +292,7 @@ func DefaultConfig() *Config {
 			Rotate:          true,
 			LogoScreensaver: true,
 		},
-		Screen: ScreenConfig{Enable: true}, // idle until a monitor is connected
+		Screen: ScreenConfig{Enable: true, Theme: "dark"}, // idle until a monitor is connected
 		Networks: []NetworkConfig{
 			{
 				Name:     "BrandMeister",
@@ -398,6 +399,9 @@ func SaveJSON(path string, cfg *Config) error {
 
 // Normalize fills derived defaults and clamps values to valid ranges.
 func (c *Config) Normalize() {
+	if c.Screen.Theme = strings.ToLower(strings.TrimSpace(c.Screen.Theme)); c.Screen.Theme != "light" {
+		c.Screen.Theme = "dark"
+	}
 	if c.General.Timeout <= 0 {
 		c.General.Timeout = 240
 	}

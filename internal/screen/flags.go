@@ -81,13 +81,14 @@ func scaleFlag(img image.Image, w, h int) *flag {
 	return f
 }
 
-// picture draws a flag with a faint outline, so dark flags stand out too.
-func (c *canvas) picture(f *flag, x, y int) {
+// picture draws a flag with a faint outline, so flags in the
+// background's color stand out too.
+func (c *canvas) picture(f *flag, x, y int, outline color) {
 	for j := 0; j < f.h; j++ {
 		for i := 0; i < f.w; i++ {
 			c.dot(x+i, y+j, f.pix[j*f.w+i], uint32(f.a[j*f.w+i]))
 			if i == 0 || j == 0 || i == f.w-1 || j == f.h-1 {
-				c.dot(x+i, y+j, colText, 50)
+				c.dot(x+i, y+j, outline, 50)
 			}
 		}
 	}
@@ -97,8 +98,8 @@ func (c *canvas) picture(f *flag, x, y int) {
 // where there is no flag. It returns the x position after it.
 func (p *page) country(code string, x, y, h, codeSize int) int {
 	if f := p.flag(code, h); f != nil {
-		p.c.picture(f, x, y-h)
+		p.c.picture(f, x, y-h, p.t.text)
 		return x + f.w
 	}
-	return p.c.text(p.bold, codeSize, x, y, strings.ToUpper(code), colDim)
+	return p.c.text(p.bold, codeSize, x, y, strings.ToUpper(code), p.t.dim)
 }

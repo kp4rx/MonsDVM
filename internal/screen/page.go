@@ -9,26 +9,30 @@ import (
 	"monsdvm/internal/model"
 )
 
-// Colors of the web interface's dark theme (internal/web/static/app.css).
-const (
-	colBG      color = 0x0a0f16
-	colCard    color = 0x111824
-	colSurface color = 0x172131
-	colBorder  color = 0x253347
-	colStrong  color = 0x354965
-	colText    color = 0xe6eef8
-	colMuted   color = 0x8ea1b8
-	colDim     color = 0x66788f
-	colAccent  color = 0x22d3ee
-	colGreen   color = 0x34d399
-	colAmber   color = 0xfbbf24
-	colRed     color = 0xf87171
+// theme holds the colors of one of the web interface's themes
+// (internal/web/static/app.css).
+type theme struct {
+	bg, card, surface, border, strong, text, muted, dim, accent, green, amber, red color
+}
+
+var (
+	darkTheme = theme{
+		bg: 0x0a0f16, card: 0x111824, surface: 0x172131, border: 0x253347,
+		strong: 0x354965, text: 0xe6eef8, muted: 0x8ea1b8, dim: 0x66788f,
+		accent: 0x22d3ee, green: 0x34d399, amber: 0xfbbf24, red: 0xf87171,
+	}
+	lightTheme = theme{
+		bg: 0xf1f5f9, card: 0xffffff, surface: 0xf8fafc, border: 0xcbd5e1,
+		strong: 0x94a3b8, text: 0x0f172a, muted: 0x475569, dim: 0x64748b,
+		accent: 0x0284c7, green: 0x059669, amber: 0xd97706, red: 0xdc2626,
+	}
 )
 
 // View is everything the screen shows.
 type View struct {
 	Status model.FullStatus
 	Footer string // how to reach the dashboard, or how to set up Wi-Fi
+	Light  bool   // light theme instead of dark
 }
 
 // page draws the home page. Each part is redrawn only when its content
@@ -36,6 +40,7 @@ type View struct {
 type page struct {
 	c                   *canvas
 	regular, bold, mono *font
+	t                   theme
 	u                   float64 // size of one layout unit in pixels
 	drawn               map[string]string
 	started             [2]slotClock
@@ -64,7 +69,7 @@ func (p *page) part(changed *[]rect, name, key string, r rect, draw func(rect)) 
 		return
 	}
 	p.drawn[name] = key
-	p.c.fill(r, colBG)
+	p.c.fill(r, p.t.bg)
 	draw(r)
 	*changed = append(*changed, p.c.clip(r))
 }
@@ -72,6 +77,10 @@ func (p *page) part(changed *[]rect, name, key string, r rect, draw func(rect)) 
 // draw updates the picture and returns the areas that changed.
 func (p *page) draw(v View, now time.Time) []rect {
 	st := v.Status
+	p.t = darkTheme
+	if v.Light {
+		p.t = lightTheme
+	}
 	var changed []rect
 
 	var slots []int
@@ -83,10 +92,10 @@ func (p *page) draw(v View, now time.Time) []rect {
 	default:
 		slots = []int{1}
 	}
-	layout := fmt.Sprint(slots)
+	layout := fmt.Sprint(slots, v.Light)
 	if p.drawn["layout"] != layout {
 		p.drawn = map[string]string{"layout": layout}
-		p.c.fill(rect{0, 0, p.c.w, p.c.h}, colBG)
+		p.c.fill(rect{0, 0, p.c.w, p.c.h}, p.t.bg)
 		changed = append(changed, rect{0, 0, p.c.w, p.c.h})
 	}
 
@@ -129,7 +138,7 @@ func (p *page) draw(v View, now time.Time) []rect {
 	p.part(&changed, "footer", v.Footer, rect{0, p.c.h - footH, p.c.w, footH}, func(r rect) {
 		size := p.px(15)
 		s := fit(p.regular, size, v.Footer, r.w-2*left)
-		p.c.text(p.regular, size, (r.w-p.regular.width(s, size))/2, r.y+p.px(20), s, colMuted)
+		p.c.text(p.regular, size, (r.w-p.regular.width(s, size))/2, r.y+p.px(20), s, p.t.muted)
 	})
 	return changed
 }
@@ -157,11 +166,11 @@ func mhz(hz uint32) string { return fmt.Sprintf("%.4f", float64(hz)/1e6) }
 
 func (p *page) header(r rect, st model.FullStatus) {
 	c := p.c
-	c.fill(r, colCard)
-	c.fill(rect{r.x, r.y + r.h - 1, r.w, 1}, colBorder)
+	c.fill(r, p.t.card)
+	c.fill(rect{r.x, r.y + r.h - 1, r.w, 1}, p.t.border)
 	x, mid := p.px(20), r.h/2
 	icon := rect{x, mid - p.px(19), p.px(38), p.px(38)}
-	c.box(icon, p.px(8), max(1, p.px(1)), mix(colCard, colAccent, 0.14), mix(colCard, colAccent, 0.45))
+	c.box(icon, p.px(8), max(1, p.px(1)), mix(p.t.card, p.t.accent, 0.14), mix(p.t.card, p.t.accent, 0.45))
 	p.tower(icon)
 	x += icon.w + p.px(12)
 
@@ -169,22 +178,22 @@ func (p *page) header(r rect, st model.FullStatus) {
 	if call == "" {
 		call = "N0CALL"
 	}
-	end := c.text(p.mono, p.px(21), x, p.px(26), call, colText) + p.px(12)
+	end := c.text(p.mono, p.px(21), x, p.px(26), call, p.t.text) + p.px(12)
 	mode := "DMR SIMPLEX"
 	if st.Modem.Duplex {
 		mode = "DMR DUPLEX"
 	}
-	end = p.pill(end, p.px(19), mode, colAccent, mix(colCard, colAccent, 0.14))
-	p.pill(end, p.px(19), fmt.Sprintf("CC %d", st.Modem.ColorCode), colMuted, colSurface)
+	end = p.pill(end, p.px(19), mode, p.t.accent, mix(p.t.card, p.t.accent, 0.14))
+	p.pill(end, p.px(19), fmt.Sprintf("CC %d", st.Modem.ColorCode), p.t.muted, p.t.surface)
 	c.text(p.mono, p.px(13), x, p.px(46),
-		fmt.Sprintf("ID %d  ·  RX %s / TX %s MHz", st.System.DMRId, mhz(st.Modem.RXFreqHz), mhz(st.Modem.TXFreqHz)), colMuted)
+		fmt.Sprintf("ID %d  ·  RX %s / TX %s MHz", st.System.DMRId, mhz(st.Modem.RXFreqHz), mhz(st.Modem.TXFreqHz)), p.t.muted)
 
-	state, col := "MODEM READY", colGreen
+	state, col := "MODEM READY", p.t.green
 	if !st.Modem.Connected {
-		state, col = "MODEM OFFLINE", colRed
+		state, col = "MODEM OFFLINE", p.t.red
 	}
 	w := p.bold.width(state, p.px(12)) + p.px(18)
-	p.pill(r.w-p.px(20)-w, mid, state, col, mix(colCard, col, 0.16))
+	p.pill(r.w-p.px(20)-w, mid, state, col, mix(p.t.card, col, 0.16))
 }
 
 // tower draws the radio tower of the web interface's logo.
@@ -200,7 +209,7 @@ func (p *page) tower(r rect) {
 		}
 		return out
 	}
-	p.c.stroke(r, 1.9*k, colAccent,
+	p.c.stroke(r, 1.9*k, p.t.accent,
 		arc(12, 9, 7.8, 145, 215), arc(12, 9, 4.2, 145, 215),
 		arc(12, 9, 7.8, -35, 35), arc(12, 9, 4.2, -35, 35),
 		[]point{pt(12, 10.4), pt(8.2, 21.5)}, []point{pt(12, 10.4), pt(15.8, 21.5)},
@@ -210,40 +219,40 @@ func (p *page) tower(r rect) {
 
 func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 	c := p.c
-	edge, fill, state := colStrong, colCard, "LISTENING"
+	edge, fill, state := p.t.strong, p.t.card, "LISTENING"
 	switch {
 	case s.Active && s.Direction == model.DirRF:
-		edge, state = colGreen, "RF RX"
+		edge, state = p.t.green, "RF RX"
 	case s.Active:
-		edge, state = colAmber, "NET TX"
+		edge, state = p.t.amber, "NET TX"
 	}
 	if s.Active {
-		fill = mix(colCard, edge, 0.10)
+		fill = mix(p.t.card, edge, 0.10)
 	}
 	rad := p.px(10)
 	c.round(r, rad, edge)
-	c.box(rect{r.x + p.px(4), r.y, r.w - p.px(4), r.h}, rad, max(1, p.px(1)), fill, colBorder)
+	c.box(rect{r.x + p.px(4), r.y, r.w - p.px(4), r.h}, rad, max(1, p.px(1)), fill, p.t.border)
 
 	x, right := r.x+p.px(22), r.x+r.w-p.px(20)
 	line := float64(r.h) / p.u
 	top := r.y + p.px(line*0.155)
 	label := fmt.Sprintf("TIMESLOT %d", num)
-	c.text(p.mono, p.px(14), x, top+p.px(5), label, colMuted)
-	pillFG, pillBG := colMuted, colSurface
+	c.text(p.mono, p.px(14), x, top+p.px(5), label, p.t.muted)
+	pillFG, pillBG := p.t.muted, p.t.surface
 	if s.Active {
 		pillFG, pillBG = edge, mix(fill, edge, 0.16)
 	}
 	p.pill(x+p.mono.width(label, p.px(14))+p.px(12), top, state, pillFG, pillBG)
 	if s.Active && s.Network != "" {
 		n := fit(p.bold, p.px(12), strings.ReplaceAll(s.Network, "_", " "), r.w/3)
-		p.pill(right-p.bold.width(n, p.px(12))-p.px(18), top, n, colMuted, colSurface)
+		p.pill(right-p.bold.width(n, p.px(12))-p.px(18), top, n, p.t.muted, p.t.surface)
 	}
 
-	call, name, target, kind, callCol := "Idle", "Waiting for RF or network traffic", "—", "Standby", colDim
+	call, name, target, kind, callCol := "Idle", "Waiting for RF or network traffic", "—", "Standby", p.t.dim
 	dur := "00:00"
 	ber, loss, rssi := "—", "—", "—"
 	if s.Active {
-		callCol = colText
+		callCol = p.t.text
 		call = s.SrcCallsign
 		if call == "" {
 			call = fmt.Sprint(s.SrcID)
@@ -281,18 +290,18 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 	c.text(p.mono, big, callX, base, fit(p.mono, big, call, half-(callX-x)), callCol)
 	mid := p.px(line * 0.19)
 	target = fit(p.mono, mid, target, half-p.px(60))
-	c.textRight(p.mono, mid, right, base, target, colAccent)
+	c.textRight(p.mono, mid, right, base, target, p.t.accent)
 	sub := base + p.px(line*0.145)
-	c.text(p.regular, p.px(16), x, sub, fit(p.regular, p.px(16), name, half), colMuted)
-	c.textRight(p.regular, p.px(16), right, sub, fit(p.regular, p.px(16), kind, half-p.px(60)), colMuted)
+	c.text(p.regular, p.px(16), x, sub, fit(p.regular, p.px(16), name, half), p.t.muted)
+	c.textRight(p.regular, p.px(16), right, sub, fit(p.regular, p.px(16), kind, half-p.px(60)), p.t.muted)
 
-	c.fill(rect{x, r.y + p.px(line*0.69), right - x, 1}, colBorder)
+	c.fill(rect{x, r.y + p.px(line*0.69), right - x, 1}, p.t.border)
 	vals := [4][2]string{{"BER", ber}, {"LOSS", loss}, {"RSSI", rssi}, {"DURATION", dur}}
 	for i, v := range vals {
 		vx := x + (right-x)*i/4
 		by := r.y + p.px(line*0.87)
-		end := c.text(p.bold, p.px(12), vx, by, v[0], colDim)
-		c.text(p.mono, p.px(17), end+p.px(10), by, v[1], colText)
+		end := c.text(p.bold, p.px(12), vx, by, v[0], p.t.dim)
+		c.text(p.mono, p.px(17), end+p.px(10), by, v[1], p.t.text)
 	}
 }
 
@@ -305,9 +314,9 @@ type column struct {
 
 func (p *page) heard(r rect, rows []model.LastHeardEntry) {
 	c := p.c
-	c.box(r, p.px(10), max(1, p.px(1)), colCard, colBorder)
+	c.box(r, p.px(10), max(1, p.px(1)), p.t.card, p.t.border)
 	x, right := r.x+p.px(20), r.x+r.w-p.px(20)
-	c.text(p.bold, p.px(16), x, r.y+p.px(24), "Last 10 Heard", colText)
+	c.text(p.bold, p.px(16), x, r.y+p.px(24), "Last 10 Heard", p.t.text)
 
 	headY := r.y + p.px(34)
 	room := r.y + r.h - p.px(6) - headY
@@ -343,7 +352,7 @@ func (p *page) heard(r rect, rows []model.LastHeardEntry) {
 	}
 	rest := float64(right-x) - fixed()*float64(size)
 
-	c.fill(rect{r.x + 1, headY, r.w - 2, rowH}, colSurface)
+	c.fill(rect{r.x + 1, headY, r.w - 2, rowH}, p.t.surface)
 	each := func(fn func(col column, x, w int)) {
 		pos := float64(x)
 		for _, col := range cols {
@@ -356,23 +365,23 @@ func (p *page) heard(r rect, rows []model.LastHeardEntry) {
 	each(func(col column, x, w int) {
 		small := size * 8 / 10
 		if col.right {
-			c.textRight(p.bold, small, x+w, headY+baseline, col.title, colDim)
+			c.textRight(p.bold, small, x+w, headY+baseline, col.title, p.t.dim)
 		} else {
-			c.text(p.bold, small, x, headY+baseline, fit(p.bold, small, col.title, w+size/3), colDim)
+			c.text(p.bold, small, x, headY+baseline, fit(p.bold, small, col.title, w+size/3), p.t.dim)
 		}
 	})
 	if len(rows) == 0 {
 		s := "No transmissions recorded yet."
-		c.text(p.regular, size, (p.c.w-p.regular.width(s, size))/2, headY+2*rowH+baseline, s, colDim)
+		c.text(p.regular, size, (p.c.w-p.regular.width(s, size))/2, headY+2*rowH+baseline, s, p.t.dim)
 		return
 	}
 	for i, e := range rows[:min(len(rows), fits)] {
 		y := headY + rowH*(i+1)
 		if e.Active {
-			c.fill(rect{r.x + 1, y, r.w - 2, rowH}, mix(colCard, colAccent, 0.10))
+			c.fill(rect{r.x + 1, y, r.w - 2, rowH}, mix(p.t.card, p.t.accent, 0.10))
 		}
 		if i > 0 {
-			c.fill(rect{x, y, right - x, 1}, colBorder)
+			c.fill(rect{x, y, right - x, 1}, p.t.border)
 		}
 		by := y + baseline
 		each(func(col column, x, w int) { p.cell(col, x, w, by, size, e) })
@@ -389,15 +398,15 @@ func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
 			c.text(f, size, x, y, s, fg)
 		}
 	}
-	dirCol := colAmber
+	dirCol := p.t.amber
 	if e.Direction == model.DirRF {
-		dirCol = colGreen
+		dirCol = p.t.green
 	}
 	switch strings.Fields(col.title)[0] {
 	case "TIME":
-		put(p.regular, e.Timestamp.Local().Format("15:04:05"), colMuted)
+		put(p.regular, e.Timestamp.Local().Format("15:04:05"), p.t.muted)
 	case "TS":
-		put(p.regular, fmt.Sprint(e.Slot), colText)
+		put(p.regular, fmt.Sprint(e.Slot), p.t.text)
 	case "DIR":
 		put(p.bold, string(e.Direction), dirCol)
 	case "CALLSIGN":
@@ -409,7 +418,7 @@ func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
 			p.country(e.SrcCountry, x, y+size/7, size, size*3/4)
 		}
 		indent := size * 11 / 6 // the same for all rows, so callsigns line up
-		c.text(p.mono, size, x+indent, y, fit(p.mono, size, s, w-indent), colText)
+		c.text(p.mono, size, x+indent, y, fit(p.mono, size, s, w-indent), p.t.text)
 	case "NAME":
 		s := e.SrcName
 		if s == "" {
@@ -418,36 +427,36 @@ func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
 		if s == "" {
 			s = "—"
 		}
-		put(p.regular, s, colText)
+		put(p.regular, s, p.t.text)
 	case "TARGET":
 		s := fmt.Sprintf("TG %d", e.DstID)
 		if e.FLCO == "Private" {
 			s = fmt.Sprintf("PC %d", e.DstID)
 		}
-		end := c.text(p.bold, size, x, y, fit(p.bold, size, s, w), colAccent) + size/2
+		end := c.text(p.bold, size, x, y, fit(p.bold, size, s, w), p.t.accent) + size/2
 		if e.DstName != "" && end < x+w {
-			c.text(p.regular, size, end, y, fit(p.regular, size, e.DstName, x+w-end), colMuted)
+			c.text(p.regular, size, end, y, fit(p.regular, size, e.DstName, x+w-end), p.t.muted)
 		}
 	case "NETWORK":
 		s := strings.ReplaceAll(e.Network, "_", " ")
 		if s == "" {
 			s = "Local RF"
 		}
-		put(p.regular, s, colMuted)
+		put(p.regular, s, p.t.muted)
 	case "DUR":
 		if e.Active {
 			put(p.bold, "LIVE", dirCol)
 		} else {
-			put(p.regular, fmt.Sprintf("%.1fs", e.DurationSec), colText)
+			put(p.regular, fmt.Sprintf("%.1fs", e.DurationSec), p.t.text)
 		}
 	case "LOSS":
-		put(p.regular, fmt.Sprintf("%.1f%%", e.LossPercent), colText)
+		put(p.regular, fmt.Sprintf("%.1f%%", e.LossPercent), p.t.text)
 	case "BER":
-		fg := colGreen
+		fg := p.t.green
 		if e.BERPercent > 3 {
-			fg = colRed
+			fg = p.t.red
 		} else if e.BERPercent > 1 {
-			fg = colAmber
+			fg = p.t.amber
 		}
 		put(p.regular, fmt.Sprintf("%.1f%%", e.BERPercent), fg)
 	case "RSSI":
@@ -455,6 +464,6 @@ func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
 		if e.RSSIdBm != 0 {
 			s = fmt.Sprintf("%d dBm", e.RSSIdBm)
 		}
-		put(p.regular, s, colText)
+		put(p.regular, s, p.t.text)
 	}
 }

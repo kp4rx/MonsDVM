@@ -33,20 +33,22 @@ func sampleView(duplex bool) View {
 // Set SCREEN_PNG to a folder to look at the result.
 func TestDrawAtCommonSizes(t *testing.T) {
 	for _, s := range [][2]int{{1280, 720}, {1920, 1080}, {1024, 768}, {1024, 600}, {800, 480}, {640, 480}, {480, 320}, {480, 800}, {320, 240}, {64, 48}} {
-		for _, duplex := range []bool{true, false} {
-			p := newPage(s[0], s[1])
-			if len(p.draw(sampleView(duplex), time.Now())) == 0 {
+		for i := 0; i < 4; i++ {
+			duplex, light := i&1 == 0, i&2 != 0
+			p, v := newPage(s[0], s[1]), sampleView(duplex)
+			v.Light = light
+			if len(p.draw(v, time.Now())) == 0 {
 				t.Errorf("%v: nothing drawn", s)
 			}
 			p.draw(View{}, time.Now()) // the state right after booting
 			p.drawn = map[string]string{}
-			p.draw(sampleView(duplex), time.Now())
+			p.draw(v, time.Now())
 			if dir := os.Getenv("SCREEN_PNG"); dir != "" {
 				img := image.NewRGBA(image.Rect(0, 0, s[0], s[1]))
 				for i, c := range p.c.pix {
 					copy(img.Pix[4*i:], []uint8{uint8(c >> 16), uint8(c >> 8), uint8(c), 255})
 				}
-				f, err := os.Create(filepath.Join(dir, fmt.Sprintf("s%dx%d-%v.png", s[0], s[1], duplex)))
+				f, err := os.Create(filepath.Join(dir, fmt.Sprintf("s%dx%d-duplex=%v-light=%v.png", s[0], s[1], duplex, light)))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -70,6 +72,23 @@ func TestOnlyChangedPartsAreRedrawn(t *testing.T) {
 	v.Status.Modem.Connected = false
 	if r := p.draw(v, now.Add(time.Second)); len(r) != 1 || r[0].y != 0 {
 		t.Errorf("modem loss redrew %v, want only the header", r)
+	}
+}
+
+func TestThemeChangeRedrawsEverything(t *testing.T) {
+	p, now := newPage(1280, 720), time.Now()
+	v := sampleView(true)
+	p.draw(v, now)
+	v.Light = true
+	if r := p.draw(v, now); len(r) == 0 || r[0] != (rect{0, 0, 1280, 720}) {
+		t.Errorf("redrew %v, want the whole screen", r)
+	}
+	fresh := newPage(1280, 720)
+	fresh.draw(v, now)
+	for i := range fresh.c.pix {
+		if fresh.c.pix[i] != p.c.pix[i] {
+			t.Fatalf("pixel %d,%d keeps the old theme", i%1280, i/1280)
+		}
 	}
 }
 

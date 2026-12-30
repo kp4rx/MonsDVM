@@ -924,12 +924,13 @@ func (e *Engine) SystemPower(action string) error {
 // screenView supplies the monitor with the home page's data.
 func (e *Engine) screenView() screen.View {
 	st := e.Status()
-	v := screen.View{Status: st, Footer: "No network connection"}
+	cfg := e.Config()
+	v := screen.View{Status: st, Footer: "No network connection", Light: cfg.Screen.Theme == "light"}
 	if ap := e.WiFiAPStatus(); ap.Active {
 		v.Footer = fmt.Sprintf("Wi-Fi setup: join the network %s, then open %s", ap.Config.SSID, ap.PortalURL)
 	} else if st.System.IPAddress != "" && !strings.HasPrefix(st.System.IPAddress, "127.") {
 		v.Footer = "Dashboard: http://" + st.System.IPAddress
-		if _, port, err := net.SplitHostPort(e.Config().Web.ListenAddr); err == nil && port != "80" {
+		if _, port, err := net.SplitHostPort(cfg.Web.ListenAddr); err == nil && port != "80" {
 			v.Footer += ":" + port
 		}
 	}

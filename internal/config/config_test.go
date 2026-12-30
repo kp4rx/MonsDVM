@@ -167,3 +167,13 @@ SrcRewrite3=1,1,1,5000001,999999
 		t.Fatalf("array PassAllPC decode failed: %+v", lc.Networks)
 	}
 }
+
+func TestScreenTheme(t *testing.T) {
+	for in, want := range map[string]string{"": "dark", "dark": "dark", " Light ": "light", "pink": "dark"} {
+		c := &Config{Screen: ScreenConfig{Theme: in}}
+		c.Normalize()
+		if c.Screen.Theme != want {
+			t.Errorf("%q became %q, want %q", in, c.Screen.Theme, want)
+		}
+	}
+}
