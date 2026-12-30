@@ -146,7 +146,7 @@ func (p *page) draw(v View, now time.Time) []rect {
 		rows = rows[:10]
 	}
 	for _, e := range rows {
-		fmt.Fprintf(&key, "%d %v %s %s %s %s %s %s %v %.1f;", e.ID, e.Active, e.SrcCountry, e.SrcCallsign, e.SrcName, e.TalkerAlias, e.DstName, e.Timestamp, e.RSSIdBm, e.DurationSec)
+		fmt.Fprintf(&key, "%d %d %v %s %s %s %s %s %s %v %.1f;", e.ID, e.Target(), e.Active, e.SrcCountry, e.SrcCallsign, e.SrcName, e.TalkerAlias, e.DstName, e.Timestamp, e.RSSIdBm, e.DurationSec)
 	}
 	p.part(&changed, "heard", key.String(), table, func(r rect) { p.heard(r, rows) })
 
@@ -323,7 +323,7 @@ func (p *page) tower(r rect) {
 func lastTalker(e *model.LastHeardEntry) model.SlotActivity {
 	return model.SlotActivity{
 		Slot: e.Slot, Direction: e.Direction, SrcID: e.SrcID, SrcCallsign: e.SrcCallsign, SrcName: e.SrcName,
-		SrcCountry: e.SrcCountry, SrcPlace: e.SrcPlace, DstID: e.DstID, DstName: e.DstName, FLCO: e.FLCO,
+		SrcCountry: e.SrcCountry, SrcPlace: e.SrcPlace, DstID: e.DstID, DstShown: e.DstShown, DstName: e.DstName, FLCO: e.FLCO,
 		Network: e.Network, TalkerAlias: e.TalkerAlias, BER: e.BERPercent, Loss: e.LossPercent, RSSI: e.RSSIdBm,
 		StartedAt: e.Timestamp,
 	}
@@ -397,9 +397,9 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 				}
 			}
 		}
-		target, kind = fmt.Sprintf("TG %d", s.DstID), s.DstName
+		target, kind = fmt.Sprintf("TG %d", s.Target()), s.DstName
 		if s.FLCO == "Private" {
-			target = fmt.Sprintf("PC %d", s.DstID)
+			target = fmt.Sprintf("PC %d", s.Target())
 		}
 		if kind == "" {
 			kind = s.FLCO + " call"
@@ -579,9 +579,9 @@ func (p *page) cell(col column, x, w, y, size int, e model.LastHeardEntry) {
 		}
 		put(p.regular, s, p.t.text)
 	case "TARGET":
-		s := fmt.Sprintf("TG %d", e.DstID)
+		s := fmt.Sprintf("TG %d", e.Target())
 		if e.FLCO == "Private" {
-			s = fmt.Sprintf("PC %d", e.DstID)
+			s = fmt.Sprintf("PC %d", e.Target())
 		}
 		end := c.text(p.bold, size, x, y, fit(p.bold, size, s, w), p.t.accent) + size/2
 		if e.DstName != "" && end < x+w {

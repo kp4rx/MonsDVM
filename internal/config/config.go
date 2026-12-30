@@ -186,6 +186,7 @@ type NetworkConfig struct {
 	TGListURL    string        `json:"tg_list_url,omitempty"` // Optional custom TG directory JSON/CSV URL
 	Location     bool          `json:"location"`              // Send GPS/Info in RPTC
 	Debug        bool          `json:"debug"`
+	HidePrefix   bool          `json:"hide_prefix,omitempty"` // Show talkgroups without the dialing prefix
 	TGRewrites   []RewriteRule `json:"tg_rewrites,omitempty"`
 	PCRewrites   []RewriteRule `json:"pc_rewrites,omitempty"`
 	TypeRewrites []RewriteRule `json:"type_rewrites,omitempty"`

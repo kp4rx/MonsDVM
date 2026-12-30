@@ -80,6 +80,7 @@ type SlotActivity struct {
 	SrcCountry  string        `json:"src_country,omitempty"`
 	SrcPlace    string        `json:"src_place,omitempty"` // where the ID is registered
 	DstID       uint32        `json:"dst_id,omitempty"`
+	DstShown    uint32        `json:"dst_shown,omitempty"` // DstID without its dialing prefix, if that is hidden
 	DstName     string        `json:"dst_name,omitempty"`
 	FLCO        string        `json:"flco,omitempty"`
 	Network     string        `json:"network,omitempty"`
@@ -103,6 +104,7 @@ type LastHeardEntry struct {
 	SrcCountry  string        `json:"src_country,omitempty"`
 	SrcPlace    string        `json:"src_place,omitempty"` // where the ID is registered
 	DstID       uint32        `json:"dst_id"`
+	DstShown    uint32        `json:"dst_shown,omitempty"` // DstID without its dialing prefix, if that is hidden
 	DstName     string        `json:"dst_name,omitempty"`
 	FLCO        string        `json:"flco"`
 	Network     string        `json:"network"`
@@ -112,6 +114,19 @@ type LastHeardEntry struct {
 	BERPercent  float64       `json:"ber_percent"`
 	RSSIdBm     int           `json:"rssi_dbm,omitempty"`
 	Active      bool          `json:"active"`
+}
+
+// Target returns the destination number to display.
+func (s SlotActivity) Target() uint32 { return target(s.DstShown, s.DstID) }
+
+// Target returns the destination number to display.
+func (e LastHeardEntry) Target() uint32 { return target(e.DstShown, e.DstID) }
+
+func target(shown, id uint32) uint32 {
+	if shown != 0 {
+		return shown
+	}
+	return id
 }
 
 // LastOnSlot returns the most recent finished call on a timeslot, or nil.

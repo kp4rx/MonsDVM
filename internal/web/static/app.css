@@ -1107,6 +1107,10 @@ a:hover {
   cursor: pointer;
 }
 
+.cfg-net-hide {
+  margin-bottom: 12px;
+}
+
 .check-field select {
   background: var(--bg-input);
   color: var(--text);

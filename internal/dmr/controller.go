@@ -72,6 +72,7 @@ type Controller struct {
 	bus        *model.EventBus
 	onNetFrame NetFrameHandler
 	tgResolver func(network string, slot uint8, dstID uint32) string
+	dstShown   func(network string, slot uint8, dstID uint32, private bool) uint32
 
 	slots [2]*Slot
 
@@ -155,6 +156,21 @@ func (c *Controller) SetTGResolver(fn func(network string, slot uint8, dstID uin
 	c.mu.Lock()
 	c.tgResolver = fn
 	c.mu.Unlock()
+}
+
+// SetTargetDisplay registers an optional callback that returns the number to
+// display for a destination, or 0 to display it as it is.
+func (c *Controller) SetTargetDisplay(fn func(network string, slot uint8, dstID uint32, private bool) uint32) {
+	c.mu.Lock()
+	c.dstShown = fn
+	c.mu.Unlock()
+}
+
+func (c *Controller) shownTarget(network string, slot uint8, dstID uint32, flco model.FLCO) uint32 {
+	if c.dstShown == nil {
+		return 0
+	}
+	return c.dstShown(network, slot, dstID, flco != model.FLCOGroup)
 }
 
 func (c *Controller) resolveTGName(network string, slot uint8, dstID uint32) string {

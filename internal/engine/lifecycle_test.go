@@ -192,6 +192,8 @@ func TestFlashSurvivesBrowserDisconnect(t *testing.T) {
 
 func TestMonitorSettingsDoNotRestartRadio(t *testing.T) {
 	e := newTestEngine(t, Options{MockModem: true, ConfigPath: filepath.Join(t.TempDir(), "c.json")})
+	e.cfg.Networks = []config.NetworkConfig{{Name: "TGIF_Network"}} // not enabled
+	e.cfg.Normalize()
 	if err := e.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +215,30 @@ func TestMonitorSettingsDoNotRestartRadio(t *testing.T) {
 	if saved, err := config.LoadJSON(e.opts.ConfigPath); err != nil || saved.Screen.Theme != "light" {
 		t.Errorf("monitor settings not saved: %v", err)
 	}
+
+	cfg = e.Config()
+	cfg.Networks[0].HidePrefix = true
+	if err := e.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if radio() != before || !e.Config().Networks[0].HidePrefix {
+		t.Error("hiding a prefix restarted the radio or was not applied")
+	}
+	if e.Status(); e.tgLists.WithoutPrefix("TGIF_Network", 1, 5000091, false) != 0 {
+		t.Error("prefix hidden without a rule")
+	}
+	cfg = e.Config()
+	cfg.Networks[0].TGRewrites = []config.RewriteRule{{FromSlot: 1, FromID: 5000001, ToSlot: 1, ToID: 1, Range: 999999}}
+	if err := e.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if radio() == before {
+		t.Error("a routing rule did not restart the radio")
+	}
+	if n := e.tgLists.WithoutPrefix("TGIF_Network", 1, 5000091, false); n != 91 {
+		t.Errorf("TG 5000091 is shown as %d, want 91", n)
+	}
+	before = radio()
 
 	// A setting that cannot be saved does not stay in use.
 	path := e.opts.ConfigPath

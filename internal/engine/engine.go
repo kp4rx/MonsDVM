@@ -351,6 +351,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 		gw.WriteRF(frame)
 	})
 	dmrCtrl.SetTGResolver(tgMgr.Resolve)
+	dmrCtrl.SetTargetDisplay(tgMgr.WithoutPrefix)
 	gw.OnNetFrame(func(frame *model.DMRFrame) {
 		dmrCtrl.WriteNetFrame(frame)
 	})
@@ -664,6 +665,15 @@ func (e *Engine) Status() model.FullStatus {
 		nets = gw.Statuses()
 	}
 	if tgMgr != nil {
+		// Worked out again here, so a changed setting also shows on past calls.
+		for i := range slots {
+			s := &slots[i]
+			s.DstShown = tgMgr.WithoutPrefix(s.Network, s.Slot, s.DstID, s.FLCO == "Private")
+		}
+		for i := range lh {
+			e := &lh[i]
+			e.DstShown = tgMgr.WithoutPrefix(e.Network, e.Slot, e.DstID, e.FLCO == "Private")
+		}
 		for i := range slots {
 			if slots[i].Active && slots[i].DstName == "" && slots[i].DstID != 0 {
 				slots[i].DstName = tgMgr.Resolve(slots[i].Network, slots[i].Slot, slots[i].DstID)
@@ -722,14 +732,20 @@ func (e *Engine) Config() *config.Config {
 	return e.cloneConfigLocked()
 }
 
-// onlyScreenDiffers reports whether two configurations are the same apart from
-// the monitor settings, which do not concern the radio.
-func onlyScreenDiffers(a, b *config.Config) bool {
+// onlyDisplayDiffers reports whether two configurations are the same apart from
+// what the displays show, which does not concern the radio.
+func onlyDisplayDiffers(a, b *config.Config) bool {
 	if a == b {
 		return false // changed in place: what changed is unknown
 	}
 	x, y := *a, *b
 	x.Screen, y.Screen = config.ScreenConfig{}, config.ScreenConfig{}
+	for _, c := range []*config.Config{&x, &y} {
+		c.Networks = append([]config.NetworkConfig(nil), c.Networks...)
+		for i := range c.Networks {
+			c.Networks[i].HidePrefix = false
+		}
+	}
 	xj, err1 := json.Marshal(&x)
 	yj, err2 := json.Marshal(&y)
 	return err1 == nil && err2 == nil && bytes.Equal(xj, yj)
@@ -741,13 +757,19 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 	}
 	cfg.Normalize()
 
-	// The monitor output reads its settings every few seconds. Apply them before
+	// Display settings do not need a restart. Apply them before
 	// writing to the SD card, which can take 20 seconds on a Pi Zero.
 	e.mu.Lock()
 	old := e.cfg
-	screenOnly := e.started && onlyScreenDiffers(old, cfg)
-	if screenOnly {
-		e.cfg = cfg
+	displayOnly := e.started && onlyDisplayDiffers(old, cfg)
+	use := func(c *config.Config) {
+		e.cfg = c
+		if e.tgLists != nil {
+			e.tgLists.UpdateNetworks(c.Networks)
+		}
+	}
+	if displayOnly {
+		use(cfg)
 	}
 	e.mu.Unlock()
 
@@ -756,14 +778,14 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 			return config.SaveJSON(e.opts.ConfigPath, cfg)
 		}); err != nil {
 			e.mu.Lock()
-			if screenOnly && e.cfg == cfg {
-				e.cfg = old
+			if displayOnly && e.cfg == cfg {
+				use(old)
 			}
 			e.mu.Unlock()
 			return err
 		}
 	}
-	if screenOnly {
+	if displayOnly {
 		e.logf("INFO", "config", "Configuration saved; no restart needed")
 		return nil
 	}

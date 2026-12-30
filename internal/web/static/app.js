@@ -501,7 +501,7 @@
     placeEl.textContent = slot.src_place || "\u00A0";
 
     const isPriv = slot.flco === "Private";
-    targetEl.textContent = slot.dst_id ? `${isPriv ? "PC" : "TG"} ${slot.dst_id}` : "—";
+    targetEl.textContent = slot.dst_id ? `${isPriv ? "PC" : "TG"} ${slot.dst_shown || slot.dst_id}` : "—";
     flcoEl.textContent = slot.dst_name
       ? `${slot.dst_name} · ${slot.flco || "Group"}`
       : (slot.flco || "Group");
@@ -773,7 +773,7 @@
       if (!isSimple && state.lhFilter !== "ALL" && row.direction !== state.lhFilter) return false;
       if (!q) return true;
       const countryLabel = row.src_country ? `${row.src_country} ${countryDisplayName(row.src_country)}` : "";
-      const hay = `${row.src_callsign || ""} ${row.src_id || ""} ${row.src_name || ""} ${row.src_place || ""} ${countryLabel} ${row.talker_alias || ""} ${row.dst_id || ""} ${row.dst_name || ""} ${row.network || ""}`.toLowerCase();
+      const hay = `${row.src_callsign || ""} ${row.src_id || ""} ${row.src_name || ""} ${row.src_place || ""} ${countryLabel} ${row.talker_alias || ""} ${row.dst_id || ""} ${row.dst_shown || ""} ${row.dst_name || ""} ${row.network || ""}`.toLowerCase();
       return hay.includes(q);
     });
     if (isSimple && filtered.length > 10) {
@@ -830,7 +830,7 @@
       const prefix = row.flco === "Private" ? "PC" : "TG";
       const tgIdSpan = document.createElement("div");
       tgIdSpan.className = "mono tg-cell-id";
-      tgIdSpan.textContent = `${prefix} ${row.dst_id}`;
+      tgIdSpan.textContent = `${prefix} ${row.dst_shown || row.dst_id}`;
       tdTarget.appendChild(tgIdSpan);
       if (row.dst_name) {
         const tgNameSpan = document.createElement("div");
@@ -1231,6 +1231,7 @@
         const dial = (tg) => m[1] + String(tg).padStart(digits, "0");
         return {
           label: `Prefix ${m[1]}`,
+          example: dial(91),
           text: `Dial ${m[1]} and then the talkgroup as ${digits} digits: TG 91 is ${dial(91)}, TG 31665 is ${dial(31665)}.`,
           shortcuts,
         };
@@ -1274,6 +1275,13 @@
     const help = el("p", "cfg-net-dial", dial.text);
     if (dial.shortcuts.length) help.append(` Shortcut: ${dial.shortcuts.join(", ")}.`);
 
+    const hide = el("label", "check-field cfg-net-hide");
+    const hideChk = el("input", "net-f-hideprefix");
+    hideChk.type = "checkbox";
+    hideChk.checked = Boolean(net.hide_prefix);
+    hide.append(hideChk, el("span", "", `Hide prefix on the displays: TG 91 instead of ${dial.example}. You still dial it.`));
+    hide.hidden = !dial.example;
+
     const addField = (parent, label, cls, type, val, extra = {}) => {
       const f = el("label", "field");
       const inp = el("input", `${cls} mono`);
@@ -1311,7 +1319,7 @@
     mkChk("Debug", "net-f-debug", net.debug);
     more.append(el("summary", "", "More options"), moreGrid, flags);
 
-    card.append(head, help, grid, more);
+    card.append(head, help, hide, grid, more);
     return card;
   }
 
@@ -1343,6 +1351,7 @@
         tg_list_url: getVal(".net-f-tgurl").trim(),
         location: getChk(".net-f-location"),
         debug: getChk(".net-f-debug"),
+        hide_prefix: getChk(".net-f-hideprefix"),
       };
     });
 

@@ -1016,7 +1016,7 @@ func formatTargetID(s model.SlotActivity) string {
 	if strings.EqualFold(s.FLCO, "Private") || strings.EqualFold(s.FLCO, "PC") {
 		prefix = ">PC"
 	}
-	return fmt.Sprintf("%s %d", prefix, s.DstID)
+	return fmt.Sprintf("%s %d", prefix, s.Target())
 }
 
 func formatSlotMetrics(s model.SlotActivity) string {

@@ -229,6 +229,45 @@ func (m *Manager) Resolve(networkName string, slot uint8, dstID uint32) string {
 	return specialTGName(dstID)
 }
 
+// WithoutPrefix returns a dialed talkgroup without the prefix digits of its
+// network, if that network hides them, or else 0. An empty networkName means a
+// call from the radio; it belongs to the first network whose rules match.
+func (m *Manager) WithoutPrefix(networkName string, slot uint8, dstID uint32, private bool) uint32 {
+	if m == nil || dstID == 0 || (private && networkName != "") {
+		return 0 // a private call from a network is addressed to a plain DMR ID
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for i := range m.networks {
+		n := &m.networks[i]
+		if networkName != "" && n.Name != networkName || networkName == "" && !n.Enabled {
+			continue
+		}
+		groups := [][]config.RewriteRule{n.TGRewrites, n.TypeRewrites}
+		if private {
+			groups = [][]config.RewriteRule{n.PCRewrites}
+		}
+		for _, rules := range groups {
+			for _, r := range rules {
+				if r.FromSlot != slot || dstID < r.FromID || dstID-r.FromID >= max(r.Range, 1) {
+					continue
+				}
+				if n.HidePrefix && isPrefix(r) {
+					return dstID - r.FromID + r.ToID
+				}
+				return 0
+			}
+		}
+	}
+	return 0
+}
+
+// isPrefix reports whether a rule removes leading digits, such as 5000091 -> 91,
+// rather than mapping one talkgroup to another.
+func isPrefix(r config.RewriteRule) bool {
+	return r.FromID > r.ToID && (r.FromID-r.ToID)%10000 == 0
+}
+
 // ResolveNative resolves a raw unprefixed TG ID directly on a specific network.
 func (m *Manager) ResolveNative(networkName string, nativeTG uint32) string {
 	if m == nil || nativeTG == 0 {

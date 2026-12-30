@@ -77,3 +77,44 @@ func TestResolveWithRewrites(t *testing.T) {
 		t.Fatalf("expected Texas Nexus native, got %q", got)
 	}
 }
+
+func TestWithoutPrefix(t *testing.T) {
+	var nets []config.NetworkConfig
+	for _, p := range config.NetworkPresets() {
+		p.Network.Enabled, p.Network.HidePrefix = true, true
+		nets = append(nets, p.Network)
+	}
+	m := NewManager(nets)
+	check := func(network string, slot uint8, dst uint32, private bool, want uint32) {
+		t.Helper()
+		if got := m.WithoutPrefix(network, slot, dst, private); got != want {
+			t.Errorf("WithoutPrefix(%q, TS%d, %d, private=%v) = %d, want %d", network, slot, dst, private, got, want)
+		}
+	}
+	check("TGIF_Network", 1, 5000091, false, 91)
+	check("TGIF_Network", 2, 5031665, false, 31665)
+	check("TGIF_Network", 2, 5009990, false, 9990)
+	check("FreeDMR", 2, 8000091, false, 91)
+	check("FreeDMR", 2, 8, false, 0) // a shortcut, not a prefix
+	check("BrandMeister", 1, 91, false, 0)
+	check("BrandMeister", 1, 3100, false, 0)
+	check("BrandMeister", 2, 9, false, 0)
+	check("Unknown", 2, 5000091, false, 0)
+	check("FreeDMR", 2, 8101234, true, 0) // someone's DMR ID
+	check("", 2, 5000091, false, 91)      // dialed on the radio
+	check("", 2, 4000091, false, 91)
+	check("", 2, 91, false, 0)
+	check("", 2, 8101234, true, 101234)
+	check("", 2, 0, false, 0)
+
+	for i := range nets {
+		nets[i].HidePrefix = nets[i].Name == "FreeDMR"
+	}
+	m.UpdateNetworks(nets)
+	check("TGIF_Network", 1, 5000091, false, 0)
+	check("", 1, 5000091, false, 0)
+	check("FreeDMR", 1, 8000091, false, 91)
+	if (*Manager)(nil).WithoutPrefix("x", 1, 5000091, false) != 0 {
+		t.Error("nil manager")
+	}
+}

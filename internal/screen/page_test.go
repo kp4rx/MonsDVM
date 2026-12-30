@@ -142,6 +142,16 @@ func TestIdleSlotKeepsLastTalker(t *testing.T) {
 	}
 }
 
+func TestHiddenPrefixRedraws(t *testing.T) {
+	p, v, now := newPage(1280, 720), sampleView(true), time.Now()
+	v.Status.LastHeard[1].DstID = 5000091
+	p.draw(v, now)
+	v.Status.LastHeard[1].DstShown = 91
+	if r := p.draw(v, now); len(r) == 0 {
+		t.Error("nothing redrawn after hiding a prefix")
+	}
+}
+
 func TestThemeChangeRedrawsEverything(t *testing.T) {
 	p, now := newPage(1280, 720), time.Now()
 	v := sampleView(true)

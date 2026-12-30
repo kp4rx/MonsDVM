@@ -1476,6 +1476,7 @@ func (s *Slot) startRFActivity(srcID, dstID uint32, flco model.FLCO, now time.Ti
 	cs, name, country := s.ctrl.lookupID(srcID)
 	place := s.ctrl.lookupPlace(srcID)
 	dstName := s.ctrl.resolveTGName("", s.slotNo, dstID)
+	shown := s.ctrl.shownTarget("", s.slotNo, dstID, flco)
 	s.activity = model.SlotActivity{
 		Slot:        s.slotNo,
 		Active:      true,
@@ -1486,6 +1487,7 @@ func (s *Slot) startRFActivity(srcID, dstID uint32, flco model.FLCO, now time.Ti
 		SrcCountry:  country,
 		SrcPlace:    place,
 		DstID:       dstID,
+		DstShown:    shown,
 		DstName:     dstName,
 		FLCO:        flco.String(),
 		RSSI:        s.rssi,
@@ -1501,6 +1503,7 @@ func (s *Slot) startRFActivity(srcID, dstID uint32, flco model.FLCO, now time.Ti
 		SrcCountry:  country,
 		SrcPlace:    place,
 		DstID:       dstID,
+		DstShown:    shown,
 		DstName:     dstName,
 		FLCO:        flco.String(),
 		RSSIdBm:     s.rssi,
@@ -1541,6 +1544,7 @@ func (s *Slot) startNetActivity(srcID, dstID uint32, flco model.FLCO, netName st
 	cs, name, country := s.ctrl.lookupID(srcID)
 	place := s.ctrl.lookupPlace(srcID)
 	dstName := s.ctrl.resolveTGName(netName, s.slotNo, dstID)
+	shown := s.ctrl.shownTarget(netName, s.slotNo, dstID, flco)
 	s.activity = model.SlotActivity{
 		Slot:        s.slotNo,
 		Active:      true,
@@ -1551,6 +1555,7 @@ func (s *Slot) startNetActivity(srcID, dstID uint32, flco model.FLCO, netName st
 		SrcCountry:  country,
 		SrcPlace:    place,
 		DstID:       dstID,
+		DstShown:    shown,
 		DstName:     dstName,
 		FLCO:        flco.String(),
 		Network:     netName,
@@ -1566,6 +1571,7 @@ func (s *Slot) startNetActivity(srcID, dstID uint32, flco model.FLCO, netName st
 		SrcCountry:  country,
 		SrcPlace:    place,
 		DstID:       dstID,
+		DstShown:    shown,
 		DstName:     dstName,
 		FLCO:        flco.String(),
 		Network:     netName,
