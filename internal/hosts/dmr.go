@@ -4,11 +4,38 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"monsdvm/internal/mode"
 )
 
 const dmrPort = 62031
+
+// DMRKind tells from a server's address which DMR network it belongs to, "" if
+// it is not a known one.
+func DMRKind(host string) mode.Kind {
+	host = strings.ToLower(strings.TrimSpace(host))
+	for kind, domains := range map[mode.Kind][]string{
+		mode.KindBM:      {"brandmeister.network"},
+		mode.KindTGIF:    {"tgif.network"},
+		mode.KindFreeDMR: {"freedmr.link", "freedmr.uk"},
+		mode.KindSystemX: {"freestar.network"},
+	} {
+		for _, d := range domains {
+			if host == d || strings.HasSuffix(host, "."+d) {
+				return kind
+			}
+		}
+	}
+	for kind, list := range dmrServers() {
+		for _, r := range list {
+			if r.Host == host {
+				return kind
+			}
+		}
+	}
+	return ""
+}
 
 // parseBM reads BrandMeister's list of masters. It has addresses, but every
 // master also has a name that follows from its number and survives a move.

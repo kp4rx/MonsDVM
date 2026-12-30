@@ -425,9 +425,10 @@
         <button type="button" class="subnav-btn" data-goto="settings/wifi">Wi-Fi</button>
         <button type="button" class="subnav-btn" data-goto="settings/display">Display</button>
         <button type="button" class="subnav-btn" data-goto="settings/general">General</button>
+        <button type="button" class="subnav-btn" data-goto="settings/remote">Telemetry &amp; remote</button>
         <button type="button" class="subnav-btn" data-goto="settings/advanced">Advanced</button>
       </nav>
-      <form id="config-form" class="subpanel" data-sec="station radio networks modes display general" novalidate>
+      <form id="config-form" class="subpanel" data-sec="station radio networks modes display general remote" novalidate>
         <div class="config-bar card">
           <div>
             <h2 id="cfg-title">Settings</h2>
@@ -877,6 +878,85 @@
               <label class="field">
                 <span>wpa_supplicant file</span>
                 <input type="text" id="cfg-wifi-conf" class="mono" placeholder="/etc/wpa_supplicant/wpa_supplicant.conf">
+              </label>
+            </div>
+            </details>
+          </fieldset>
+
+          <fieldset class="card cfg-section cfg-span-full" data-sec="remote">
+            <legend>Telemetry</legend>
+            <p class="card-sub cfg-intro">Sends anonymous statistics every 15 minutes, which help to improve MonsDVM: its version, the Pi and modem models, temperature, memory, which modes and kinds of networks are in use, and how many calls, warnings and errors there were. An ID calculated from the Pi's serial number tells hotspots apart; the serial number itself is not sent. Your callsign, DMR ID, name, location, frequencies, addresses, passwords and who talked are never sent.</p>
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="cfg-telemetry-enable"> <span>Send anonymous statistics</span></label>
+              <span class="card-sub link-state" role="status"><span class="dot dot-muted" id="telemetry-dot"></span> <span id="telemetry-state">—</span></span>
+            </div>
+            <div class="form-grid link-server">
+              <label class="field span-2">
+                <span>Server</span>
+                <input type="text" id="cfg-telemetry-server" class="mono" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="mqtts://">
+                <small class="hint" id="telemetry-server-hint"></small>
+              </label>
+            </div>
+            <div class="alert-banner alert-warn" id="telemetry-plain" hidden>An address with mqtt:// is not encrypted: the statistics and the server login can be read on the way. Use mqtts:// if the server has it.</div>
+            <details class="cfg-more">
+              <summary>Show what is sent</summary>
+              <pre class="link-preview mono" id="telemetry-preview" tabindex="0"></pre>
+            </details>
+            <details class="cfg-more">
+              <summary>Account on the server</summary>
+            <p class="card-sub cfg-intro">Only for a server that gave you a username. Without one, the hotspot logs in by itself.</p>
+            <div class="form-grid">
+              <label class="field">
+                <span>Username</span>
+                <input type="text" id="cfg-telemetry-user" class="mono" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>Password</span>
+                <input type="password" id="cfg-telemetry-pass" class="mono" autocomplete="new-password">
+              </label>
+            </div>
+            </details>
+          </fieldset>
+
+          <fieldset class="card cfg-section cfg-span-full" data-sec="remote">
+            <legend>Remote management</legend>
+            <p class="card-sub cfg-intro">Lets you manage this hotspot from a MonsDVM remote console, wherever you are. Whoever has the pairing code can change the frequency, networks and other settings, switch profiles and restart the hotspot. They cannot change the login, Wi-Fi, the modem firmware or this page.</p>
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="cfg-remote-enable"> <span>Allow remote management</span></label>
+              <span class="card-sub link-state" role="status"><span class="dot dot-muted" id="remote-dot"></span> <span id="remote-state">—</span></span>
+            </div>
+            <div class="form-grid link-server">
+              <label class="field span-2">
+                <span>Server</span>
+                <input type="text" id="cfg-remote-server" class="mono" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="mqtts://">
+                <small class="hint" id="remote-server-hint"></small>
+              </label>
+            </div>
+            <div class="alert-banner alert-warn" id="remote-plain" hidden>An address with mqtt:// is not encrypted: the server login can be read on the way. Remote commands and answers are always encrypted.</div>
+            <div class="link-code">
+              <strong>Pairing code</strong>
+              <p class="card-sub" id="remote-code-none">Made when you turn on remote management and save.</p>
+              <div id="remote-code-box" hidden>
+                <code class="link-code-text mono" id="remote-code"></code>
+                <div class="link-code-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" id="remote-code-show">Show</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="remote-code-copy">Copy</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="remote-code-new">Make a new code</button>
+                </div>
+                <small class="hint">Enter it in the console. Keep it secret, like a password.</small>
+              </div>
+            </div>
+            <details class="cfg-more">
+              <summary>Account on the server</summary>
+            <p class="card-sub cfg-intro">Only for a server that gave you a username. Without one, the hotspot logs in by itself.</p>
+            <div class="form-grid">
+              <label class="field">
+                <span>Username</span>
+                <input type="text" id="cfg-remote-user" class="mono" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>Password</span>
+                <input type="password" id="cfg-remote-pass" class="mono" autocomplete="new-password">
               </label>
             </div>
             </details>
@@ -1347,6 +1427,7 @@
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
   <script src="/static/modes.js" defer></script>
+  <script src="/static/remote.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

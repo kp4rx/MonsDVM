@@ -41,7 +41,7 @@ func renderIndexHTML() ([]byte, error) {
 			return
 		}
 		h := sha256.New()
-		for _, p := range []string{"static/app.css", "static/modes.js", "static/app.js"} {
+		for _, p := range []string{"static/app.css", "static/modes.js", "static/remote.js", "static/app.js"} {
 			if b, err := staticFS.ReadFile(p); err == nil {
 				_, _ = h.Write(b)
 			}
@@ -50,6 +50,7 @@ func renderIndexHTML() ([]byte, error) {
 		html := strings.ReplaceAll(string(raw), `"/static/app.css"`, fmt.Sprintf(`"/static/app.css?v=%s"`, ver))
 		html = strings.ReplaceAll(html, `"/static/app.js"`, fmt.Sprintf(`"/static/app.js?v=%s"`, ver))
 		html = strings.ReplaceAll(html, `"/static/modes.js"`, fmt.Sprintf(`"/static/modes.js?v=%s"`, ver))
+		html = strings.ReplaceAll(html, `"/static/remote.js"`, fmt.Sprintf(`"/static/remote.js?v=%s"`, ver))
 		indexHTMLData = []byte(html)
 	})
 	if loadErr != nil {
@@ -102,12 +103,14 @@ const (
 type Server struct {
 	backend           Backend
 	listenAddr        string
+	mux               *http.ServeMux // the routes, without the login
 	handler           http.Handler
 	heartbeatInterval time.Duration
 	statusInterval    time.Duration
 	loginDelay        time.Duration // pause after a wrong password
 	auth              authState
 	publicStreams     atomic.Int32
+	saveMu            sync.Mutex // held while the configuration is read, changed and saved
 
 	mu       sync.Mutex
 	httpSrv  *http.Server
@@ -209,6 +212,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 func (s *Server) buildRouter() http.Handler {
 	mux := http.NewServeMux()
+	s.mux = mux
 
 	// Static assets & SPA entry routes (/ = simple timeslot home, /dashboard = full dashboard)
 	mux.HandleFunc("GET /{$}", s.handleIndex)
@@ -250,6 +254,7 @@ func (s *Server) buildRouter() http.Handler {
 	mux.HandleFunc("POST /api/system/power", s.handleSystemPower)
 
 	s.registerExtensionRoutes(mux)
+	s.registerLinkRoutes(mux)
 
 	return s.securityHeaders(s.captivePortalMiddleware(rejectCrossSiteWrites(s.requireLogin(mux))))
 }
@@ -507,8 +512,18 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// One save at a time, so that a slow one cannot undo a later one.
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	if r.Context().Err() != nil {
+		return // given up meanwhile
+	}
+
 	// Preserve existing secrets if redacted placeholders were submitted.
 	existing := s.backend.Config()
+	if isRemote(r) {
+		keepLocal(&cfg, existing)
+	}
 	if err := restoreRedactedSecrets(&cfg, existing); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -646,6 +661,10 @@ func (s *Server) handleSystemPower(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `action must be "reboot" or "shutdown"`)
 		return
 	}
+	if action != "reboot" && isRemote(r) {
+		writeError(w, http.StatusForbidden, "a hotspot that is turned off cannot be turned on remotely")
+		return
+	}
 
 	if err := s.backend.SystemPower(action); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("system %s: %v", action, err))
@@ -669,6 +688,9 @@ func validateConfig(cfg *config.Config) error {
 		if cfg.Info.RXFrequency == 0 || cfg.Info.TXFrequency == 0 {
 			return errors.New("info.rx_frequency and info.tx_frequency must be non-zero")
 		}
+	}
+	if err := validateMQTT(cfg); err != nil {
+		return err
 	}
 	if cfg.OLED.Type != 0 && cfg.OLED.Type != 3 && cfg.OLED.Type != 6 {
 		return errors.New("oled.type must be 3 (SSD1306) or 6 (SH1106)")

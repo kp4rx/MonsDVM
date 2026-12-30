@@ -97,9 +97,9 @@ func main() {
 		log.Fatalf("Engine startup failed: %v", err)
 	}
 
-	var webSrv *web.Server
+	webSrv := web.NewServer(eng, cfg.Web.ListenAddr)
+	eng.StartLink(ctx, webSrv.RemoteHandler()) // also without the web interface
 	if cfg.Web.Enable {
-		webSrv = web.NewServer(eng, cfg.Web.ListenAddr)
 		go func() {
 			log.Printf("Web dashboard listening on http://%s", cfg.Web.ListenAddr)
 			if err := webSrv.Start(ctx); err != nil && ctx.Err() == nil {
@@ -127,11 +127,9 @@ func main() {
 		case syscall.SIGINT, syscall.SIGTERM:
 			log.Printf("Received %s; shutting down MonsDVM gracefully...", sig)
 			cancel()
-			if webSrv != nil {
-				shCtx, shCancel := context.WithTimeout(context.Background(), 3*time.Second)
-				_ = webSrv.Shutdown(shCtx)
-				shCancel()
-			}
+			shCtx, shCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			_ = webSrv.Shutdown(shCtx)
+			shCancel()
 			eng.Stop()
 			log.Printf("MonsDVM exited cleanly.")
 			return

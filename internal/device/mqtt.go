@@ -1,0 +1,79 @@
+package device
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"net"
+	"time"
+
+	mqtt "github.com/eclipse/paho.mqtt.golang"
+	"github.com/eclipse/paho.mqtt.golang/packets"
+
+	"monsdvm/internal/config"
+)
+
+const connectTimeout = 30 * time.Second
+
+// ClientOptions prepares a connection to a server. The caller reconnects.
+func (i Identity) ClientOptions(srv config.MQTTServer, clientID string) (*mqtt.ClientOptions, error) {
+	hostPort, useTLS, err := config.ParseMQTTAddress(srv.Address())
+	if err != nil {
+		return nil, err
+	}
+	o := mqtt.NewClientOptions()
+	o.SetClientID(clientID)
+	if o.Username, o.Password = srv.Username, srv.Password; o.Username == "" {
+		o.Username, o.Password = i.ID, i.Password(hostPort)
+	}
+	if useTLS {
+		o.AddBroker("ssl://" + hostPort)
+		o.SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12})
+	} else {
+		o.AddBroker("tcp://" + hostPort)
+	}
+	o.SetProtocolVersion(4) // 3.1.1, without a second attempt with 3.1
+	o.SetAutoReconnect(false)
+	o.SetCleanSession(true)
+	o.SetKeepAlive(60 * time.Second)
+	o.SetPingTimeout(20 * time.Second)
+	o.SetConnectTimeout(connectTimeout)
+	o.SetWriteTimeout(connectTimeout)
+	return o, nil
+}
+
+// Connect connects c, or gives up when ctx ends.
+func Connect(ctx context.Context, c mqtt.Client) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	err := Wait(ctx, c.Connect(), 2*connectTimeout)
+	if err != nil {
+		c.Disconnect(0)
+	}
+	switch {
+	case errors.Is(err, packets.ErrorRefusedNotAuthorised), errors.Is(err, packets.ErrorRefusedBadUsernameOrPassword):
+		return errors.New("the server refused this hotspot's login")
+	case errors.Is(err, packets.ErrorRefusedIDRejected):
+		return errors.New("the server refused this hotspot's ID")
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return errors.New("the server's name was not found")
+	}
+	return err
+}
+
+// Wait waits for t, for ctx or for the time limit.
+func Wait(ctx context.Context, t mqtt.Token, limit time.Duration) error {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-t.Done():
+		return t.Error()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return errors.New("the server did not answer")
+	}
+}

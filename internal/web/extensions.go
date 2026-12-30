@@ -654,6 +654,8 @@ func (s *Server) handleHardwareApply(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "board_id or display_id is required")
 		return
 	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
 	board, disp, err := b.ApplyHardware(req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

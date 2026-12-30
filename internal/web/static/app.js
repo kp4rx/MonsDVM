@@ -109,7 +109,7 @@
   // ==================== TABS ====================
   // A location is "tab" or "tab/section". The first section is the default.
   const SECTIONS = {
-    settings: ["station", "radio", "networks", "modes", "wifi", "display", "general", "advanced"],
+    settings: ["station", "radio", "networks", "modes", "wifi", "display", "general", "remote", "advanced"],
     system: ["logs", "maintenance", "firmware"],
   };
   // Addresses used by earlier versions.
@@ -173,6 +173,7 @@
       } else if (section === "modes") {
         MonsModes.open();
       }
+      if (section === "remote") MonsRemote.open();
     }
     if (tab === "system") {
       if (section === "firmware") loadFlasherStatus();
@@ -1212,6 +1213,7 @@
 
     renderNetworkEditor(cfg.networks || []);
     MonsModes.render(cfg, apiJSON);
+    MonsRemote.render(cfg, { api: apiJSON, toast: showToast, confirmModal });
     if (state.activeTab === "settings" && state.sections.settings === "modes") MonsModes.open();
   }
 
@@ -1543,6 +1545,7 @@
         reset_pin: intVal("cfg-flasher-reset", 21),
         auto_swap_polarity: $("cfg-flasher-autoswap").checked,
       },
+      ...MonsRemote.collect(base),
       log: {
         ...(base.log || {}),
         level: $("cfg-log-level").value || "info",

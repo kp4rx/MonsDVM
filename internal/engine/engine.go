@@ -74,6 +74,7 @@ type Engine struct {
 	screen     *screen.Screen
 	screenOnce sync.Once
 	started    bool
+	link       link
 
 	// lifeMu serializes start, stop and restart. While portHeld is set, the
 	// engine is stopped and the modem's serial port belongs to someone else
@@ -112,6 +113,7 @@ func New(cfg *config.Config, opts Options) *Engine {
 	}
 	e.hosts = hosts.New(modeFile(cfg, "reflectors.json.gz"), opts.Version, cfg)
 	e.hosts.OnFirst = e.linkDefaults
+	e.initLink()
 	e.screen = &screen.Screen{
 		Bus:  e.bus,
 		View: e.screenView,
@@ -139,7 +141,9 @@ func logRank(level string) int32 {
 }
 
 func (e *Engine) logf(level, source, format string, args ...any) {
-	if logRank(level) < e.logMin.Load() {
+	rank := logRank(level)
+	e.link.countLog(rank)
+	if rank < e.logMin.Load() {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)
@@ -225,6 +229,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 	cfg := e.cloneConfigLocked()
 	e.mu.Unlock()
 	e.logMin.Store(logRank(cfg.Log.Level))
+	e.link.counters.EngineStarts.Add(1)
 
 	setMemoryUse(cfg)
 
@@ -489,6 +494,7 @@ func (e *Engine) runLoops(
 				}
 			case "last_heard":
 				if lh, ok := ev.Data.(model.LastHeardEntry); ok && !lh.Active {
+					e.link.countCall(lh.Direction)
 					if lh.Mode != "" {
 						e.logf(string(lh.Direction), strings.ToLower(lh.Mode), "%s (%d) -> %s %d [%s] %.1fs loss=%.0f%% BER=%.1f%%",
 							lh.SrcCallsign, lh.SrcID, lh.DstText, lh.DstID, lh.Network, lh.DurationSec, lh.LossPercent, lh.BERPercent)
@@ -718,14 +724,16 @@ func (e *Engine) stop() {
 	}
 }
 
-func (e *Engine) cloneConfigLocked() *config.Config {
-	cp := *e.cfg
-	cp.Modes.Hosts = append([]config.HostConfig(nil), e.cfg.Modes.Hosts...)
-	cp.Modes.POCSAG.WhiteList = append([]uint32(nil), e.cfg.Modes.POCSAG.WhiteList...)
-	cp.Modes.POCSAG.BlackList = append([]uint32(nil), e.cfg.Modes.POCSAG.BlackList...)
-	if e.cfg.Networks != nil {
-		cp.Networks = make([]config.NetworkConfig, len(e.cfg.Networks))
-		for i, n := range e.cfg.Networks {
+func (e *Engine) cloneConfigLocked() *config.Config { return cloneConfig(e.cfg) }
+
+func cloneConfig(c *config.Config) *config.Config {
+	cp := *c
+	cp.Modes.Hosts = append([]config.HostConfig(nil), c.Modes.Hosts...)
+	cp.Modes.POCSAG.WhiteList = append([]uint32(nil), c.Modes.POCSAG.WhiteList...)
+	cp.Modes.POCSAG.BlackList = append([]uint32(nil), c.Modes.POCSAG.BlackList...)
+	if c.Networks != nil {
+		cp.Networks = make([]config.NetworkConfig, len(c.Networks))
+		for i, n := range c.Networks {
 			cp.Networks[i] = n
 			cp.Networks[i].TGRewrites = append([]config.RewriteRule(nil), n.TGRewrites...)
 			cp.Networks[i].PCRewrites = append([]config.RewriteRule(nil), n.PCRewrites...)
@@ -876,8 +884,11 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 		return errors.New("nil config")
 	}
 	cfg.Normalize()
+	ensureRemoteKey(cfg)
+	file := cloneConfig(cfg) // SaveJSON writes to it, and others read cfg by then
 
-	// Display settings do not need a restart. Apply them before
+	// Display settings do not need a restart, nor do telemetry and remote
+	// management, where turning off must work at once. Apply them before
 	// writing to the SD card, which can take 20 seconds on a Pi Zero.
 	e.mu.Lock()
 	old := e.cfg
@@ -890,18 +901,25 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 	}
 	if displayOnly {
 		use(cfg)
+	} else if cfg != old {
+		early := *old
+		early.Telemetry, early.Remote = cfg.Telemetry, cfg.Remote
+		e.cfg = &early
 	}
+	live := e.cfg
 	e.mu.Unlock()
+	e.linkChanged()
 
 	if e.opts.ConfigPath != "" {
 		if err := persist.WithWrite(func() error {
-			return config.SaveJSON(e.opts.ConfigPath, cfg)
+			return config.SaveJSON(e.opts.ConfigPath, file)
 		}); err != nil {
 			e.mu.Lock()
-			if displayOnly && e.cfg == cfg {
+			if e.cfg == live && live != old {
 				use(old)
 			}
 			e.mu.Unlock()
+			e.linkChanged()
 			return err
 		}
 	}
@@ -915,6 +933,7 @@ func (e *Engine) SaveConfig(cfg *config.Config) error {
 	e.initFeatureManagersLocked(cfg)
 	oled := e.oled
 	e.mu.Unlock()
+	e.linkChanged() // in case the configuration was changed in place
 
 	if oled != nil {
 		oled.UpdateConfig(cfg.OLED)

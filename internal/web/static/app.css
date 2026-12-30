@@ -2051,3 +2051,21 @@ body.simple-home .modes-card { display: none; }
   .refl-picker { grid-template-columns: 1fr; }
   .refl-main { grid-column: auto; }
 }
+
+/* Telemetry and remote management */
+.link-state { flex: 1; min-width: 200px; }
+.link-server { margin: 12px 0; }
+.link-preview {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 340px;
+  overflow: auto;
+  font-size: 0.78rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.link-code { margin: 14px 0; }
+.link-code p { margin: 4px 0 0; }
+.link-code-text { display: block; margin: 6px 0 10px; font-size: 0.95rem; overflow-wrap: anywhere; user-select: all; }
+.link-code-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }

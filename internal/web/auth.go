@@ -276,6 +276,8 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
 	s.auth.mu.Lock()
 	defer s.auth.mu.Unlock()
 	cur := s.backend.Config()
