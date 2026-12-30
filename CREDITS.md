@@ -167,9 +167,10 @@ publishes an image must also meet the source-offer terms of the GPL packages in 
 | Service | Used for |
 |---|---|
 | [RadioID.net](https://radioid.net/) | DMR ID, callsign, name and country lookup |
-| [BrandMeister](https://brandmeister.network/) | DMR network, API v2, talkgroup names |
+| [BrandMeister](https://brandmeister.network/) | DMR network, API v2, talkgroup names, server list (a copy is built in) |
+| [FreeSTAR SystemX](https://freestar.network/systemx-dmr/) | DMR network, server names built in |
 | [TGIF Network](https://tgif.network/) | DMR network, sessions, talkgroup names |
-| FreeDMR | DMR network, talkgroup names |
+| [FreeDMR](https://www.freedmr.uk/) | DMR network, talkgroup names, hotspot server name |
 | [QRZ.com](https://www.qrz.com/) | Callsign links only |
 | [DVRef](https://dvref.com/) | YSF, P25, NXDN and M17 reflector lists. Receives the station's callsign |
 | [XLX registry](http://xlxapi.rlx.lu/) | XLX, DCS and XRF reflector lists |

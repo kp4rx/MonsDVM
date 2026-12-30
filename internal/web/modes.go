@@ -17,11 +17,14 @@ type ModesBackend interface {
 	Pages() []model.Page
 }
 
-// reflectorChoice is an entry of a list, without its address.
+// reflectorChoice is an entry of a list. Only DMR servers have the address.
 type reflectorChoice struct {
 	ID          string `json:"id"`
 	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
+	Country     string `json:"country,omitempty"`
+	Host        string `json:"host,omitempty"`
+	Port        int    `json:"port,omitempty"`
 }
 
 func (s *Server) modesBackend(w http.ResponseWriter) (ModesBackend, bool) {
@@ -48,6 +51,12 @@ func (s *Server) handleReflectors(w http.ResponseWriter, r *http.Request) {
 		out[i] = reflectorChoice{ID: e.ID, Name: e.Name, Description: e.Description}
 		if e.Name == e.ID {
 			out[i].Name = ""
+		}
+	}
+	switch st.Kind {
+	case mode.KindBM, mode.KindTGIF, mode.KindFreeDMR, mode.KindSystemX:
+		for i, e := range list {
+			out[i].Country, out[i].Host, out[i].Port = e.Country, e.Host, e.Port
 		}
 	}
 	msg := ""

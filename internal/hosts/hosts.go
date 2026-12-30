@@ -69,6 +69,8 @@ func sources() []*source {
 		dvref(mode.KindM17, "mrefd", 17000, 40),
 		{name: "fcs", kinds: []mode.Kind{mode.KindFCS}, min: 1000, parse: parseFCS,
 			url: "https://raw.githubusercontent.com/g4klx/YSFClients/HEAD/YSFGateway/FCSRooms.txt"},
+		{name: "bm", kinds: []mode.Kind{mode.KindBM}, min: 20, parse: parseBM,
+			url: "https://api.brandmeister.network/v2/master"},
 		{name: "xlx", kinds: []mode.Kind{mode.KindXRF, mode.KindDCS, mode.KindXLX}, min: 300, parse: parseXLX,
 			url: "http://xlxapi.rlx.lu/api.php?do=GetReflectorHostname"},
 	}
@@ -151,7 +153,7 @@ func (m *Manager) Configure(cfg *config.Config) {
 // Kinds returns all lists.
 func Kinds() []mode.Kind {
 	return []mode.Kind{mode.KindYSF, mode.KindFCS, mode.KindREF, mode.KindXRF, mode.KindDCS, mode.KindXLX,
-		mode.KindP25, mode.KindNXDN, mode.KindM17}
+		mode.KindP25, mode.KindNXDN, mode.KindM17, mode.KindBM, mode.KindTGIF, mode.KindFreeDMR, mode.KindSystemX}
 }
 
 // Wanted returns the lists the enabled modes use.
@@ -494,6 +496,12 @@ func (m *Manager) loadBuiltin() {
 	if l, err := parseFCS(read("FCSRooms.txt.gz")); err == nil {
 		m.base[mode.KindFCS] = l[mode.KindFCS]
 	}
+	if l, err := parseBM(read("BM_Masters.json.gz")); err == nil {
+		m.base[mode.KindBM] = l[mode.KindBM]
+	}
+	for k, v := range dmrServers() {
+		m.base[k] = v
+	}
 	if l, err := parseDStarJSON(read("DStar_Hosts.json.gz")); err == nil {
 		for k, v := range l {
 			m.base[k] = v
@@ -507,7 +515,7 @@ func (m *Manager) loadBuiltin() {
 // XRF and DCS reflectors.
 func (m *Manager) mergeLocked(k mode.Kind) {
 	byID := map[string]mode.Reflector{}
-	replace := k == mode.KindFCS && len(m.got[k]) > 0 // the download is complete
+	replace := (k == mode.KindFCS || k == mode.KindBM) && len(m.got[k]) > 0 // the download is complete
 	if !replace {
 		for _, r := range m.base[k] {
 			byID[r.ID] = r

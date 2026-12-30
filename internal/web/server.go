@@ -788,9 +788,11 @@ func restoreRedactedSecrets(dst, existing *config.Config) error {
 		if match[i] < 0 {
 			// Renamed: accept only a single unclaimed entry for the same server, so
 			// a stored password is never sent somewhere it was not entered for.
+			// BrandMeister's servers count as one: they share the password.
 			candidates := 0
 			for j, old := range existing.Networks {
-				if !claimed[j] && strings.EqualFold(n.Address, old.Address) && n.Port == old.Port && n.ID == old.ID {
+				same := strings.EqualFold(n.Address, old.Address) || isBMServer(n.Address) && isBMServer(old.Address)
+				if !claimed[j] && same && n.Port == old.Port && n.ID == old.ID {
 					match[i] = j
 					candidates++
 				}
@@ -806,6 +808,11 @@ func restoreRedactedSecrets(dst, existing *config.Config) error {
 		}
 	}
 	return nil
+}
+
+// isBMServer reports whether host is a name in BrandMeister's own domain.
+func isBMServer(host string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(host)), ".master.brandmeister.network")
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {

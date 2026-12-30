@@ -149,6 +149,12 @@ const (
 	KindP25  Kind = "p25"
 	KindNXDN Kind = "nxdn"
 	KindM17  Kind = "m17"
+
+	// Servers of the DMR networks, for the network settings.
+	KindBM      Kind = "bm"
+	KindTGIF    Kind = "tgif"
+	KindFreeDMR Kind = "freedmr"
+	KindSystemX Kind = "systemx"
 )
 
 // Deps is what a mode gets from the engine. All functions are set, are safe for

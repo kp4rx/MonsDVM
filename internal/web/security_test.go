@@ -141,3 +141,28 @@ func TestCrossSiteReadsAreNotBlocked(t *testing.T) {
 		t.Fatalf("following a link to the dashboard = %d, want 200", rec.Code)
 	}
 }
+
+func TestPasswordFollowsBrandMeisterServerOnly(t *testing.T) {
+	const bm = ".master.brandmeister.network"
+	for _, c := range []struct {
+		addr string
+		id   uint32
+		ok   bool
+	}{
+		{"3103" + bm, 0, true},
+		{"3102" + bm, 0, true},
+		{"3103" + bm, 1234567, false},
+		{"evil.example.org", 0, false},
+		{"3103" + bm + ".example.org", 0, false},
+		{"master.brandmeister.network.example.org", 0, false},
+	} {
+		old := config.DefaultConfig()
+		old.Networks = []config.NetworkConfig{{Name: "BM_3102_United_States", Address: "3102" + bm, Port: 62031, Password: "secret"}}
+		cfg := config.DefaultConfig()
+		cfg.Networks = []config.NetworkConfig{{Name: "BM_3103_United_States", Address: c.addr, Port: 62031, ID: c.id, Password: redactedMask}}
+		err := restoreRedactedSecrets(cfg, old)
+		if (err == nil) != c.ok || c.ok && cfg.Networks[0].Password != "secret" || !c.ok && cfg.Networks[0].Password == "secret" {
+			t.Errorf("%s %d: %v", c.addr, c.id, err)
+		}
+	}
+}

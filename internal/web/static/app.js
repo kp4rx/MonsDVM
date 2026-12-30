@@ -1251,6 +1251,89 @@
       : { label: "No talkgroups", text: "Nothing you dial reaches this network. Add rewrite rules in Advanced.", shortcuts };
   }
 
+  // Which server list fits a network, "" for none.
+  function serverListOf(net) {
+    const s = `${net.address || ""} ${net.name || ""}`;
+    if (/brandmeister|\bBM_/i.test(s)) return "bm";
+    if (/tgif/i.test(s)) return "tgif";
+    if (/freedmr/i.test(s)) return "freedmr";
+    if (/systemx|system_x|freestar/i.test(s)) return "systemx";
+    return "";
+  }
+
+  // The server lists are built in; BrandMeister's is refreshed once a day when
+  // it is looked at.
+  const serverLists = {};
+  async function loadServers(list, show) {
+    try {
+      serverLists[list] ||= apiJSON(`/api/reflectors/${list}`);
+      const r = await serverLists[list];
+      show(r.reflectors);
+      if (list !== "bm" || (r.status.age_sec && r.status.age_sec < 86400)) return;
+      serverLists.bmFresh ||= apiJSON("/api/reflectors/bm/refresh", { method: "POST" });
+      show((await serverLists.bmFresh).reflectors);
+    } catch {
+      delete serverLists[list];
+      delete serverLists.bmFresh;
+    }
+  }
+
+  // Adds a drop-down of servers that fills in the address and port fields.
+  function addServerChoice(card, net, list) {
+    const addr = card.querySelector(".net-f-address");
+    const port = card.querySelector(".net-f-port");
+    const name = card.querySelector(".net-f-name");
+    const addrField = addr.closest(".field");
+    addrField.querySelector("span").textContent = "Server address";
+    const field = document.createElement("label");
+    field.className = "field";
+    const cap = document.createElement("span");
+    cap.textContent = "Server";
+    const sel = document.createElement("select");
+    sel.className = "net-f-server";
+    field.append(cap, sel);
+    addrField.before(field);
+    let servers = [];
+    let typed = false;
+    const sync = () => {
+      const host = addr.value.trim().toLowerCase();
+      const known = servers.some((s) => s.host.toLowerCase() === host);
+      sel.value = known && !typed ? host : host || typed ? "other" : "";
+      addrField.hidden = sel.value !== "other";
+    };
+    const label = (s) => {
+      const country = s.country ? countryDisplayName(s.country) : "";
+      const parts = list === "bm" ? [country, s.id] : [country, s.id === country ? "" : s.id];
+      return parts.filter(Boolean).join(" · ");
+    };
+    const show = (l) => {
+      servers = l;
+      const opts = l.map((s) => new Option(label(s), s.host.toLowerCase()));
+      opts.sort((a, b) => a.text.localeCompare(b.text));
+      sel.replaceChildren(new Option("Choose a server", ""), ...opts, new Option("Other (type the address)", "other"));
+      sync();
+    };
+    show([]);
+    sel.addEventListener("change", () => {
+      typed = sel.value === "other";
+      if (typed) {
+        addrField.hidden = false;
+        addr.focus();
+        return;
+      }
+      const s = servers.find((x) => x.host.toLowerCase() === sel.value);
+      addr.value = s ? s.host : "";
+      if (s) port.value = s.port;
+      // WPSD-style names such as BM_3102_United_States follow the server.
+      if (s && list === "bm" && /^BM_\d{4}_/.test(name.value)) {
+        name.value = `BM_${s.id}_${countryDisplayName(s.country).replace(/[^A-Za-z]+/g, "_")}`;
+        name.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      sync();
+    });
+    loadServers(list, show);
+  }
+
   function buildNetworkEditorCard(net) {
     const el = (tag, cls, text) => {
       const n = document.createElement(tag);
@@ -1325,6 +1408,8 @@
     more.append(el("summary", "", "More options"), moreGrid, flags);
 
     card.append(head, help, hide, grid, more);
+    const list = serverListOf(net);
+    if (list) addServerChoice(card, net, list);
     return card;
   }
 
@@ -1502,7 +1587,7 @@
       const card = buildNetworkEditorCard(net);
       $("cfg-networks-editor").appendChild(card);
       setConfigDirty(true);
-      card.querySelector(net.address ? ".net-f-password" : ".net-f-address").focus();
+      card.querySelector(net.address ? ".net-f-password" : ".net-f-server, .net-f-address").focus();
     });
 
     form.addEventListener("submit", async (e) => {
