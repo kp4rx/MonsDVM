@@ -29,11 +29,13 @@ type Entry struct {
 
 // compactEntry stores offsets into a single byte arena so 320,000+ entries take
 // only ~12-16 MB on a 512MB Raspberry Pi Zero W instead of >140 MB in Go maps.
-// Field ordering packs cleanly to 16 bytes with zero wasted padding.
+// Field ordering packs cleanly to 20 bytes with zero wasted padding. Many users
+// share a place, so each place is stored once, after a byte with its length.
 type compactEntry struct {
 	id      uint32
 	csOff   uint32
 	nameOff uint32
+	place   uint32 // offset in the arena; 0 = unknown
 	csLen   uint8
 	nameLen uint8
 	country [2]byte
@@ -91,7 +93,8 @@ func (l *Lookup) swap(db database) {
 func parse(r io.Reader) (database, error) {
 	lines := 0
 	var entries []compactEntry
-	arena := make([]byte, 0, 1024*1024)
+	arena := make([]byte, 1, 1024*1024) // offset 0 is never used
+	places := map[string]uint32{}
 
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 256*1024)
@@ -102,7 +105,7 @@ func parse(r io.Reader) (database, error) {
 		}
 		lines++
 
-		var idStr, call, name, countryStr string
+		var idStr, call, name, countryStr, place string
 		if strings.ContainsRune(line, ';') {
 			parts := strings.Split(line, ";")
 			if len(parts) < 2 {
@@ -149,6 +152,7 @@ func parse(r io.Reader) (database, error) {
 			}
 			if len(parts) >= 7 {
 				countryStr = strings.Trim(strings.TrimSpace(parts[len(parts)-1]), `"`)
+				place = joinPlace(parts[4], parts[len(parts)-2], countryStr)
 			}
 		} else {
 			fields := strings.Fields(line)
@@ -178,6 +182,13 @@ func parse(r io.Reader) (database, error) {
 		nameOff := uint32(len(arena))
 		arena = append(arena, name...)
 
+		placeOff := places[place]
+		if placeOff == 0 && place != "" {
+			placeOff = uint32(len(arena))
+			arena = append(append(arena, uint8(len(place))), place...)
+			places[strings.Clone(place)] = placeOff
+		}
+
 		cc := CountryCodeFromName(countryStr)
 		if cc[0] == 0 {
 			cc = CountryCodeFromMCC(uint32(id64))
@@ -187,6 +198,7 @@ func parse(r io.Reader) (database, error) {
 			id:      uint32(id64),
 			csOff:   csOff,
 			nameOff: nameOff,
+			place:   placeOff,
 			csLen:   uint8(len(call)),
 			nameLen: uint8(len(name)),
 			country: cc,
@@ -201,6 +213,36 @@ func parse(r io.Reader) (database, error) {
 	})
 
 	return database{entries: entries, arena: arena, lines: lines}, nil
+}
+
+// joinPlace writes a place as "City, State, Country", leaving out blank and
+// repeated parts.
+func joinPlace(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		p = strings.TrimSpace(strings.Trim(strings.TrimSpace(p), `"`))
+		if p != "" && (len(out) == 0 || !strings.EqualFold(out[len(out)-1], p)) {
+			out = append(out, p)
+		}
+	}
+	s := strings.Join(out, ", ")
+	if len(s) > 255 {
+		s = strings.ToValidUTF8(s[:255], "")
+	}
+	return s
+}
+
+// Place returns where the user of a DMR ID is registered, such as
+// "Cornwall, Ontario, Canada", or "" if unknown.
+func (l *Lookup) Place(id uint32) string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	i := sort.Search(len(l.entries), func(i int) bool { return l.entries[i].id >= id })
+	if i == len(l.entries) || l.entries[i].id != id || l.entries[i].place == 0 {
+		return ""
+	}
+	off := l.entries[i].place
+	return string(l.arena[off+1 : off+1+uint32(l.arena[off])])
 }
 
 // Find returns the callsign and name for a DMR ID, or ("", "", false) if unknown.

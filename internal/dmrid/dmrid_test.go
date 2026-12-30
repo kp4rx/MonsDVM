@@ -53,3 +53,32 @@ func TestLookup(t *testing.T) {
 		t.Fatalf("expected numeric fallback, got %q", got)
 	}
 }
+
+func TestPlace(t *testing.T) {
+	l := NewLookup("")
+	err := l.LoadReader(strings.NewReader(`RADIO_ID,CALLSIGN,FIRST_NAME,LAST_NAME,CITY,STATE,COUNTRY
+1000001,AA1AA,Ann,,Springfield,Example State,Canada
+1000002,AA1AB,Bob,,Springfield,Example State,Canada
+1000003,AA1AC,Cid,,Singapore,Singapore,Singapore
+1000004,AA1AD,Dee,,,,Spain
+1000005,AA1AE,Eve,,"Köln", ,Germany
+1000006,AA1AF,Fay
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[uint32]string{
+		1000001: "Springfield, Example State, Canada", 1000002: "Springfield, Example State, Canada",
+		1000003: "Singapore", 1000004: "Spain", 1000005: "Köln, Germany", 1000006: "", 1: "", 9999999: "",
+	} {
+		if got := l.Place(id); got != want {
+			t.Errorf("Place(%d) = %q, want %q", id, got, want)
+		}
+	}
+	if n := strings.Count(string(l.arena), "Springfield"); n != 1 {
+		t.Errorf("a shared place is stored %d times", n)
+	}
+	if cs, name, ok := l.Find(1000005); !ok || cs != "AA1AE" || name != "Eve" {
+		t.Errorf("Find = %q %q %v", cs, name, ok)
+	}
+}

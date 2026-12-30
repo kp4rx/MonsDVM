@@ -30,9 +30,11 @@ var (
 
 // View is everything the screen shows.
 type View struct {
-	Status model.FullStatus
-	Footer string // how to reach the dashboard, or how to set up Wi-Fi
-	Light  bool   // light theme instead of dark
+	Status     model.FullStatus
+	Places     [2]string // where the talker on each timeslot is registered
+	CPUPercent float64   // negative if unknown
+	Notice     string    // shown instead of the system information
+	Light      bool      // light theme instead of dark
 }
 
 // page draws the home page. Each part is redrawn only when its content
@@ -119,7 +121,7 @@ func (p *page) draw(v View, now time.Time) []rect {
 		}
 		s.DurationSec = 0
 		r := rect{left, y, width, cardH}
-		p.part(&changed, fmt.Sprint("slot", i), fmt.Sprintf("%+v %d", s, secs), r, func(r rect) { p.slot(r, i+1, s, secs) })
+		p.part(&changed, fmt.Sprint("slot", i), fmt.Sprintf("%+v %d %s", s, secs, v.Places[i]), r, func(r rect) { p.slot(r, i+1, s, v.Places[i], secs) })
 		y += cardH + gap
 	}
 
@@ -135,12 +137,64 @@ func (p *page) draw(v View, now time.Time) []rect {
 	}
 	p.part(&changed, "heard", key.String(), table, func(r rect) { p.heard(r, rows) })
 
-	p.part(&changed, "footer", v.Footer, rect{0, p.c.h - footH, p.c.w, footH}, func(r rect) {
-		size := p.px(15)
-		s := fit(p.regular, size, v.Footer, r.w-2*left)
-		p.c.text(p.regular, size, (r.w-p.regular.width(s, size))/2, r.y+p.px(20), s, p.t.muted)
+	stats := systemStats(v)
+	p.part(&changed, "footer", fmt.Sprint(v.Notice, stats), rect{0, p.c.h - footH, p.c.w, footH}, func(r rect) {
+		size, y := p.px(15), r.y+p.px(20)
+		if v.Notice != "" {
+			s := fit(p.regular, size, v.Notice, r.w-2*left)
+			p.c.text(p.regular, size, (r.w-p.regular.width(s, size))/2, y, s, p.t.muted)
+			return
+		}
+		p.stats(rect{left, r.y, width, r.h}, y, stats)
 	})
 	return changed
+}
+
+// systemStats lists what the bottom line shows, as label and value.
+func systemStats(v View) [][2]string {
+	sys := v.Status.System
+	var cpu []string
+	if v.CPUPercent >= 0 {
+		cpu = append(cpu, fmt.Sprintf("%.0f%%", v.CPUPercent))
+	}
+	if sys.CPUTempC > 0 {
+		cpu = append(cpu, fmt.Sprintf("%.0f °C", sys.CPUTempC))
+	}
+	mem, ip := "—", sys.IPAddress
+	if sys.MemTotalMB > 0 {
+		mem = fmt.Sprintf("%.0f / %.0f MB", sys.MemUsedMB, sys.MemTotalMB)
+	}
+	if ip == "" || strings.HasPrefix(ip, "127.") {
+		ip = "Not connected"
+	}
+	m := sys.UptimeSec / 60
+	up := fmt.Sprintf("%dh %dm", m/60, m%60)
+	if m >= 24*60 {
+		up = fmt.Sprintf("%dd %dh %dm", m/1440, m/60%24, m%60)
+	}
+	return [][2]string{{"CPU", orDash(strings.Join(cpu, "  "))}, {"MEMORY", mem}, {"UPTIME", up}, {"IP", ip}}
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "—"
+	}
+	return s
+}
+
+// stats spreads labelled values evenly over the width of r.
+func (p *page) stats(r rect, y int, items [][2]string) {
+	small, size, space := p.px(12), p.px(15), p.px(8)
+	total := 0
+	for _, it := range items {
+		total += p.bold.width(it[0], small) + space + p.regular.width(it[1], size)
+	}
+	gap := max(space, (r.w-total)/(len(items)-1))
+	x := r.x
+	for _, it := range items {
+		x = p.c.text(p.bold, small, x, y, it[0], p.t.dim) + space
+		x = p.c.text(p.regular, size, x, y, it[1], p.t.text) + gap
+	}
 }
 
 // duration counts the seconds of a call on this machine's own clock, which
@@ -217,7 +271,7 @@ func (p *page) tower(r rect) {
 		arc(12, 9, 0.8, 0, 360))
 }
 
-func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
+func (p *page) slot(r rect, num int, s model.SlotActivity, place string, secs int) {
 	c := p.c
 	edge, fill, state := p.t.strong, p.t.card, "LISTENING"
 	switch {
@@ -248,6 +302,14 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 		p.pill(right-p.bold.width(n, p.px(12))-p.px(18), top, n, p.t.muted, p.t.surface)
 	}
 
+	// Wide cards have a column in the middle for details about the talker.
+	inner := right - x
+	wide := float64(r.w) >= 850*p.u
+	leftW, rightW := inner/2, inner/2-p.px(60)
+	if wide {
+		leftW, rightW = inner*37/100, inner*26/100
+	}
+
 	call, name, target, kind, callCol := "Idle", "Waiting for RF or network traffic", "—", "Standby", p.t.dim
 	dur := "00:00"
 	ber, loss, rssi := "—", "—", "—"
@@ -257,16 +319,18 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 		if call == "" {
 			call = fmt.Sprint(s.SrcID)
 		}
-		var parts []string
-		for _, v := range []string{s.SrcName, s.TalkerAlias} {
-			if v != "" && (len(parts) == 0 || parts[0] != v) {
-				parts = append(parts, v)
+		if name = s.SrcName; name == "" {
+			name = "Name not listed"
+		}
+		if !wide {
+			var parts []string
+			for _, v := range []string{s.SrcName, place, fmt.Sprintf("ID %d", s.SrcID), s.TalkerAlias} {
+				if v != "" {
+					parts = append(parts, v)
+				}
 			}
+			name = strings.Join(parts, "  ·  ")
 		}
-		if len(parts) == 0 {
-			parts = append(parts, fmt.Sprintf("ID %d", s.SrcID))
-		}
-		name = strings.Join(parts, "  ·  ")
 		target, kind = fmt.Sprintf("TG %d", s.DstID), s.DstName
 		if s.FLCO == "Private" {
 			target = fmt.Sprintf("PC %d", s.DstID)
@@ -282,18 +346,31 @@ func (p *page) slot(r rect, num int, s model.SlotActivity, secs int) {
 	}
 	big := p.px(line * 0.25)
 	base := r.y + p.px(line*0.475)
-	half := r.w / 2
 	callX := x
 	if s.Active && s.SrcCountry != "" {
 		callX = p.country(s.SrcCountry, x, base, big*3/4, p.px(15)) + p.px(12)
 	}
-	c.text(p.mono, big, callX, base, fit(p.mono, big, call, half-(callX-x)), callCol)
+	c.text(p.mono, big, callX, base, fit(p.mono, big, call, leftW-(callX-x)), callCol)
 	mid := p.px(line * 0.19)
-	target = fit(p.mono, mid, target, half-p.px(60))
+	target = fit(p.mono, mid, target, rightW)
 	c.textRight(p.mono, mid, right, base, target, p.t.accent)
 	sub := base + p.px(line*0.145)
-	c.text(p.regular, p.px(16), x, sub, fit(p.regular, p.px(16), name, half), p.t.muted)
-	c.textRight(p.regular, p.px(16), right, sub, fit(p.regular, p.px(16), kind, half-p.px(60)), p.t.muted)
+	nameW := leftW
+	if !wide {
+		nameW = inner*2/3 - p.px(16)
+		rightW = inner / 3
+	}
+	c.text(p.regular, p.px(16), x, sub, fit(p.regular, p.px(16), name, nameW), p.t.muted)
+	if wide && s.Active {
+		dx, small, size := x+inner*39/100, p.px(12), p.px(16)
+		vx := dx + p.bold.width("LOCATION", small) + p.px(12)
+		for i, d := range [3][2]string{{"LOCATION", place}, {"DMR ID", fmt.Sprint(s.SrcID)}, {"ALIAS", s.TalkerAlias}} {
+			y := sub - (2-i)*p.px(line*0.17)
+			c.text(p.bold, small, dx, y, d[0], p.t.dim)
+			c.text(p.regular, size, vx, y, fit(p.regular, size, orDash(d[1]), right-rightW-p.px(16)-vx), p.t.text)
+		}
+	}
+	c.textRight(p.regular, p.px(16), right, sub, fit(p.regular, p.px(16), kind, rightW), p.t.muted)
 
 	c.fill(rect{x, r.y + p.px(line*0.69), right - x, 1}, p.t.border)
 	vals := [4][2]string{{"BER", ber}, {"LOSS", loss}, {"RSSI", rssi}, {"DURATION", dur}}

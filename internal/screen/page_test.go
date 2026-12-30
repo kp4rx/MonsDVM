@@ -27,7 +27,9 @@ func sampleView(duplex bool) View {
 			SrcCountry: []string{"US", "PR", "JP", "NP", "ZZ", "", "GB"}[i%7], SrcName: names[i%len(names)], DstID: 3100 + uint32(i), DstName: "USA - Nationwide", FLCO: "Group", Network: "TGIF_Network",
 			DurationSec: 4.2, BERPercent: float64(i) / 2, RSSIdBm: -47 * (i % 2), Active: i == 0})
 	}
-	return View{Status: st, Footer: "Dashboard: http://192.0.2.10"}
+	st.System.IPAddress, st.System.CPUTempC, st.System.UptimeSec = "192.0.2.10", 41.8, 273_900
+	st.System.MemUsedMB, st.System.MemTotalMB = 119, 426
+	return View{Status: st, CPUPercent: 17.4, Places: [2]string{"", "Köln, Nordrhein-Westfalen, Germany"}}
 }
 
 // Set SCREEN_PNG to a folder to look at the result.
@@ -72,6 +74,24 @@ func TestOnlyChangedPartsAreRedrawn(t *testing.T) {
 	v.Status.Modem.Connected = false
 	if r := p.draw(v, now.Add(time.Second)); len(r) != 1 || r[0].y != 0 {
 		t.Errorf("modem loss redrew %v, want only the header", r)
+	}
+}
+
+func TestSystemStats(t *testing.T) {
+	got := fmt.Sprint(systemStats(sampleView(true)))
+	if want := "[[CPU 17%  42 °C] [MEMORY 119 / 426 MB] [UPTIME 3d 4h 5m] [IP 192.0.2.10]]"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	got = fmt.Sprint(systemStats(View{CPUPercent: -1}))
+	if want := "[[CPU —] [MEMORY —] [UPTIME 0h 0m] [IP Not connected]]"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	// Only the bottom line is redrawn when they change.
+	p, v, now := newPage(1280, 720), sampleView(true), time.Now()
+	p.draw(v, now)
+	v.CPUPercent = 30
+	if r := p.draw(v, now); len(r) != 1 || r[0].y < 680 {
+		t.Errorf("redrew %v, want only the bottom line", r)
 	}
 }
 

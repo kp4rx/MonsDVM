@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -53,6 +52,7 @@ type Engine struct {
 	opts       Options
 	bus        *model.EventBus
 	dmrIDs     *dmrid.Lookup
+	cpu        sysinfo.CPUMeter
 	idUpdateMu sync.Mutex   // held while a DMR ID update runs
 	logMin     atomic.Int32 // lowest logRank that is logged
 	rssiMap    *rssi.Interpolator
@@ -925,14 +925,20 @@ func (e *Engine) SystemPower(action string) error {
 func (e *Engine) screenView() screen.View {
 	st := e.Status()
 	cfg := e.Config()
-	v := screen.View{Status: st, Footer: "No network connection", Light: cfg.Screen.Theme == "light"}
-	if ap := e.WiFiAPStatus(); ap.Active {
-		v.Footer = fmt.Sprintf("Wi-Fi setup: join the network %s, then open %s", ap.Config.SSID, ap.PortalURL)
-	} else if st.System.IPAddress != "" && !strings.HasPrefix(st.System.IPAddress, "127.") {
-		v.Footer = "Dashboard: http://" + st.System.IPAddress
-		if _, port, err := net.SplitHostPort(cfg.Web.ListenAddr); err == nil && port != "80" {
-			v.Footer += ":" + port
+	v := screen.View{Status: st, Light: cfg.Screen.Theme == "light", CPUPercent: -1}
+	if p, ok := e.cpu.Percent(); ok {
+		v.CPUPercent = p
+	}
+	e.mu.RLock()
+	ids := e.dmrIDs
+	e.mu.RUnlock()
+	for i, s := range st.Slots {
+		if s.Active && ids != nil {
+			v.Places[i] = ids.Place(s.SrcID)
 		}
+	}
+	if ap := e.WiFiAPStatus(); ap.Active {
+		v.Notice = fmt.Sprintf("Wi-Fi setup: join the network %s, then open %s", ap.Config.SSID, ap.PortalURL)
 	}
 	return v
 }
