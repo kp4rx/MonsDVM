@@ -59,8 +59,8 @@ func (p *page) saver(v View, now time.Time) []rect {
 	if !st.Modem.Connected {
 		mode, modeCol = "Modem offline", p.t.red
 	}
-	ip := st.System.IPAddress
-	if ip == "" || strings.HasPrefix(ip, "127.") {
+	ip := "IP " + st.System.IPAddress
+	if st.System.IPAddress == "" || strings.HasPrefix(st.System.IPAddress, "127.") {
 		ip = "No network connection"
 	}
 	lines := []string{
