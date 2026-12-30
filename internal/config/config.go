@@ -93,7 +93,13 @@ type DMRConfig struct {
 type ScreenConfig struct {
 	Enable bool   `json:"enable"`
 	Theme  string `json:"theme"` // "dark" or "light"
+	// SaverMinutes is the idle time before the screensaver, one of
+	// ScreenSaverMinutes. 0 turns it off.
+	SaverMinutes int `json:"screensaver_minutes"`
 }
+
+// ScreenSaverMinutes are the choices offered in the settings.
+var ScreenSaverMinutes = []int{0, 1, 3, 5, 15, 25, 30, 45, 60}
 
 type OLEDConfig struct {
 	Preset          string `json:"preset,omitempty"` // e.g. "oled-ssd1306-096-rot", "oled-sh1106-130", "none", "custom"
@@ -292,7 +298,7 @@ func DefaultConfig() *Config {
 			Rotate:          true,
 			LogoScreensaver: true,
 		},
-		Screen: ScreenConfig{Enable: true, Theme: "dark"}, // idle until a monitor is connected
+		Screen: ScreenConfig{Enable: true, Theme: "dark", SaverMinutes: 15}, // idle until a monitor is connected
 		Networks: []NetworkConfig{
 			{
 				Name:     "BrandMeister",
@@ -402,6 +408,15 @@ func (c *Config) Normalize() {
 	if c.Screen.Theme = strings.ToLower(strings.TrimSpace(c.Screen.Theme)); c.Screen.Theme != "light" {
 		c.Screen.Theme = "dark"
 	}
+	// Other values become the next longer choice.
+	saver := ScreenSaverMinutes[len(ScreenSaverMinutes)-1]
+	for _, m := range ScreenSaverMinutes {
+		if c.Screen.SaverMinutes <= m {
+			saver = m
+			break
+		}
+	}
+	c.Screen.SaverMinutes = saver
 	if c.General.Timeout <= 0 {
 		c.General.Timeout = 240
 	}

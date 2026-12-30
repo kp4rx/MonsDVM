@@ -177,3 +177,24 @@ func TestScreenTheme(t *testing.T) {
 		}
 	}
 }
+
+func TestScreenSaverMinutes(t *testing.T) {
+	for in, want := range map[int]int{-5: 0, 0: 0, 1: 1, 2: 3, 25: 25, 46: 60, 999: 60} {
+		c := &Config{Screen: ScreenConfig{SaverMinutes: in}}
+		c.Normalize()
+		if c.Screen.SaverMinutes != want {
+			t.Errorf("%d became %d, want %d", in, c.Screen.SaverMinutes, want)
+		}
+	}
+	// Files written before the setting existed get the default; "off" stays off.
+	for text, want := range map[string]int{`{"screen":{"enable":true}}`: 15, `{"screen":{"screensaver_minutes":0}}`: 0} {
+		path := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := LoadJSON(path)
+		if err != nil || c.Screen.SaverMinutes != want {
+			t.Errorf("%s: %+v, %v, want %d minutes", text, c, err, want)
+		}
+	}
+}

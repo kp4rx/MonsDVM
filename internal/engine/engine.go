@@ -959,7 +959,8 @@ func (e *Engine) SystemPower(action string) error {
 func (e *Engine) screenView() screen.View {
 	st := e.Status()
 	cfg := e.Config()
-	v := screen.View{Status: st, Light: cfg.Screen.Theme == "light", CPUPercent: -1}
+	v := screen.View{Status: st, Light: cfg.Screen.Theme == "light", CPUPercent: -1,
+		SaverAfter: time.Duration(cfg.Screen.SaverMinutes) * time.Minute}
 	if p, ok := e.cpu.Percent(); ok {
 		v.CPUPercent = p
 	}

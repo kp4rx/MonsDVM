@@ -1194,6 +1194,7 @@
 
     $("cfg-screen-enable").checked = !!(cfg.screen && cfg.screen.enable);
     $("cfg-screen-theme").value = cfg.screen && cfg.screen.theme === "light" ? "light" : "dark";
+    $("cfg-screen-saver").value = String((cfg.screen && cfg.screen.screensaver_minutes) || 0);
     $("cfg-web-addr").value = w.listen_addr || ":8080";
     $("cfg-web-pass").value = "";
     $("cfg-web-bmkey").value = w.brandmeister_api_key || "";
@@ -1421,7 +1422,7 @@
         rotate: $("cfg-oled-rotate").checked,
         logo_screensaver: $("cfg-oled-logo").checked,
       },
-      screen: { ...(base.screen || {}), enable: $("cfg-screen-enable").checked, theme: $("cfg-screen-theme").value },
+      screen: { ...(base.screen || {}), enable: $("cfg-screen-enable").checked, theme: $("cfg-screen-theme").value, screensaver_minutes: Number($("cfg-screen-saver").value) },
       networks,
       web: {
         ...(base.web || {}),

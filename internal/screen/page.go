@@ -32,9 +32,10 @@ var (
 // View is everything the screen shows.
 type View struct {
 	Status     model.FullStatus
-	CPUPercent float64 // negative if unknown
-	Notice     string  // shown instead of the system information
-	Light      bool    // light theme instead of dark
+	CPUPercent float64       // negative if unknown
+	Notice     string        // shown instead of the system information
+	Light      bool          // light theme instead of dark
+	SaverAfter time.Duration // idle time before the screensaver; 0 = never
 }
 
 // page draws the home page. Each part is redrawn only when its content
@@ -47,6 +48,11 @@ type page struct {
 	drawn               map[string]string
 	started             [2]slotClock
 	flags               map[flagKey]*flag
+
+	idleSince time.Time
+	idleMark  string
+	saving    bool // the screensaver is showing
+	saverAt   rect
 }
 
 type slotClock struct {
@@ -83,6 +89,10 @@ func (p *page) draw(v View, now time.Time) []rect {
 	if v.Light {
 		p.t = lightTheme
 	}
+	if p.saverDue(v, now) {
+		return p.saver(v, now)
+	}
+	p.saving = false
 	var changed []rect
 
 	var slots []int
