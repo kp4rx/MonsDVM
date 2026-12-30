@@ -3,6 +3,7 @@ package screen
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -152,19 +153,28 @@ func (p *page) draw(v View, now time.Time) []rect {
 	return changed
 }
 
-// systemStats lists what the bottom line shows, as label and value.
-func systemStats(v View) [][2]string {
+// stat is one item of the bottom line. room holds the widest text expected for
+// each value, so nothing moves when a value gets longer or shorter.
+type stat struct {
+	label string
+	vals  []string
+	room  []string
+}
+
+func systemStats(v View) []stat {
 	sys := v.Status.System
-	var cpu []string
+	cpu, temp, mem, app, ip := "—", "", "—", "—", sys.IPAddress
 	if v.CPUPercent >= 0 {
-		cpu = append(cpu, fmt.Sprintf("%.0f%%", v.CPUPercent))
+		cpu = fmt.Sprintf("%.0f%%", v.CPUPercent)
 	}
 	if sys.CPUTempC > 0 {
-		cpu = append(cpu, fmt.Sprintf("%.0f °C", sys.CPUTempC))
+		temp = fmt.Sprintf("%.0f °C", sys.CPUTempC)
 	}
-	mem, ip := "—", sys.IPAddress
 	if sys.MemTotalMB > 0 {
 		mem = fmt.Sprintf("%.0f / %.0f MB", sys.MemUsedMB, sys.MemTotalMB)
+	}
+	if sys.ProcMemMB > 0 {
+		app = fmt.Sprintf("%.0f MB", sys.ProcMemMB)
 	}
 	if ip == "" || strings.HasPrefix(ip, "127.") {
 		ip = "Not connected"
@@ -174,7 +184,13 @@ func systemStats(v View) [][2]string {
 	if m >= 24*60 {
 		up = fmt.Sprintf("%dd %dh %dm", m/1440, m/60%24, m%60)
 	}
-	return [][2]string{{"CPU", orDash(strings.Join(cpu, "  "))}, {"MEMORY", mem}, {"UPTIME", up}, {"IP", ip}}
+	return []stat{
+		{"CPU", []string{cpu, temp}, []string{"100%", "100 °C"}},
+		{"SYS MEM", []string{mem}, []string{"888 / 888 MB"}},
+		{"APP MEM", []string{app}, []string{"888 MB"}},
+		{"UPTIME", []string{up}, []string{"888d 23h 58m"}},
+		{"IP", []string{ip}, []string{"188.188.188.188"}},
+	}
 }
 
 func orDash(s string) string {
@@ -184,18 +200,38 @@ func orDash(s string) string {
 	return s
 }
 
-// stats spreads labelled values evenly over the width of r.
-func (p *page) stats(r rect, y int, items [][2]string) {
+// stats draws the items at fixed positions spread over the width of r. Displays
+// too narrow for all of them leave out the memory of the app, then the uptime.
+func (p *page) stats(r rect, y int, items []stat) {
 	small, size, space := p.px(12), p.px(15), p.px(8)
-	total := 0
-	for _, it := range items {
-		total += p.bold.width(it[0], small) + space + p.regular.width(it[1], size)
+	width := func(it stat) int {
+		w := p.bold.width(it.label, small)
+		for _, s := range it.room {
+			w += space + p.regular.width(s, size)
+		}
+		return w
 	}
-	gap := max(space, (r.w-total)/(len(items)-1))
-	x := r.x
+	free := func() int {
+		w := r.w
+		for _, it := range items {
+			w -= width(it)
+		}
+		return w
+	}
+	for _, drop := range []string{"APP MEM", "UPTIME"} {
+		if free() < 2*space*(len(items)-1) {
+			items = slices.DeleteFunc(items, func(it stat) bool { return it.label == drop })
+		}
+	}
+	x, gap := r.x, max(space, free()/(len(items)-1))
 	for _, it := range items {
-		x = p.c.text(p.bold, small, x, y, it[0], p.t.dim) + space
-		x = p.c.text(p.regular, size, x, y, it[1], p.t.text) + gap
+		vx := x + p.bold.width(it.label, small) + space
+		p.c.text(p.bold, small, x, y, it.label, p.t.dim)
+		for i, s := range it.vals {
+			p.c.text(p.regular, size, vx, y, s, p.t.text)
+			vx += p.regular.width(it.room[i], size) + space
+		}
+		x += width(it) + gap
 	}
 }
 

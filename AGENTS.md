@@ -35,7 +35,7 @@
 | `internal/flasher` | Wraps `stm32flash` with WPSD GPIO 20/21 BOOT0/NRST sequence, swapped-polarity fallback, Linux `gpiochip*` base offset detection, `.bin`/`.hex` validation, live SSE progress. |
 | `internal/hardware` | 53 Pi-Star/WPSD board presets (Simplex & Duplex) + 8 LCD/OLED presets, firmware auto-matching, per-board default LCD with override. |
 | `internal/persist` | Detects `alpine-ram-ro` / `root-ro` / `rw`; `WithWrite(fn)` unlocks `remount,rw` before running `fn()`, runs `lbu commit -d`, syncs, and unconditionally relocks `remount,ro`. |
-| `internal/sysinfo` | Host telemetry (IP, CPU temp, system RAM, process alloc MB, loadavg, uptime). |
+| `internal/sysinfo` | Host telemetry (IP, CPU temp, system RAM, process memory (RSS) MB, loadavg, uptime). |
 | `internal/engine` | Coordinates all subsystems; dedicated 5ms real-time RF goroutine isolated from 150ms I2C OLED ticks and disk/network I/O. |
 | `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = tabs Dashboard, Self-Care, Settings (Station, Radio, Networks, Wi-Fi, Display, General, Advanced JSON editor) and System (Logs, Maintenance, Firmware), linked as `#tab/section`; rewrite rules are edited only in Advanced, and `config.NetworkPresets()` holds the WPSD-compatible prefixes (BM none, SystemX 4, TGIF 5, FreeDMR 8, other 9); `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
 | `alpine/` | Diskless Alpine 3.25.1 `armhf` Raspberry Pi Zero W image builder (`build-sd-image.sh`, `usercfg.txt`, `cmdline.txt`, `init.d/monsdvm`). |

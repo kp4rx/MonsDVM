@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func sampleView(duplex bool) View {
 			DurationSec: 4.2, BERPercent: float64(i) / 2, RSSIdBm: -47 * (i % 2), Active: i == 0})
 	}
 	st.System.IPAddress, st.System.CPUTempC, st.System.UptimeSec = "192.0.2.10", 41.8, 273_900
-	st.System.MemUsedMB, st.System.MemTotalMB = 119, 426
+	st.System.MemUsedMB, st.System.MemTotalMB, st.System.ProcMemMB = 119, 426, 48.3
 	return View{Status: st, CPUPercent: 17.4}
 }
 
@@ -79,12 +80,18 @@ func TestOnlyChangedPartsAreRedrawn(t *testing.T) {
 }
 
 func TestSystemStats(t *testing.T) {
-	got := fmt.Sprint(systemStats(sampleView(true)))
-	if want := "[[CPU 17%  42 °C] [MEMORY 119 / 426 MB] [UPTIME 3d 4h 5m] [IP 192.0.2.10]]"; got != want {
+	list := func(v View) (s string) {
+		for _, it := range systemStats(v) {
+			s += it.label + "=" + strings.Join(it.vals, " ") + ";"
+		}
+		return s
+	}
+	got := list(sampleView(true))
+	if want := "CPU=17% 42 °C;SYS MEM=119 / 426 MB;APP MEM=48 MB;UPTIME=3d 4h 5m;IP=192.0.2.10;"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
-	got = fmt.Sprint(systemStats(View{CPUPercent: -1}))
-	if want := "[[CPU —] [MEMORY —] [UPTIME 0h 0m] [IP Not connected]]"; got != want {
+	got = list(View{CPUPercent: -1})
+	if want := "CPU=— ;SYS MEM=—;APP MEM=—;UPTIME=0h 0m;IP=Not connected;"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	// Only the bottom line is redrawn when they change.
@@ -93,6 +100,26 @@ func TestSystemStats(t *testing.T) {
 	v.CPUPercent = 30
 	if r := p.draw(v, now); len(r) != 1 || r[0].y < 680 {
 		t.Errorf("redrew %v, want only the bottom line", r)
+	}
+}
+
+func TestSystemStatsStayInPlace(t *testing.T) {
+	for _, width := range []int{1920, 1280, 1024, 800, 640, 480} {
+		p, v := newPage(width, width*9/16), sampleView(true)
+		// The pixels right of the processor load must not change with it.
+		tail := func(load float64) []color {
+			v.CPUPercent = load
+			p.draw(v, time.Now())
+			var out []color
+			from := p.px(20) + p.bold.width("CPU", p.px(12)) + p.px(8) + p.regular.width("100%", p.px(15)) + 1
+			for y := p.c.h - p.px(30); y < p.c.h; y++ {
+				out = append(out, p.c.pix[y*p.c.w+from:(y+1)*p.c.w]...)
+			}
+			return out
+		}
+		if !slices.Equal(tail(5), tail(100)) {
+			t.Errorf("width %d: the bottom line moves with the processor load", width)
+		}
 	}
 }
 

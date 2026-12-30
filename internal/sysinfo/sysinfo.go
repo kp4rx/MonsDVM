@@ -34,9 +34,7 @@ func Collect() Info {
 	info.LoadAvg1 = readLoadAvg1()
 	info.UptimeSec = readUptimeSec()
 
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	info.ProcMemMB = float64(ms.Alloc) / (1024 * 1024)
+	info.ProcMemMB = readProcMemMB()
 	return info
 }
 
@@ -118,6 +116,19 @@ func readMemMB() (used, total float64) {
 		}
 	}
 	return used, total
+}
+
+// readProcMemMB returns the physical memory this process occupies, as in top.
+func readProcMemMB() float64 {
+	b, err := os.ReadFile("/proc/self/statm")
+	if f := strings.Fields(string(b)); err == nil && len(f) > 1 {
+		if pages, err := strconv.ParseUint(f[1], 10, 64); err == nil {
+			return float64(pages) * float64(os.Getpagesize()) / (1024 * 1024)
+		}
+	}
+	var ms runtime.MemStats // not Linux: memory in use by Go
+	runtime.ReadMemStats(&ms)
+	return float64(ms.Alloc) / (1024 * 1024)
 }
 
 func readLoadAvg1() float64 {
