@@ -110,6 +110,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" 
 ---
 
 ## 5. Planned / Future Roadmap Items
+- **Sibling repositories** (Go, next to this one): `monsdvm-telemetry` (MQTT server, statistics, admin page) and `monsdvm-remote` (remote console). `docs/remote-protocol.md` is the contract and its master copy is here; `internal/securelink` is copied to `monsdvm-remote`. Change all three together.
+- **Default server**: `config.DefaultMQTTServer` is empty, so telemetry sends nothing until a public server exists (`make build-rpi0 MQTT_SERVER=mqtts://host:8883`).
 - **Distributable SD image** (goal: no personal settings at all; build it only after everything else is finished). Do not build images before then, and never feed `dist/wpsd-backup` into one.
   1. Clean defaults: no callsign, DMR ID, networks, passwords or location, including `configs/monsdvm.example.json` and tests.
   2. First boot without Wi-Fi starts Setup AP mode and opens the setup page. The transmitter stays off until callsign, DMR ID and frequency are set.

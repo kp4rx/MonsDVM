@@ -34,13 +34,18 @@ list other people's hotspots.
 
 The server remembers the hash of the first password it sees for a device ID and refuses others. A
 reinstalled hotspot has a new secret: the server accepts a new password once the ID has not logged in
-successfully for 24 hours, or at once if the administrator resets it.
+successfully for 24 hours, or at once if the administrator resets it. A connected hotspot counts as logged in.
+
+The server keeps no sessions, so a request never waits for a hotspot that is away. It accepts MQTT 3.1.1
+only, and wills only on the hotspot's own status topic. A forbidden publish ends the connection. Kept
+statuses are lost when the server restarts, so a missing status means "unknown".
 
 ## Telemetry
 
 Topic `t/<id>/state`, QoS 1, not retained, UTF-8 JSON. The hotspot connects, sends, and disconnects:
 first 2 to 4 minutes after its start, then every 15 minutes with some random spread. Servers must accept
-missing and unknown fields and must not trust any value.
+missing and unknown fields and must not trust any value. A temperature or memory size of 0 means
+unknown.
 
 ```json
 {
@@ -61,7 +66,7 @@ missing and unknown fields and must not trust any value.
 ```
 
 `kind` is `brandmeister`, `tgif`, `freedmr`, `systemx` or `other`. `counts` are totals since the program
-started. **Never sent**: the firmware's build text beyond name and version, callsign, DMR ID, name, location, frequencies, addresses, Wi-Fi, passwords, who
+started. **Never sent**: the firmware's build text beyond name, version and date, callsign, DMR ID, name, location, frequencies, addresses, Wi-Fi, passwords, who
 talked, network or profile names. Servers must not store the sender's IP address.
 
 ## Remote management
