@@ -227,7 +227,7 @@ func (m *MockTransport) handleAutoFrameLocked(frame []byte) {
 		}
 		resp := []byte{
 			FrameStart,
-			13,
+			14,
 			CmdGetStatus,
 			enabled,
 			m.Mode,
@@ -239,6 +239,7 @@ func (m *MockTransport) handleAutoFrameLocked(frame []byte) {
 			10,          // p25Space
 			nxdnSpace,
 			10, // pocsagSpace
+			10, // m17Space
 		}
 		m.rxBuf = append(m.rxBuf, resp...)
 

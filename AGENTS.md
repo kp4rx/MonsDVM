@@ -7,7 +7,7 @@
 - **Zero external Go dependencies**: Go stdlib + Linux syscalls only (`go.mod` has no `require` block).
 - **Offline, zero-CDN Web UI**: HTML/CSS/JS embedded via `embed.FS` in `internal/web/static/`.
 - **Read-only SD Card protection**: Boots Alpine in diskless RAM mode with `/media/mmcblk0p1` mounted `ro`, `/var/log` and `/tmp` in `tmpfs`, and BusyBox `syslogd -t -C256`. Writes briefly `mount -o remount,rw`, run `lbu commit -d`, `sync`, and unconditionally `mount -o remount,ro`.
-- **License**: MonsDVM is GPL-2.0-only (`LICENSE`). Only add code under compatible terms; GPL-3.0-only and Apache-2.0 code are not compatible.
+- **License**: MonsDVM is GPL-2.0-only (`LICENSE`). Only add code under compatible terms; GPL-3.0-only and Apache-2.0 code are not compatible. `BCH.cpp` of MMDVMHost is non-commercial only: do not port it.
 - **Provenance**: `internal/dmr`, `internal/modem` and `internal/network` contain Go ports of G4KLX MMDVMHost/DMRGateway (GPL-2.0, some files version 2 only). Keep the copyright headers. Never copy WPSD code; use it as a functional reference only (its WebCode is GPL-3.0). Record any new third-party code, data, tool or service in `CREDITS.md`.
 - **Login**: `internal/web/auth.go` blocks every route except its `publicPaths` list (home page and its trimmed live data). Without a password set, everything else leads to "choose a password". `web.password` is stored as a PBKDF2 hash; a plain-text value typed into `monsdvm.json` also works (forgotten password).
 - **Security**: No credentials, API keys, Wi-Fi passwords, or personal configs committed to source (`dist/`, `*.img`, `monsdvm.json`, `wpa_supplicant.conf`, `bmapi.key` are gitignored).
@@ -23,6 +23,9 @@
 | `internal/model` | Shared domain structs (`DMRFrame`, `SlotActivity` with `SrcCountry`/`DstName`, `LastHeardEntry`, `ModemStatus` with `Slot1`/`Slot2`, `NetworkStatus`, `SystemStatus`, `EventBus`). |
 | `internal/modem` | Pure-Go Linux `termios` UART driver, MMDVM v1/v2 serial protocol, auto-`ModeDMR` before `WriteDMRStart(true)` (Duplex) and TX/RX (Simplex), `ProbePort`/`DetectModems`, satellite-band NAK diagnostics. |
 | `internal/dmr` | Full Duplex TS1/TS2 + Simplex DMR RF/Net controller, ETSI TS 102 361 FEC, Talker Alias (7-bit/ISO-8/UTF-8/UTF-16), Duplex BS wakeup on TS1 & TS2, Simplex TS1 hardware bridging (`DATA2` → `slots[0]`), `RefreshNames()` async startup backfill. |
+| `internal/mode` | Contract between the engine and the digital modes other than DMR (`Handler`, `Deps`, `Call`, `Reflector`). |
+| `internal/dstar`, `ysf`, `p25`, `nxdn`, `m17`, `pocsag` | One package per mode: radio side, FEC and the link to the reflector (DPlus/DExtra/DCS/XLX, YSF/FCS + Wires-X, DAPNET). Registered in `internal/engine/handlers.go`. All off by default (`modes` in the config). Tests compare with recorded output of the compiled G4KLX programs. |
+| `internal/hosts` | Reflector lists for the drop-downs: DVRef (YSF, P25, NXDN, M17; sends the station's callsign), XLX registry (XLX, DCS, XRF), FCSRooms, built-in REF list. Loaded only for enabled modes, refreshed daily, a bad download never replaces a good list, `modes.hosts` holds the user's own entries. |
 | `internal/network` | DMR Homebrew UDP (`RPTL`, `RPTK`, 302-byte `RPTC` with `YYYYMMDD` `SoftwareID`, `RPTO`, `RPTPING`/`MSTPONG`, 55-byte `DMRD`), full DMRGateway rewrite engine (`TGRewrite`, `PCRewrite`, `TypeRewrite`, `SrcRewrite`, `PassAllTG`, `PassAllPC`), 60ms-paced 7-frame DMRD control kerchunk (`SendDynamicTG`/`SendUnlink`), 9-digit ESSID `subscriberID()` stripping. |
 | `internal/dmrid` | Arena-packed 20-byte/entry lookup for 320k+ full RadioID `user.csv` rows, including the registered place (`Place`), each place stored once, configurable `dmr.dmr_id_url`, full 190-country RadioID name → ISO-3166-1 alpha-2 map + ITU E.212 DMR MCC fallback (`country.go`). |
 | `internal/tglist` | Per-network talkgroup directory manager in RAM (`BrandMeister`, `TGIF`, `FreeDMR`, plus custom `tg_list_url`), rewrite-prefix-aware resolution (e.g., TGIF `5047505` → `47505`), `WithoutPrefix` gives the number to display for networks with `hide_prefix` (display only: `dst_id` keeps the dialed number, `dst_shown` is added), 30s TLS handshake timeout + boot retry backoff + 6h periodic refresh. |
@@ -36,7 +39,7 @@
 | `internal/hardware` | 53 Pi-Star/WPSD board presets (Simplex & Duplex) + 8 LCD/OLED presets, firmware auto-matching, per-board default LCD with override. |
 | `internal/persist` | Detects `alpine-ram-ro` / `root-ro` / `rw`; `WithWrite(fn)` unlocks `remount,rw` before running `fn()`, runs `lbu commit -d`, syncs, and unconditionally relocks `remount,ro`. |
 | `internal/sysinfo` | Host telemetry (IP, CPU temp, system RAM, process memory (RSS) MB, loadavg, uptime). |
-| `internal/engine` | Coordinates all subsystems; dedicated 5ms real-time RF goroutine isolated from 150ms I2C OLED ticks and disk/network I/O. |
+| `internal/engine` | Coordinates all subsystems; dedicated 5ms real-time RF goroutine isolated from 150ms I2C OLED ticks and disk/network I/O. `arbiter.go` decides which mode has the modem (hang times `rf_hang`/`net_hang`); with only DMR enabled it is not used and the modem stays in DMR mode. |
 | `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = tabs Dashboard, Self-Care, Settings (Station, Radio, Networks, Wi-Fi, Display, General, Advanced JSON editor) and System (Logs, Maintenance, Firmware), linked as `#tab/section`; rewrite rules are edited only in Advanced, and `config.NetworkPresets()` holds the WPSD-compatible prefixes (BM none, SystemX 4, TGIF 5, FreeDMR 8, other 9); `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
 | `alpine/` | Diskless Alpine 3.25.1 `armhf` Raspberry Pi Zero W image builder (`build-sd-image.sh`, `usercfg.txt`, `cmdline.txt`, `init.d/monsdvm`). |
 
@@ -54,6 +57,8 @@
    - `MMDVM_HS` firmware hard-blocks amateur satellite sub-bands **`145.800–146.000 MHz`** and **`435.000–438.000 MHz`** (`NAK cmd=0x04 reason=4`).
    - `#define SEND_RSSI_DATA` is a compile-time flag in `MMDVM_HS` `Config.h`; stock builds without it send 35-byte `DMR_DATA` frames with no RSSI trailer (WPSD builds enable it).
    - Simplex `MMDVM_HS` firmware always uses `CMD_DMR_DATA2` on serial; `dmr/controller.go` bridges `DATA2` to `slots[0]` when `!duplex && slot1 && !slot2`.
+   - `MMDVM_HS` protocol v1: M17 is enabled with bit `0x40` of the mode byte but reported in the status with `0x80`. The status frame has 14 bytes (`MockTransport` copies it).
+   - A mode the firmware lacks never reports buffer space; the arbiter skips it (`Unsupported()`), or it would keep the modem forever.
 7. **BrandMeister Quirks**:
    - `RPTC` `SoftwareID` MUST begin with `YYYYMMDD` (e.g., `20261228_MonsDVM`) or BM responds with `MSTNAK`.
    - BM API v2 requires `slot=0` for Simplex hotspots; MonsDVM hides `slot=0` in `engine/features.go` so users only ever see/select `TS1` or `TS2`.

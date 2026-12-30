@@ -7,10 +7,12 @@ import (
 	"monsdvm/internal/nxdn"
 	"monsdvm/internal/p25"
 	"monsdvm/internal/pocsag"
+	"monsdvm/internal/ysf"
 )
 
 // modeHandlers creates the handler of each mode.
 var modeHandlers = map[mode.ID]func(mode.Deps) mode.Handler{
+	mode.YSF:    func(d mode.Deps) mode.Handler { return ysf.New(d) },
 	mode.DStar:  func(d mode.Deps) mode.Handler { return dstar.New(d) },
 	mode.M17:    func(d mode.Deps) mode.Handler { return m17.New(d) },
 	mode.POCSAG: func(d mode.Deps) mode.Handler { return pocsag.New(d) },

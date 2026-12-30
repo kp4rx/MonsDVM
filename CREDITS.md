@@ -3,7 +3,7 @@
 MonsDVM exists because of work the amateur radio community published first. This file records whose
 code, data, tools and services it uses, and under which licences.
 
-Last checked against upstream: 2026-12-29.
+Last checked against upstream: 2026-12-30.
 
 ## 1. Code ported into MonsDVM
 
@@ -22,6 +22,20 @@ MonsDVM imports no third-party Go modules, but parts of it are Go translations o
 | `internal/dmr/defines.go` | `DMRDefines.h`, `Defines.h` |
 | `internal/modem/modem.go`, `protocol.go` | `Modem`, `Defines.h`, `DMRDefines.h` |
 | `internal/modem/serial_linux.go` | `UARTController` |
+| `internal/modem/modes.go` | `Modem` |
+| `internal/engine/arbiter.go` | `MMDVMHost` (which mode has the modem) |
+| `internal/dstar/handler.go` | `DStarControl`, `DStarNetwork` |
+| `internal/dstar/frame.go` | `DStarDefines.h`, `DStarHeader`, `DStarSlowData`, `CRC`, `AMBEFEC` |
+| `internal/ysf/fec.go` | `YSFConvolution`, `Golay24128`, `CRC`, `Hamming`, `AMBEFEC` |
+| `internal/ysf/frame.go`, `control.go` | `YSFPayload`, `YSFFICH`, `YSFDefines.h`, `Sync`, `YSFControl`, `YSFNetwork` |
+| `internal/p25/control.go`, `data.go` | `P25Control`, `P25Data`, `P25LowSpeedData`, `P25NID` |
+| `internal/p25/audio.go`, `trellis.go` | `P25Audio`, `AMBEFEC`, `P25Trellis` |
+| `internal/p25/defines.go`, `client.go` | `P25Defines.h`, `P25Utils`, `Sync`, `P25Network` |
+| `internal/p25/fec.go` | `Hamming` (10,6,3) only; the BCH and Reed-Solomon codes are MonsDVM's own |
+| `internal/nxdn/codec.go` | `NXDNDefines.h`, `NXDNCRC`, `NXDNConvolution`, `NXDNLICH`, `NXDNSACCH`, `NXDNFACCH1`, `NXDNUDCH`, `NXDNLayer3`, `NXDNControl`, `Sync` |
+| `internal/nxdn/audio.go`, `control.go` | `NXDNAudio`, `AMBEFEC`, `NXDNControl` |
+| `internal/pocsag/encode.go`, `pocsag.go` | `POCSAGControl`, `POCSAGDefines.h` |
+| `internal/m17/fec.go`, `control.go` (commit `994bff7`, the last with M17) | `M17Convolution`, `M17CRC`, `M17Utils`, `M17LSF`, `M17Defines.h`, `M17Control`, `M17Network` |
 
 ### DMRGateway (G4KLX)
 
@@ -34,11 +48,28 @@ MonsDVM imports no third-party Go modules, but parts of it are Go translations o
 | `internal/network/gateway.go` | `DMRGateway` |
 | `internal/network/protocol.go`, `client.go` | `DMRNetwork`, `DMRGateway` |
 
+### Gateways of the other digital modes
+
+All GPL-2.0 or later.
+
+| MonsDVM file | Derived from |
+|---|---|
+| `internal/ysf/network.go`, `wiresx.go`, `control.go`, `frame.go` | [YSFClients](https://github.com/g4klx/YSFClients) `846176d`: `YSFGateway`, `YSFNetwork`, `FCSNetwork`, `YSFReflectors`, `WiresX`, `YSFPayload`, `YSFFICH` |
+| `internal/p25/client.go` | [P25Clients](https://github.com/g4klx/P25Clients) `b7f7ff6`: `P25Gateway`, `P25Network` |
+| `internal/nxdn/gateway.go` | [NXDNClients](https://github.com/g4klx/NXDNClients) `3add53b`: `NXDNGateway`, `NXDNNetwork`, `IcomNetwork`, `Reflectors` |
+| `internal/m17/m17.go` | [M17Gateway](https://github.com/g4klx/M17Gateway) `c72b989`: `M17Gateway`, `M17Network`, `Reflectors`, `Echo` |
+| `internal/pocsag/dapnet.go`, `pocsag.go` | [DAPNETGateway](https://github.com/g4klx/DAPNETGateway) `d4ecd40`: `DAPNETNetwork`, `DAPNETGateway`, `POCSAGMessage` |
+| `internal/dstar/handler.go`, `frame.go` | [DStarGateway](https://github.com/F4FXL/DStarGateway) `ba7af1c`: `RepeaterHandler`, `EchoUnit`, `AudioUnit`, `TextCollector` |
+| `internal/dstar/protocol.go` | DStarGateway: `HeaderData`, `AMBEData`, `ConnectData`, `PollData`, `DPlus`/`DExtra`/`DCSProtocolHandler` |
+| `internal/dstar/link.go`, `auth.go` | DStarGateway: `RepeaterHandler`, `DPlusHandler`, `DExtraHandler`, `DCSHandler`, `DPlusAuthenticator` |
+
+The `testdata` directories of these packages hold output recorded from the upstream programs.
+
 ### Authors
 
 As named in the upstream files listed above:
 
-- Jonathan Naylor, G4KLX (principal author of both projects)
+- Jonathan Naylor, G4KLX (principal author of these projects)
 - Ian Wraith (BPTC 196/96, Full LC, data header)
 - Robert H. Morelos-Zaragoza (Golay 24,12,8)
 - Mathias Weyland, HB9FRV (AMBE FEC)
@@ -46,18 +77,23 @@ As named in the upstream files listed above:
 - Patrick Maier, DK5MP (CSBK)
 - Adrian Musceac, YO8RZZ (DMR slot, CSBK, data header, modem, network)
 - Thomas Sailor, HB9JNX (serial port)
+- Bryan Biedenkapp, N2PLL (P25)
+- Thomas A. Early, N7TAE, and Geoffrey Merck, F4FXL / KC3FRA (D-Star gateway)
 
 Each ported file carries the upstream copyright lines in its header.
 
 ### What the licence means
 
 - MonsDVM as a whole is licensed under GPL-2.0-only. See [`LICENSE`](LICENSE).
-- Most upstream files are GPL "version 2 or later". `DMRSlot.cpp`, `DMRControl.cpp` and `DMRTA.cpp`
+- Most upstream files are GPL "version 2 or later". `DMRSlot.cpp`, `DMRControl.cpp`, `DMRTA.cpp`,
+  `DStarControl.cpp`, `YSFControl.cpp`, `YSFPayload.cpp`, `P25Trellis.cpp`, `NXDNControl.cpp`, `POCSAGControl.cpp` and `M17Control.cpp`
   are **version 2 only**.
 - Anyone given a MonsDVM binary must therefore be able to get its full source under GPL-2.0.
 - GPL-3.0-only code cannot be combined with it.
 - `Golay24128.cpp` has copyright lines but no licence statement of its own. MonsDVM relies on the
   licence of the MMDVMHost repository for it.
+- `BCH.cpp` of MMDVMHost is for non-commercial use only, which the GPL does not allow. It was not
+  ported: `internal/p25/fec.go` is written from the definition of the code.
 
 Full text: [`LICENSES/GPL-2.0.txt`](LICENSES/GPL-2.0.txt).
 
@@ -135,6 +171,12 @@ publishes an image must also meet the source-offer terms of the GPL packages in 
 | [TGIF Network](https://tgif.network/) | DMR network, sessions, talkgroup names |
 | FreeDMR | DMR network, talkgroup names |
 | [QRZ.com](https://www.qrz.com/) | Callsign links only |
+| [DVRef](https://dvref.com/) | YSF, P25, NXDN and M17 reflector lists. Receives the station's callsign |
+| [XLX registry](http://xlxapi.rlx.lu/) | XLX, DCS and XRF reflector lists |
+| [YSFClients](https://github.com/g4klx/YSFClients) `FCSRooms.txt` | FCS room list, part of it built in |
+| [DStarGateway](https://github.com/F4FXL/DStarGateway) host list | REF, XRF and DCS host names, built in |
+| D-Star trust server `auth.dstargateway.org` | Login for REF reflectors. Receives the station's callsign |
+| [DAPNET](https://hampager.de/) | Pager messages |
 
 These names belong to their owners, and MonsDVM is not affiliated with them. The RadioID database is
 downloaded by the user and is not in this repository. Its redistribution terms were not confirmed, so
