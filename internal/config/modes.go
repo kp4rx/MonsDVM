@@ -15,6 +15,18 @@ type ModesConfig struct {
 	NXDN   NXDNConfig   `json:"nxdn"`
 	M17    M17Config    `json:"m17"`
 	POCSAG POCSAGConfig `json:"pocsag"`
+
+	// Reflectors that are not in the public lists, or that replace an entry.
+	Hosts []HostConfig `json:"hosts,omitempty"`
+}
+
+// HostConfig is a reflector added by the user.
+type HostConfig struct {
+	List string `json:"list"` // "ysf", "p25", "nxdn", "m17", "ref", "xrf", "dcs", "xlx" or "fcs"
+	ID   string `json:"id"`   // as chosen in the settings, e.g. "12345" or "M17-ABC"
+	Name string `json:"name,omitempty"`
+	Host string `json:"host"`
+	Port int    `json:"port,omitempty"` // 0: the usual one
 }
 
 type DStarConfig struct {

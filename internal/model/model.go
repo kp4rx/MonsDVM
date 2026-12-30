@@ -71,6 +71,7 @@ const (
 
 // SlotActivity describes the current live state of a DMR timeslot (1 or 2).
 type SlotActivity struct {
+	Mode        string        `json:"mode,omitempty"` // "" for DMR; other modes use any slot
 	Slot        uint8         `json:"slot"`
 	Active      bool          `json:"active"`
 	Direction   CallDirection `json:"direction,omitempty"`
@@ -82,6 +83,7 @@ type SlotActivity struct {
 	DstID       uint32        `json:"dst_id,omitempty"`
 	DstShown    uint32        `json:"dst_shown,omitempty"` // DstID without its dialing prefix, if that is hidden
 	DstName     string        `json:"dst_name,omitempty"`
+	DstText     string        `json:"dst_text,omitempty"` // the destination in modes without numbers
 	FLCO        string        `json:"flco,omitempty"`
 	Network     string        `json:"network,omitempty"`
 	TalkerAlias string        `json:"talker_alias,omitempty"`
@@ -94,6 +96,7 @@ type SlotActivity struct {
 
 // LastHeardEntry records a completed or in-progress DMR transmission.
 type LastHeardEntry struct {
+	Mode        string        `json:"mode,omitempty"` // "" for DMR
 	ID          uint64        `json:"id"`
 	Timestamp   time.Time     `json:"timestamp"`
 	Slot        uint8         `json:"slot"`
@@ -106,6 +109,7 @@ type LastHeardEntry struct {
 	DstID       uint32        `json:"dst_id"`
 	DstShown    uint32        `json:"dst_shown,omitempty"` // DstID without its dialing prefix, if that is hidden
 	DstName     string        `json:"dst_name,omitempty"`
+	DstText     string        `json:"dst_text,omitempty"` // the destination in modes without numbers
 	FLCO        string        `json:"flco"`
 	Network     string        `json:"network"`
 	TalkerAlias string        `json:"talker_alias,omitempty"`
@@ -210,6 +214,25 @@ type FullStatus struct {
 	Slots     [2]SlotActivity  `json:"slots"`
 	Networks  []NetworkStatus  `json:"networks"`
 	LastHeard []LastHeardEntry `json:"last_heard"`
+	Modes     []ModeStatus     `json:"modes,omitempty"` // enabled modes other than DMR
+}
+
+// ModeStatus is the state of a digital mode other than DMR.
+type ModeStatus struct {
+	Mode      string `json:"mode"`
+	Key       string `json:"key"`              // its name in the settings, e.g. "ysf"
+	Supported bool   `json:"supported"`        // by the modem's firmware
+	Target    string `json:"target,omitempty"` // linked reflector
+	Name      string `json:"name,omitempty"`
+	Connected bool   `json:"connected"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// Page is a pager message that was sent.
+type Page struct {
+	Time time.Time `json:"time"`
+	RIC  uint32    `json:"ric"`
+	Text string    `json:"text"`
 }
 
 // LogEntry represents a structured log line streamed to SSE clients and ring buffer.

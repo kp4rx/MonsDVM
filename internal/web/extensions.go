@@ -141,6 +141,11 @@ func (s *Server) registerExtensionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tgif/unlink", s.handleTGIFUnlink)
 
 	// Wi-Fi Manager
+	mux.HandleFunc("GET /api/reflectors/{list}", s.handleReflectors)
+	mux.HandleFunc("POST /api/reflectors/{list}/refresh", s.handleReflectors)
+	mux.HandleFunc("POST /api/modes/{mode}/link", s.handleModeLink)
+	mux.HandleFunc("GET /api/modes/pages", s.handlePages)
+
 	mux.HandleFunc("GET /api/wifi/status", s.handleWiFiStatus)
 	mux.HandleFunc("GET /api/wifi/scan", s.handleWiFiScan)
 	mux.HandleFunc("GET /api/wifi/networks", s.handleWiFiSaved)

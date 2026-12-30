@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"monsdvm/internal/config"
+	"monsdvm/internal/mode"
 	"monsdvm/internal/model"
 )
 
@@ -83,6 +84,11 @@ type Modem struct {
 	rxDMR2 [][]byte
 	txDMR1 [][]byte
 	txDMR2 [][]byte
+
+	// The other modes, and which modes the firmware has turned on.
+	modes       [modeCount]modeQueue
+	modesActive [modeCount]bool
+	modesKnown  bool
 
 	// Modem version & capabilities.
 	connected       bool
@@ -236,6 +242,7 @@ func (m *Modem) Reopen() error {
 	m.resetParserLocked()
 	m.rxDMR1, m.rxDMR2, m.txDMR1, m.txDMR2 = nil, nil, nil, nil
 	m.dmrSpace1, m.dmrSpace2 = 0, 0
+	m.modes, m.modesActive, m.modesKnown = [modeCount]modeQueue{}, [modeCount]bool{}, false
 	m.connected = true
 	m.errState = false
 	m.statusElapsed, m.playoutElapsed, m.inactivityElapsed = 0, 0, 0
@@ -326,7 +333,11 @@ func (m *Modem) setFrequencyLocked() error {
 	m.rxFreqHz = uint32(int64(m.cfg.Info.RXFrequency) + int64(m.cfg.Modem.RXOffset))
 	m.txFreqHz = uint32(int64(m.cfg.Info.TXFrequency) + int64(m.cfg.Modem.TXOffset))
 	dvmega := m.hwType == HWTypeDVMega
-	frame := BuildSetFrequencyFrame(m.rxFreqHz, m.txFreqHz, m.cfg.Modem.RFLevel, DefaultPOCSAGFreqHz, dvmega)
+	pocsagFreq := DefaultPOCSAGFreqHz
+	if m.cfg.Modes.POCSAG.Enable {
+		pocsagFreq = uint32(int64(m.cfg.Modes.POCSAG.Frequency) + int64(m.cfg.Modem.TXOffset))
+	}
+	frame := BuildSetFrequencyFrame(m.rxFreqHz, m.txFreqHz, m.cfg.Modem.RFLevel, pocsagFreq, dvmega)
 	if err := m.writeAllLocked(frame); err != nil {
 		return fmt.Errorf("write SET_FREQ: %w", err)
 	}
@@ -490,6 +501,12 @@ func (m *Modem) Clock(ms uint32) (err error) {
 		sent = true
 	}
 
+	if s, err := m.sendModesLocked(); err != nil {
+		return err
+	} else if s {
+		sent = true
+	}
+
 	if sent {
 		m.playoutElapsed = 0
 	}
@@ -562,6 +579,13 @@ func (m *Modem) handleFrameLocked() {
 			m.cd = st.CD
 			m.dmrSpace1 = st.DMRSpace1
 			m.dmrSpace2 = st.DMRSpace2
+			m.modes[mode.DStar].space = st.DStarSpace
+			m.modes[mode.YSF].space = st.YSFSpace
+			m.modes[mode.P25].space = st.P25Space
+			m.modes[mode.NXDN].space = st.NXDNSpace
+			m.modes[mode.POCSAG].space = st.POCSAGSpace
+			m.modes[mode.M17].space = st.M17Space
+			m.noteModesLocked(st)
 			m.inactivityElapsed = 0
 			m.inactivityRunning = true
 			m.connected = true
@@ -589,6 +613,9 @@ func (m *Modem) handleFrameLocked() {
 				m.debugFn(msg)
 			}
 		}
+
+	default:
+		m.receiveModeLocked(payload)
 	}
 }
 
@@ -598,7 +625,8 @@ func (m *Modem) enqueueRXDMRLocked(q *[][]byte, payload []byte) {
 	}
 	// On Simplex boards, RF arrives directly without a Duplex BS wakeup CSBK;
 	// ensure the modem enters ModeDMR if it was still in ModeIdle.
-	if !m.cfg.General.Duplex && m.mode == ModeIdle && m.transport != nil {
+	// With other modes on, the engine chooses the mode.
+	if !m.cfg.General.Duplex && !m.cfg.Modes.Any() && m.mode == ModeIdle && m.transport != nil {
 		if err := m.writeAllLocked(BuildSetModeFrame(ModeDMR)); err == nil {
 			m.mode = ModeDMR
 		}

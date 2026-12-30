@@ -68,6 +68,7 @@ const (
 	ModeP25     uint8 = 4
 	ModeNXDN    uint8 = 5
 	ModePOCSAG  uint8 = 6
+	ModeM17     uint8 = 7
 	ModeFM      uint8 = 10
 	ModeCW      uint8 = 98
 	ModeLockout uint8 = 99
@@ -194,6 +195,8 @@ func ModeName(mode uint8) string {
 		return "NXDN"
 	case ModePOCSAG:
 		return "POCSAG"
+	case ModeM17:
+		return "M17"
 	case ModeFM:
 		return "FM"
 	case ModeCW:
@@ -239,6 +242,7 @@ type StatusInfo struct {
 	P25Space     uint8
 	NXDNSpace    uint8
 	POCSAGSpace  uint8
+	M17Space     uint8 // 0 if the firmware has no M17
 	FMSpace      uint8
 }
 
@@ -412,11 +416,17 @@ func BuildSetConfig1Frame(cfg *config.Config) []byte {
 	}
 	buf[3] = flags
 
-	var modes uint8
-	if cfg.DMR.Enable {
-		modes |= 0x02
+	md := &cfg.Modes
+	if md.YSF.Enable && md.YSF.LowDeviation {
+		buf[3] |= 0x08
 	}
-	buf[4] = modes
+	buf[4] = modeFlags(cfg)
+	if md.POCSAG.Enable {
+		buf[4] |= 0x20
+	}
+	if md.M17.Enable {
+		buf[4] |= 0x40
+	}
 
 	txDelay := cfg.Modem.TXDelay / 10
 	if txDelay < 0 {
@@ -440,13 +450,20 @@ func BuildSetConfig1Frame(cfg *config.Config) []byte {
 	buf[10] = uint8(dmrDelay)
 
 	buf[11] = 128 // Was OscOffset
-	buf[12] = 0   // dstarTXLevel
+	buf[12] = txLevel(md.DStar.Enable, md.DStar.TXLevel)
 	buf[13] = LevelToByte(cfg.Modem.DMRTXLevel)
-	buf[14] = 0 // ysfTXLevel
-	buf[15] = 0 // p25TXLevel
+	buf[14] = txLevel(md.YSF.Enable, md.YSF.TXLevel)
+	buf[15] = txLevel(md.P25.Enable, md.P25.TXLevel)
 	buf[16] = uint8(cfg.Modem.TXDCOffset + 128)
 	buf[17] = uint8(cfg.Modem.RXDCOffset + 128)
-	// buf[18..25] remain 0 (nxdnTXLevel, ysfTXHang, pocsagTXLevel, fmTXLevel, p25TXHang, nxdnTXHang, 0, 0)
+	buf[18] = txLevel(md.NXDN.Enable, md.NXDN.TXLevel)
+	buf[19] = txHang(md.YSF.Enable, md.YSF.TXHang)
+	buf[20] = txLevel(md.POCSAG.Enable, md.POCSAG.TXLevel)
+	// buf[21] is the FM level
+	buf[22] = txHang(md.P25.Enable, md.P25.TXHang)
+	buf[23] = txHang(md.NXDN.Enable, md.NXDN.TXHang)
+	buf[24] = txLevel(md.M17.Enable, md.M17.TXLevel)
+	buf[25] = txHang(md.M17.Enable, md.M17.TXHang)
 	return buf
 }
 
@@ -479,10 +496,17 @@ func BuildSetConfig2Frame(cfg *config.Config) []byte {
 	}
 	buf[3] = flags
 
-	if cfg.DMR.Enable {
-		buf[4] = 0x02
+	md := &cfg.Modes
+	if md.YSF.Enable && md.YSF.LowDeviation {
+		buf[3] |= 0x08
 	}
-	buf[5] = 0x00 // POCSAG disabled
+	buf[4] = modeFlags(cfg)
+	if md.M17.Enable {
+		buf[4] |= 0x40
+	}
+	if md.POCSAG.Enable {
+		buf[5] = 0x01
+	}
 
 	txDelay := cfg.Modem.TXDelay / 10
 	if txDelay < 0 {
@@ -496,7 +520,17 @@ func BuildSetConfig2Frame(cfg *config.Config) []byte {
 	buf[9] = uint8(cfg.Modem.RXDCOffset + 128)
 	buf[10] = LevelToByte(cfg.Modem.RXLevel)
 	buf[11] = LevelToByte(cfg.Modem.TXLevel) // cwIdTXLevel
+	buf[12] = txLevel(md.DStar.Enable, md.DStar.TXLevel)
 	buf[13] = LevelToByte(cfg.Modem.DMRTXLevel)
+	buf[14] = txLevel(md.YSF.Enable, md.YSF.TXLevel)
+	buf[15] = txLevel(md.P25.Enable, md.P25.TXLevel)
+	buf[16] = txLevel(md.NXDN.Enable, md.NXDN.TXLevel)
+	buf[17] = txLevel(md.M17.Enable, md.M17.TXLevel)
+	buf[18] = txLevel(md.POCSAG.Enable, md.POCSAG.TXLevel)
+	buf[23] = txHang(md.YSF.Enable, md.YSF.TXHang)
+	buf[24] = txHang(md.P25.Enable, md.P25.TXHang)
+	buf[25] = txHang(md.NXDN.Enable, md.NXDN.TXHang)
+	buf[26] = txHang(md.M17.Enable, md.M17.TXHang)
 	buf[29] = cfg.DMR.ColorCode & 0x0F
 
 	dmrDelay := cfg.Modem.DMRDelay
@@ -620,6 +654,9 @@ func ParseStatusResponse(protoVer uint8, frame []byte) (StatusInfo, error) {
 		if len(frame) > offset+9 {
 			st.POCSAGSpace = frame[offset+9]
 		}
+		if len(frame) > offset+10 {
+			st.M17Space = frame[offset+10]
+		}
 	case 2:
 		if len(frame) < 12 {
 			return StatusInfo{}, fmt.Errorf("protocol v2 status frame too short (%d bytes)", len(frame))
@@ -632,6 +669,9 @@ func ParseStatusResponse(protoVer uint8, frame []byte) (StatusInfo, error) {
 		st.YSFSpace = frame[offset+6]
 		st.P25Space = frame[offset+7]
 		st.NXDNSpace = frame[offset+8]
+		if len(frame) > offset+9 {
+			st.M17Space = frame[offset+9]
+		}
 		if len(frame) > offset+10 {
 			st.FMSpace = frame[offset+10]
 		}

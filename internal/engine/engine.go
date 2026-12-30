@@ -21,6 +21,8 @@ import (
 	"monsdvm/internal/dmr"
 	"monsdvm/internal/dmrid"
 	"monsdvm/internal/flasher"
+	"monsdvm/internal/hosts"
+	"monsdvm/internal/mode"
 	"monsdvm/internal/model"
 	"monsdvm/internal/modem"
 	"monsdvm/internal/network"
@@ -65,6 +67,8 @@ type Engine struct {
 	bm         *brandmeister.Client
 	tgif       *tgif.Client
 	tgLists    *tglist.Manager
+	hosts      *hosts.Manager
+	modes      *modeSet // nil if there is only DMR
 	wifiMgr    *wifi.Manager
 	wifiAP     *wifi.APController
 	screen     *screen.Screen
@@ -106,6 +110,8 @@ func New(cfg *config.Config, opts Options) *Engine {
 		bus:     model.NewEventBus(),
 		logRing: make([]model.LogEntry, 0, maxLogRing),
 	}
+	e.hosts = hosts.New(modeFile(cfg, "reflectors.json.gz"), opts.Version, cfg)
+	e.hosts.OnFirst = e.linkDefaults
 	e.screen = &screen.Screen{
 		Bus:  e.bus,
 		View: e.screenView,
@@ -287,7 +293,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 		ms := m.Status()
 		e.logf("INFO", "modem", "Opened MMDVM v%d: %s", ms.ProtocolVersion, ms.Firmware)
 		oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, ms.Firmware)
-		if cfg.DMR.Enable {
+		if cfg.DMR.Enable && !cfg.Modes.Any() {
 			if err := m.SetMode(modem.ModeDMR); err != nil {
 				e.logf("WARN", "modem", "SetMode(DMR) failed: %v", err)
 			}
@@ -347,20 +353,50 @@ func (e *Engine) start(parentCtx context.Context) error {
 	}()
 
 	// 6. DMR RF/Net Controller
-	dmrCtrl := dmr.NewController(cfg, m, lookup, rssiMap, e.bus, func(frame *model.DMRFrame) {
+	var gate *dmrGate
+	var dmrIO dmr.ModemIO = m
+	if cfg.Modes.Any() {
+		gate = &dmrGate{Modem: m}
+		dmrIO = gate
+	}
+	dmrCtrl := dmr.NewController(cfg, dmrIO, lookup, rssiMap, e.bus, func(frame *model.DMRFrame) {
 		gw.WriteRF(frame)
 	})
 	dmrCtrl.SetTGResolver(tgMgr.Resolve)
 	dmrCtrl.SetRFNetwork(gw.RFNetwork)
 	dmrCtrl.SetTargetDisplay(tgMgr.WithoutPrefix)
 	gw.OnNetFrame(func(frame *model.DMRFrame) {
+		if gate != nil && gate.closed.Load() {
+			return // another mode has the modem
+		}
 		dmrCtrl.WriteNetFrame(frame)
 	})
 	gw.OnBeacon(func() {
 		e.logf("INFO", "dmr", "Network beacon requested")
 	})
 
-	if err := gw.Start(ctx); err != nil {
+	// 7. The other digital modes
+	nxdnIDs := dmrid.NewLookup(modeFile(cfg, "nxdn.csv"))
+	calls := newCallLog(e.bus, lookup, nxdnIDs, callCard(cfg))
+	e.hosts.Configure(cfg)
+	modes := e.newModes(cfg, m, gate, rssiMap, calls)
+	if modes != nil {
+		if cfg.DMR.Enable {
+			modes.arb.dmr = dmrCtrl
+		}
+		go calls.run(ctx)
+		modes.start(ctx, e.logf)
+	}
+	if cfg.Modes.NXDN.Enable {
+		go e.keepNXDNIDs(ctx, nxdnIDs, modeFile(cfg, "nxdn.csv"), cfg.DMR.DMRIdReloadHrs)
+	}
+	go e.hosts.Run(ctx, hosts.Wanted(cfg), func(level, format string, args ...any) {
+		e.logf(level, "hosts", format, args...)
+	}, e.writeFile)
+
+	if !cfg.DMR.Enable && modes != nil {
+		e.logf("INFO", "network", "DMR is off; its networks are not connected")
+	} else if err := gw.Start(ctx); err != nil {
 		e.logf("ERROR", "network", "Gateway start error: %v", err)
 	} else {
 		enabledCount := 0
@@ -379,6 +415,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 	e.modem = m
 	e.dmrCtrl = dmrCtrl
 	e.gateway = gw
+	e.modes = modes
 	e.tgLists = tgMgr
 	e.oled = oled
 	e.initFeatureManagersLocked(cfg)
@@ -393,7 +430,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 		apCtrl.StartWatchdog(ctx)
 	}
 
-	go e.runLoops(ctx, m, dmrCtrl, gw, oled, lookup, loopDone)
+	go e.runLoops(ctx, m, dmrCtrl, modes, gw, oled, lookup, loopDone)
 	if cfg.DMR.DMRIdFile != "" && cfg.DMR.DMRIdReloadHrs > 0 {
 		go e.autoUpdateDMRIDs(ctx, cfg.DMR.DMRIdFile, cfg.DMR.DMRIdReloadHrs)
 	}
@@ -404,6 +441,7 @@ func (e *Engine) runLoops(
 	ctx context.Context,
 	m *modem.Modem,
 	dmrCtrl *dmr.Controller,
+	modes *modeSet,
 	gw *network.Gateway,
 	oled *display.OLED,
 	lookup *dmrid.Lookup,
@@ -416,7 +454,7 @@ func (e *Engine) runLoops(
 	linkErrs := make(chan string, 4)
 	go func() {
 		defer close(rfDone)
-		e.runRF(ctx, m, dmrCtrl, linkErrs)
+		e.runRF(ctx, m, dmrCtrl, modes, linkErrs)
 	}()
 	defer func() { <-rfDone }()
 
@@ -448,6 +486,11 @@ func (e *Engine) runLoops(
 				}
 			case "last_heard":
 				if lh, ok := ev.Data.(model.LastHeardEntry); ok && !lh.Active {
+					if lh.Mode != "" {
+						e.logf(string(lh.Direction), strings.ToLower(lh.Mode), "%s (%d) -> %s %d [%s] %.1fs loss=%.0f%% BER=%.1f%%",
+							lh.SrcCallsign, lh.SrcID, lh.DstText, lh.DstID, lh.Network, lh.DurationSec, lh.LossPercent, lh.BERPercent)
+						continue
+					}
 					e.logf(string(lh.Direction), "dmr", "TS%d %s (%d) -> TG %d [%s] %.1fs loss=%.0f%% BER=%.1f%%",
 						lh.Slot, lh.SrcCallsign, lh.SrcID, lh.DstID, lh.Network, lh.DurationSec, lh.LossPercent, lh.BERPercent)
 				}
@@ -489,7 +532,7 @@ const modemRetryMax = 30 * time.Second
 // runRF clocks the modem and DMR controller every 5ms and reconnects the modem
 // whenever contact is lost. OLED text goes out through link ("" clears it),
 // because I2C writes must not happen on this goroutine.
-func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Controller, link chan<- string) {
+func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Controller, modes *modeSet, link chan<- string) {
 	notify := func(msg string) {
 		select {
 		case link <- msg:
@@ -501,6 +544,12 @@ func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Control
 
 	lastTick := time.Now()
 	down := !m.Status().Connected
+	checkAt := lastTick.Add(3 * time.Second) // when the modem has reported its modes
+	if modes != nil && !down {
+		if err := modes.arb.reset(); err != nil {
+			e.logf("WARN", "modem", "Could not switch to idle: %v", err)
+		}
+	}
 	delay := modemRetryMin
 	retryAt := lastTick.Add(delay)
 	lastErr := ""
@@ -528,7 +577,11 @@ func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Control
 			}
 			ms := m.Status()
 			e.logf("INFO", "modem", "Connected to MMDVM v%d: %s", ms.ProtocolVersion, ms.Firmware)
-			if e.Config().DMR.Enable {
+			if modes != nil {
+				if err := modes.arb.reset(); err != nil {
+					e.logf("WARN", "modem", "Could not switch to idle: %v", err)
+				}
+			} else if e.Config().DMR.Enable {
 				if err := m.SetMode(modem.ModeDMR); err != nil {
 					e.logf("WARN", "modem", "SetMode(DMR) failed: %v", err)
 				}
@@ -548,7 +601,47 @@ func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Control
 			retryAt = time.Now().Add(delay)
 			continue
 		}
-		dmrCtrl.Clock()
+		if modes == nil {
+			dmrCtrl.Clock()
+			continue
+		}
+		modes.arb.tick(now, elapsed)
+		if !checkAt.IsZero() && now.After(checkAt) {
+			checkAt = time.Time{}
+			modes.arb.missing = map[mode.ID]bool{}
+			for _, id := range m.Unsupported() {
+				modes.arb.missing[id] = true
+				e.logf("WARN", "modem", "This modem firmware does not support %s", id)
+			}
+		}
+	}
+}
+
+// writeFile runs fn with the SD card writable, then locks and commits it.
+func (e *Engine) writeFile(fn func() error) error { return persist.WithWrite(fn) }
+
+// keepNXDNIDs loads the list of NXDN IDs and downloads it if it is missing or old.
+func (e *Engine) keepNXDNIDs(ctx context.Context, l *dmrid.Lookup, path string, hours int) {
+	if err := l.Load(); err == nil {
+		e.logf("INFO", "nxdn", "Loaded %d NXDN IDs", l.Count())
+	}
+	wait := 30 * time.Second
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = time.Hour
+		if l.Count() > 0 && (hours <= 0 || path == "" || !dmrIDsDue(path, hours, time.Now())) {
+			continue
+		}
+		n, err := l.UpdateFromURL(ctx, nxdnIDURL, e.writeFile)
+		if err != nil {
+			e.logf("WARN", "nxdn", "Could not update the NXDN IDs: %v", err)
+		} else {
+			e.logf("INFO", "nxdn", "Updated %d NXDN IDs", n)
+		}
 	}
 }
 
@@ -589,6 +682,7 @@ func (e *Engine) stop() {
 	done := e.loopDone
 	m := e.modem
 	gw := e.gateway
+	modes := e.modes
 	oled := e.oled
 	apCtrl := e.wifiAP
 	e.started = false
@@ -602,6 +696,9 @@ func (e *Engine) stop() {
 	}
 	if done != nil {
 		<-done
+	}
+	if modes != nil {
+		modes.stop()
 	}
 	if gw != nil {
 		gw.Stop()
@@ -620,6 +717,9 @@ func (e *Engine) stop() {
 
 func (e *Engine) cloneConfigLocked() *config.Config {
 	cp := *e.cfg
+	cp.Modes.Hosts = append([]config.HostConfig(nil), e.cfg.Modes.Hosts...)
+	cp.Modes.POCSAG.WhiteList = append([]uint32(nil), e.cfg.Modes.POCSAG.WhiteList...)
+	cp.Modes.POCSAG.BlackList = append([]uint32(nil), e.cfg.Modes.POCSAG.BlackList...)
 	if e.cfg.Networks != nil {
 		cp.Networks = make([]config.NetworkConfig, len(e.cfg.Networks))
 		for i, n := range e.cfg.Networks {
@@ -641,6 +741,7 @@ func (e *Engine) Status() model.FullStatus {
 	e.mu.RLock()
 	cfg := e.cfg
 	m := e.modem
+	modes := e.modes
 	dmrCtrl := e.dmrCtrl
 	gw := e.gateway
 	tgMgr := e.tgLists
@@ -694,6 +795,9 @@ func (e *Engine) Status() model.FullStatus {
 			}
 		}
 	}
+	if modes != nil {
+		lh = modes.calls.apply(&slots, lh)
+	}
 	dmrCount := 0
 	if lookup != nil {
 		dmrCount = lookup.Count()
@@ -724,6 +828,7 @@ func (e *Engine) Status() model.FullStatus {
 		Slots:     slots,
 		Networks:  nets,
 		LastHeard: lh,
+		Modes:     modeStatuses(modes, m),
 	}
 }
 

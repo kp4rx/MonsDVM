@@ -1,0 +1,83 @@
+package web
+
+import (
+	"context"
+	"net/http"
+
+	"monsdvm/internal/hosts"
+	"monsdvm/internal/mode"
+	"monsdvm/internal/model"
+)
+
+// ModesBackend is optionally implemented by Backend for the digital modes other
+// than DMR.
+type ModesBackend interface {
+	Reflectors(ctx context.Context, kind string, refresh bool) ([]mode.Reflector, hosts.ListStatus, error)
+	LinkMode(key, target string) error
+	Pages() []model.Page
+}
+
+// reflectorChoice is an entry of a list, without its address.
+type reflectorChoice struct {
+	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+func (s *Server) modesBackend(w http.ResponseWriter) (ModesBackend, bool) {
+	b, ok := s.backend.(ModesBackend)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "digital modes are not available")
+	}
+	return b, ok
+}
+
+// handleReflectors returns a reflector list. POST downloads it first.
+func (s *Server) handleReflectors(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.modesBackend(w)
+	if !ok {
+		return
+	}
+	list, st, err := b.Reflectors(r.Context(), r.PathValue("list"), r.Method == http.MethodPost)
+	if st.Kind == "" {
+		writeError(w, http.StatusNotFound, "unknown list")
+		return
+	}
+	out := make([]reflectorChoice, len(list))
+	for i, e := range list {
+		out[i] = reflectorChoice{ID: e.ID, Name: e.Name, Description: e.Description}
+		if e.Name == e.ID {
+			out[i].Name = ""
+		}
+	}
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reflectors": out, "status": st, "message": msg})
+}
+
+func (s *Server) handleModeLink(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.modesBackend(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Target string `json:"target"`
+	}
+	if err := decodeJSONBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := b.LinkMode(r.PathValue("mode"), body.Target); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) handlePages(w http.ResponseWriter, r *http.Request) {
+	if b, ok := s.modesBackend(w); ok {
+		writeJSON(w, http.StatusOK, b.Pages())
+	}
+}

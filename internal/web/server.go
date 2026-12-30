@@ -739,6 +739,9 @@ func redactConfig(cfg *config.Config) {
 	if cfg.WiFi.APPassword != "" {
 		cfg.WiFi.APPassword = redactedMask
 	}
+	if cfg.Modes.POCSAG.AuthKey != "" {
+		cfg.Modes.POCSAG.AuthKey = redactedMask
+	}
 }
 
 // restoreRedactedSecrets replaces redaction masks in dst with the stored secrets.
@@ -756,6 +759,9 @@ func restoreRedactedSecrets(dst, existing *config.Config) error {
 	}
 	if dst.WiFi.APPassword == redactedMask {
 		dst.WiFi.APPassword = existing.WiFi.APPassword
+	}
+	if dst.Modes.POCSAG.AuthKey == redactedMask {
+		dst.Modes.POCSAG.AuthKey = existing.Modes.POCSAG.AuthKey
 	}
 
 	sameName := func(a, b string) bool {
