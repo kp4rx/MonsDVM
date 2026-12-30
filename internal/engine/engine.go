@@ -351,6 +351,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 		gw.WriteRF(frame)
 	})
 	dmrCtrl.SetTGResolver(tgMgr.Resolve)
+	dmrCtrl.SetRFNetwork(gw.RFNetwork)
 	dmrCtrl.SetTargetDisplay(tgMgr.WithoutPrefix)
 	gw.OnNetFrame(func(frame *model.DMRFrame) {
 		dmrCtrl.WriteNetFrame(frame)
@@ -668,11 +669,11 @@ func (e *Engine) Status() model.FullStatus {
 		// Worked out again here, so a changed setting also shows on past calls.
 		for i := range slots {
 			s := &slots[i]
-			s.DstShown = tgMgr.WithoutPrefix(s.Network, s.Slot, s.DstID, s.FLCO == "Private")
+			s.DstShown = tgMgr.WithoutPrefix(calledFrom(s.Direction, s.Network), s.Slot, s.DstID, s.FLCO == "Private")
 		}
 		for i := range lh {
 			e := &lh[i]
-			e.DstShown = tgMgr.WithoutPrefix(e.Network, e.Slot, e.DstID, e.FLCO == "Private")
+			e.DstShown = tgMgr.WithoutPrefix(calledFrom(e.Direction, e.Network), e.Slot, e.DstID, e.FLCO == "Private")
 		}
 		for i := range slots {
 			if slots[i].Active && slots[i].DstName == "" && slots[i].DstID != 0 {
@@ -730,6 +731,14 @@ func (e *Engine) Config() *config.Config {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return e.cloneConfigLocked()
+}
+
+// calledFrom returns the network a call came from, "" for the radio.
+func calledFrom(dir model.CallDirection, network string) string {
+	if dir == model.DirRF {
+		return ""
+	}
+	return network
 }
 
 // onlyDisplayDiffers reports whether two configurations are the same apart from

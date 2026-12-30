@@ -966,3 +966,29 @@ func TestRewriteEngineEmbeddedLCAndSymmetricPC(t *testing.T) {
 		t.Errorf("embedded LC got src=%d dst=%d, want src=3112345 dst=9050", gotSrc, gotDst)
 	}
 }
+
+func TestRFNetwork(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Networks = nil
+	for _, p := range config.NetworkPresets() {
+		if p.ID == "brandmeister" || p.ID == "tgif" || p.ID == "freedmr" {
+			p.Network.Enabled, p.Network.Address = p.ID != "freedmr", "127.0.0.1"
+			cfg.Networks = append(cfg.Networks, p.Network)
+		}
+	}
+	g := NewGateway(cfg, nil)
+	check := func(slot uint8, dst uint32, want string) {
+		t.Helper()
+		if got := g.RFNetwork(slot, 3100001, dst, model.FLCOGroup); got != want {
+			t.Errorf("TS%d TG %d goes to %q, want %q", slot, dst, got, want)
+		}
+	}
+	check(1, 91, "BrandMeister")
+	check(1, 5000091, "TGIF_Network")
+	check(3, 91, "")
+	if !g.acquireSlot(2, "TGIF_Network", time.Minute, false) {
+		t.Fatal("timeslot not free")
+	}
+	check(2, 91, "") // reserved for a call on the other network
+	check(2, 5000091, "TGIF_Network")
+}

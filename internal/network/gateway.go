@@ -240,6 +240,41 @@ func (g *Gateway) OnBeacon(fn func()) {
 	g.mu.Unlock()
 }
 
+// matchRF finds the network for a frame from the radio and rewrites the frame
+// for it. Explicit rules of all networks come before their pass-all rules.
+func matchRF(nets []*managedNetwork, f *model.DMRFrame) *managedNetwork {
+	for _, mn := range nets {
+		if mn.client.IsEnabled() && mn.engine.ProcessRFExplicit(f) {
+			return mn
+		}
+	}
+	for _, mn := range nets {
+		if mn.client.IsEnabled() && mn.engine.ProcessRFPassAll(f) {
+			return mn
+		}
+	}
+	return nil
+}
+
+// RFNetwork names the network that a call from the radio goes to. It returns ""
+// if no network takes the call or the timeslot is reserved for another one.
+func (g *Gateway) RFNetwork(slot uint8, srcID, dstID uint32, flco model.FLCO) string {
+	if slot != 1 && slot != 2 {
+		return ""
+	}
+	g.mu.RLock()
+	nets := append([]*managedNetwork(nil), g.networks...)
+	lock := g.slotLocks[slot-1]
+	g.mu.RUnlock()
+
+	f := model.DMRFrame{SlotNo: slot, SrcID: srcID, DstID: dstID, FLCO: flco, DataType: model.DTVoiceLCHeader}
+	mn := matchRF(nets, &f)
+	if mn == nil || lock.networkName != "" && lock.networkName != mn.name && time.Now().Before(lock.expiresAt) {
+		return ""
+	}
+	return mn.name
+}
+
 // WriteRF routes an RF DMRFrame through enabled networks using DMRGateway's two-pass
 // rewrite matching (Pass 1: explicit TG/PC/Type rewrites across all networks;
 // Pass 2: PassAllTG/PassAllPC across all networks) and enforces per-slot active
@@ -257,31 +292,7 @@ func (g *Gateway) WriteRF(frame *model.DMRFrame) bool {
 	// Work on a copy so caller's frame is never mutated.
 	f := *frame
 
-	// Pass 1: Explicit RF rewrite rules across all enabled networks.
-	var matched *managedNetwork
-	for _, mn := range nets {
-		if !mn.client.IsEnabled() {
-			continue
-		}
-		if mn.engine.ProcessRFExplicit(&f) {
-			matched = mn
-			break
-		}
-	}
-
-	// Pass 2: PassAll fallback rules across all enabled networks.
-	if matched == nil {
-		for _, mn := range nets {
-			if !mn.client.IsEnabled() {
-				continue
-			}
-			if mn.engine.ProcessRFPassAll(&f) {
-				matched = mn
-				break
-			}
-		}
-	}
-
+	matched := matchRF(nets, &f)
 	if matched == nil {
 		return false
 	}

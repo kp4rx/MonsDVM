@@ -44,16 +44,18 @@ func (p *page) saver(v View, now time.Time) []rect {
 		text, soft = p.t.card, p.t.border
 	}
 	p.t.bg = 0
+	// Dimmed, because this may be showing for hours. The callsign stands out.
+	text, soft = mix(text, 0, 0.30), mix(soft, 0, 0.42)
+	p.t.accent, p.t.red = mix(p.t.accent, 0, 0.35), mix(p.t.red, 0, 0.30)
 
 	call := st.System.Callsign
 	if call == "" {
 		call = "MonsDVM"
 	}
-	mode, modeCol := "Simplex", soft
+	mode, modeCol := "DMR Simplex", soft
 	if st.Modem.Duplex {
-		mode = "Duplex"
+		mode = "DMR Duplex"
 	}
-	mode = fmt.Sprintf("DMR %s  ·  CC %d", mode, st.Modem.ColorCode)
 	if !st.Modem.Connected {
 		mode, modeCol = "Modem offline", p.t.red
 	}
@@ -64,6 +66,7 @@ func (p *page) saver(v View, now time.Time) []rect {
 	lines := []string{
 		fmt.Sprintf("RX %s MHz", mhz(st.Modem.RXFreqHz)),
 		fmt.Sprintf("TX %s MHz", mhz(st.Modem.TXFreqHz)),
+		fmt.Sprintf("CC %d", st.Modem.ColorCode),
 		ip,
 	}
 

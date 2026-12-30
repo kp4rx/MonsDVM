@@ -1475,7 +1475,11 @@ func (s *Slot) handleEmbeddedTalkerAlias(isRF bool, flco model.FLCO, raw []byte)
 func (s *Slot) startRFActivity(srcID, dstID uint32, flco model.FLCO, now time.Time) {
 	cs, name, country := s.ctrl.lookupID(srcID)
 	place := s.ctrl.lookupPlace(srcID)
-	dstName := s.ctrl.resolveTGName("", s.slotNo, dstID)
+	netName := ""
+	if s.ctrl.rfNetwork != nil {
+		netName = s.ctrl.rfNetwork(s.slotNo, srcID, dstID, flco)
+	}
+	dstName := s.ctrl.resolveTGName(netName, s.slotNo, dstID)
 	shown := s.ctrl.shownTarget("", s.slotNo, dstID, flco)
 	s.activity = model.SlotActivity{
 		Slot:        s.slotNo,
@@ -1490,6 +1494,7 @@ func (s *Slot) startRFActivity(srcID, dstID uint32, flco model.FLCO, now time.Ti
 		DstShown:    shown,
 		DstName:     dstName,
 		FLCO:        flco.String(),
+		Network:     netName,
 		RSSI:        s.rssi,
 		StartedAt:   now,
 	}
@@ -1506,6 +1511,7 @@ func (s *Slot) startRFActivity(srcID, dstID uint32, flco model.FLCO, now time.Ti
 		DstShown:    shown,
 		DstName:     dstName,
 		FLCO:        flco.String(),
+		Network:     netName,
 		RSSIdBm:     s.rssi,
 		Active:      true,
 	})

@@ -72,6 +72,7 @@ type Controller struct {
 	bus        *model.EventBus
 	onNetFrame NetFrameHandler
 	tgResolver func(network string, slot uint8, dstID uint32) string
+	rfNetwork  func(slot uint8, srcID, dstID uint32, flco model.FLCO) string
 	dstShown   func(network string, slot uint8, dstID uint32, private bool) uint32
 
 	slots [2]*Slot
@@ -155,6 +156,14 @@ func (c *Controller) SetNowFunc(fn func() time.Time) {
 func (c *Controller) SetTGResolver(fn func(network string, slot uint8, dstID uint32) string) {
 	c.mu.Lock()
 	c.tgResolver = fn
+	c.mu.Unlock()
+}
+
+// SetRFNetwork registers an optional callback that names the network a call from
+// the radio is routed to.
+func (c *Controller) SetRFNetwork(fn func(slot uint8, srcID, dstID uint32, flco model.FLCO) string) {
+	c.mu.Lock()
+	c.rfNetwork = fn
 	c.mu.Unlock()
 }
 
