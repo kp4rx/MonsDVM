@@ -108,6 +108,8 @@ type Status struct {
 	NewTX    int     `json:"new_tx"`
 	RXDone   bool    `json:"rx_done"`
 	TXDone   bool    `json:"tx_done"`
+	TXLow    int     `json:"tx_low"` // where the tone was gone
+	TXHigh   int     `json:"tx_high"`
 	Testing  int     `json:"testing"`          // the offset in use
 	Points   []Point `json:"points,omitempty"` // of the receive offset
 	BER      float64 `json:"ber"`              // with the new receive offset
@@ -258,6 +260,13 @@ func (s *Session) Run() error {
 	s.last = s.now()
 
 	err := s.run()
+	s.ctrl = nil
+	for i := 0; i < 600 && s.m.HasTX() && !s.m.DMRSent(); i++ { // also if canceled
+		s.sleep(5 * time.Millisecond)
+		if s.m.Clock(5) != nil {
+			break
+		}
+	}
 	_ = s.m.WriteDMRStart(false)
 	_ = s.m.Close()
 	s.mu.Lock()
@@ -369,6 +378,9 @@ func (s *Session) silent() bool { return s.now().Sub(s.voice) > 800*time.Millise
 // duplex board. withCalls answers radios that want to use a duplex hotspot.
 func (s *Session) tune(rx, tx int, duplex, withCalls bool) error {
 	s.ctrl = nil
+	if err := s.drain(); err != nil {
+		return err
+	}
 	if s.m.HasTX() {
 		_ = s.m.WriteDMRStart(false)
 		if _, err := s.wait(400*time.Millisecond, func() bool { return !s.m.HasTX() }); err != nil {
@@ -398,6 +410,31 @@ func (s *Session) tune(rx, tx int, duplex, withCalls bool) error {
 		})
 	}
 	return nil
+}
+
+// drain waits until the board has sent what it got. The rest would stay in its
+// buffer, be sent at the next offset and in the end block the transmitter.
+func (s *Session) drain() error {
+	if !s.m.HasTX() {
+		return nil
+	}
+	_, err := s.wait(3*time.Second, s.m.DMRSent)
+	return err
+}
+
+// flush sends what an earlier program left in the buffers of a duplex board.
+func (s *Session) flush() error {
+	if !s.duplex {
+		return nil
+	}
+	if err := s.tune(s.home, s.cfg.Modem.TXOffset, true, false); err != nil {
+		return err
+	}
+	if err := s.m.WriteDMRStart(true); err != nil {
+		return err
+	}
+	_, err := s.wait(3*time.Second, nil) // the largest buffer lasts 1.7 s
+	return err
 }
 
 // listen waits until a radio transmits, first at home, then also elsewhere.
@@ -666,6 +703,9 @@ func (s *Session) transmit() error {
 	}
 	s.call.SrcID = own
 
+	if err := s.flush(); err != nil {
+		return err
+	}
 	s.enter(TXFind)
 	center := s.cfg.Modem.TXOffset
 	end := s.now().Add(answerTimeout)
@@ -713,6 +753,6 @@ func (s *Session) transmit() error {
 		return errors.New("the button was pressed too early. Wait until the radio stays silent, then press it")
 	}
 	tx := middle(float64(lo), float64(hi))
-	s.update(func(st *Status) { st.NewTX, st.TXDone, st.Testing = tx, true, tx })
+	s.update(func(st *Status) { st.NewTX, st.TXDone, st.Testing, st.TXLow, st.TXHigh = tx, true, tx, lo, hi })
 	return nil
 }

@@ -106,6 +106,9 @@ func (u *user) check(rx, tx int) {
 	if err := u.s.Run(); err != nil {
 		u.t.Fatalf("%v after %v, states %v", err, u.clock.Sub(began), u.states)
 	}
+	if n := len(u.sim.fifo[0]) + len(u.sim.fifo[1]); n > 0 || u.sim.started {
+		u.t.Errorf("left %d bursts in the board, transmitter started: %v", n, u.sim.started)
+	}
 	st := u.s.Status()
 	u.t.Logf("took %v: RX %+d (BER %.1f%%), TX %+d, call %q, states %v", u.clock.Sub(began).Round(time.Second), st.NewRX, st.BER, st.NewTX, st.Call, u.states)
 	for _, p := range st.Points {
@@ -148,6 +151,15 @@ func TestDuplexRadioFollows(t *testing.T) {
 	if !strings.Contains(strings.Join(strs(u.states), " "), string(Press)) {
 		t.Errorf("states %v", u.states)
 	}
+}
+
+// A board full of old bursts must neither block the tone nor fake its end.
+func TestFullBoard(t *testing.T) {
+	u := setup(t, true, 100, 300)
+	for range simFIFO - 1 {
+		u.sim.fifo[1] = append(u.sim.fifo[1], make([]byte, 34))
+	}
+	u.check(100, 300)
 }
 
 func strs(l []State) (out []string) {

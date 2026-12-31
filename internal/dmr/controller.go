@@ -361,6 +361,11 @@ func (c *Controller) Tick() {
 
 	// 3. Pump TX queues to modem
 	if c.modem != nil {
+		// Do not wait for space: a modem with full buffers empties them only while
+		// it transmits.
+		if c.duplex && !c.txActive && (c.slots[0].hasQueued() || c.slots[1].hasQueued()) {
+			c.startTXLocked(now)
+		}
 		if simplexTS1 {
 			for c.slots[0].hasQueued() && c.modem.HasDMRSpace2(1) {
 				frame, ok := c.slots[0].popTXFrame()
@@ -371,9 +376,6 @@ func (c *Controller) Tick() {
 			}
 		} else {
 			for c.slots[0].hasQueued() && c.modem.HasDMRSpace1(1) {
-				if c.duplex && !c.txActive {
-					c.startTXLocked(now)
-				}
 				frame, ok := c.slots[0].popTXFrame()
 				if !ok {
 					break
@@ -386,9 +388,6 @@ func (c *Controller) Tick() {
 		}
 
 		for c.slots[1].hasQueued() && c.modem.HasDMRSpace2(1) {
-			if c.duplex && !c.txActive {
-				c.startTXLocked(now)
-			}
 			frame, ok := c.slots[1].popTXFrame()
 			if !ok {
 				break

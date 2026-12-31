@@ -15,7 +15,7 @@ func TestTransmitterNobodyAskedForIsStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := func() {
-		for range 200 {
+		for range 400 {
 			if err := m.Clock(5); err != nil {
 				t.Fatal(err)
 			}

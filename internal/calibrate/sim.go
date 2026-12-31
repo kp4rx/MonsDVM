@@ -35,7 +35,10 @@ type Sim struct {
 	nextTX   int
 	mode     byte
 	simplex  bool
-	sending  bool // the base station signal of a duplex board
+	started  bool // the duplex transmitter; like fifo it outlives a configuration
+	sending  bool // on the air
+	sendAt   time.Time
+	fifo     [2][][]byte
 	granted  bool // the radio got through and transmits
 	pressed  bool // the talk button was held at the last look
 	frame    int
@@ -103,7 +106,7 @@ func (m *Sim) command(cmd byte, d []byte) {
 		if m.sending {
 			flags = modem.StatusFlagTX
 		}
-		m.reply(cmd, modem.Cap1DMR, m.mode, flags, 0, 10, 10, 0, 0, 0, 0, 0)
+		m.reply(cmd, modem.Cap1DMR, m.mode, flags, 0, m.space(0), m.space(1), 0, 0, 0, 0, 0)
 		return
 	case modem.CmdSetFreq: // takes effect with the configuration, as in MMDVM_HS
 		le := func(b []byte) int64 {
@@ -113,28 +116,61 @@ func (m *Sim) command(cmd byte, d []byte) {
 	case modem.CmdSetConfig:
 		m.rx, m.tx = m.nextRX, m.nextTX
 		m.simplex = d[0]&0x80 != 0
-		m.sending, m.mode = false, modem.ModeIdle
+		m.mode = modem.ModeIdle
 	case modem.CmdSetMode:
 		m.mode = d[0]
 	case modem.CmdDMRStart:
-		m.sending, ack = d[0] == 1, false
+		ack = false
+		if on := d[0] == 1; m.mode == modem.ModeDMR && on != m.sending {
+			m.started = on
+			m.sendAt = m.now().Add(simStartup)
+		}
 	case modem.CmdDMRData1, modem.CmdDMRData2:
 		ack = false
-		if off := m.tx - m.TX; off > -1000 && off < 1000 && d[0] == 0 && (m.simplex || m.sending) {
-			voice := 0
-			for i := range 9 {
-				if d[1+i] == tone[i] {
-					voice++
-				}
-			}
-			if voice == 9 {
-				m.toneAt = m.now()
-				m.toneSent++
+		if slot := int(cmd-modem.CmdDMRData1) / int(modem.CmdDMRData2-modem.CmdDMRData1); m.space(slot) > 0 {
+			m.fifo[slot] = append(m.fifo[slot], append([]byte(nil), d...))
+		}
+	}
+	m.transmit()
+	if ack {
+		m.reply(modem.CmdAck, cmd)
+	}
+}
+
+const (
+	simFIFO    = 28 // bursts for each timeslot, as in MMDVM_HS
+	simStartup = 600 * time.Millisecond
+)
+
+func (m *Sim) space(slot int) byte { return byte(simFIFO - len(m.fifo[slot])) }
+
+// transmit takes the bursts that are due from the buffers. As in the firmware, a
+// duplex board empties them only while its transmitter is started.
+func (m *Sim) transmit() {
+	now := m.now()
+	was := m.sending
+	m.sending = m.mode == modem.ModeDMR && (m.started && !m.simplex || m.simplex && len(m.fifo[1]) > 0)
+	if m.simplex && m.sending && !was {
+		m.sendAt = now
+	}
+	for ; m.sending && !now.Before(m.sendAt); m.sendAt = m.sendAt.Add(frameTime) {
+		if now.Sub(m.sendAt) > time.Second {
+			m.sendAt = now
+		}
+		for slot := range m.fifo {
+			if len(m.fifo[slot]) > 0 {
+				m.heard(m.fifo[slot][0])
+				m.fifo[slot] = m.fifo[slot][1:]
 			}
 		}
 	}
-	if ack {
-		m.reply(modem.CmdAck, cmd)
+}
+
+// heard is what the radio does with a burst from the hotspot.
+func (m *Sim) heard(d []byte) {
+	if off := m.tx - m.TX; off > -1000 && off < 1000 && d[0] == 0 && [9]byte(d[1:10]) == [9]byte(tone[:9]) {
+		m.toneAt = m.now()
+		m.toneSent++
 	}
 }
 
@@ -145,6 +181,7 @@ func (m *Sim) Read(p []byte) (int, error) {
 	if m.closed {
 		return 0, errors.New("closed")
 	}
+	m.transmit()
 	m.radio(keyed)
 	n := copy(p, m.out)
 	m.out = m.out[n:]

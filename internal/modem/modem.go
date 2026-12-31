@@ -104,7 +104,10 @@ type Modem struct {
 	mode        uint8
 	tx          bool
 	txInhibit   bool
-	bsOn        bool // the duplex transmitter was asked for
+	bsOn        bool     // the duplex transmitter was asked for
+	repSpace    [2]uint8 // free places for DMR bursts, as last reported
+	topSpace    [2]uint8 // the most ever reported: the buffers were empty
+	steady      int      // status reports without a change of repSpace
 	cd          bool
 	lockout     bool
 	adcOverflow bool
@@ -376,6 +379,40 @@ func (m *Modem) Retune(cfg *config.Config) error {
 	return nil
 }
 
+// watchTransmitterLocked keeps the transmitter of a duplex board as it was asked
+// for. The firmware remembers that it was started, and the bursts it has not sent
+// yet, through a new configuration and a restart of this program, and empties
+// its buffers only while transmitting.
+func (m *Modem) watchTransmitterLocked(st StatusInfo) {
+	space := [2]uint8{st.DMRSpace1, st.DMRSpace2}
+	if m.steady++; space != m.repSpace {
+		m.steady = 0
+	}
+	m.repSpace = space
+	for i, n := range space {
+		m.topSpace[i] = max(m.topSpace[i], n)
+	}
+	if st.Mode != ModeDMR || !m.cfg.General.Duplex {
+		return
+	}
+	switch {
+	case m.bsOn && !st.TX:
+		// A start is ignored while the last transmission is ending.
+		_ = m.writeAllLocked(BuildDMRStartFrame(true))
+	case !m.bsOn && st.TX && m.steady >= 3:
+		// Nobody asked for it, and nothing is left to send.
+		_ = m.writeAllLocked(BuildDMRStartFrame(false))
+	}
+}
+
+// DMRSent reports whether the modem has sent all DMR bursts that it got.
+func (m *Modem) DMRSent() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.txDMR1) == 0 && len(m.txDMR2) == 0 && m.topSpace[1] > 0 &&
+		m.dmrSpace1 >= m.topSpace[0] && m.dmrSpace2 >= m.topSpace[1]
+}
+
 // HasOffsets reports whether the offsets do anything: only hotspot boards have a
 // radio chip that the modem tunes.
 func (m *Modem) HasOffsets() bool {
@@ -626,12 +663,7 @@ func (m *Modem) handleFrameLocked() {
 			m.modes[mode.POCSAG].space = st.POCSAGSpace
 			m.modes[mode.M17].space = st.M17Space
 			m.noteModesLocked(st)
-			// The firmware remembers that its duplex transmitter was started, also
-			// through a new configuration and a restart of this program, and goes on
-			// in the next DMR mode. It must not send an empty carrier.
-			if st.TX && st.Mode == ModeDMR && m.cfg.General.Duplex && !m.bsOn {
-				_ = m.writeAllLocked(BuildDMRStartFrame(false))
-			}
+			m.watchTransmitterLocked(st)
 			m.inactivityElapsed = 0
 			m.inactivityRunning = true
 			m.connected = true
