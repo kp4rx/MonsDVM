@@ -1019,7 +1019,7 @@ func TestEmbeddedDashboardIncludesNewPanels(t *testing.T) {
 		`id="tgif-link-form"`,
 		`id="wifi-add-form"`,
 		`id="flash-form"`,
-		`id="cfg-wifi-iface"`,
+		`id="lists-hosts-btn"`,
 		`id="cfg-flasher-boot0"`,
 		`id="cfg-flasher-reset"`,
 	} {

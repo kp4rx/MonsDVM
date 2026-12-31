@@ -265,7 +265,7 @@
           </div>
 
           <div class="alert-banner alert-warn" id="bm-key-notice" hidden>
-            Read-only mode: configure your BrandMeister API v2 Key in Settings → Networks to link or drop talkgroups.
+            Read-only mode: configure your BrandMeister API v2 Key in Settings → Modes → BrandMeister to link or drop talkgroups.
           </div>
 
           <form id="bm-link-form" class="inline-action-form">
@@ -428,20 +428,16 @@
         <button type="button" class="subnav-btn" data-goto="settings/profiles">Profiles</button>
         <button type="button" class="subnav-btn" data-goto="settings/station">Station</button>
         <button type="button" class="subnav-btn" data-goto="settings/radio">Radio</button>
-        <button type="button" class="subnav-btn" data-goto="settings/networks">Networks</button>
-        <button type="button" class="subnav-btn" data-goto="settings/modes">Other modes</button>
+        <button type="button" class="subnav-btn" data-goto="settings/modes">Modes</button>
         <button type="button" class="subnav-btn" data-goto="settings/wifi">Wi-Fi</button>
-        <button type="button" class="subnav-btn" data-goto="settings/display">Display</button>
         <button type="button" class="subnav-btn" data-goto="settings/general">General</button>
-        <button type="button" class="subnav-btn" data-goto="settings/remote">Telemetry &amp; remote</button>
-        <button type="button" class="subnav-btn" data-goto="settings/advanced">Advanced</button>
       </nav>
       <div class="subpanel" id="panel-profiles" data-sec="profiles">
         <article class="card">
           <div class="card-header">
             <div>
               <h2>Profiles</h2>
-              <p class="card-sub">Each profile has its own station, radio, networks, modes and display settings. The login, Wi-Fi, firmware flasher, telemetry and remote management are the same for all.</p>
+              <p class="card-sub">Each profile has its own station, radio, modes, networks and display settings. The login, Wi-Fi, firmware flasher, telemetry and remote management are the same for all.</p>
             </div>
             <span class="save-feedback" id="prof-feedback" role="status" aria-live="polite"></span>
           </div>
@@ -460,11 +456,11 @@
             </label>
             <button type="submit" class="btn btn-primary" id="prof-create">Create profile</button>
           </form>
-          <p class="hint">Station data: callsign, DMR ID, frequencies, hardware and displays of the default profile, without networks or other modes. You can change everything afterwards.</p>
+          <p class="hint">Station data: callsign, DMR ID, frequencies, hardware and displays of the default profile, without networks or modes other than DMR. You can change everything afterwards.</p>
         </article>
       </div>
 
-      <form id="config-form" class="subpanel" data-sec="station radio networks modes display general remote" novalidate>
+      <form id="config-form" class="subpanel" data-sec="station radio modes general" novalidate>
         <div class="config-bar card">
           <div>
             <h2 id="cfg-title">Settings</h2>
@@ -497,13 +493,21 @@
                 <small class="hint">Your DMR ID, plus 2 digits (01–99) if you run more than one hotspot</small>
               </label>
               <label class="field">
+                <span>P25 ID</span>
+                <input type="number" id="cfg-p25-id" class="mono" min="1" max="16777215" placeholder="Same as DMR ID">
+                <small class="hint">Leave blank to use your DMR ID</small>
+              </label>
+              <label class="field">
+                <span>NXDN ID</span>
+                <input type="number" id="cfg-nxdn-id" class="mono" min="1" max="65535" placeholder="None">
+                <small class="hint">From RadioID.net. If blank, NXDN cannot be limited to your ID</small>
+              </label>
+              <label class="field">
                 <span>Transmit time limit (s)</span>
                 <input type="number" id="cfg-timeout" class="mono" min="10" max="3600">
               </label>
             </div>
-            <div class="check-row">
-              <label class="check-field"><input type="checkbox" id="cfg-dmr-selfonly"> <span>Private hotspot (only my DMR ID can use it)</span></label>
-            </div>
+            <p class="hint cfg-note">D-Star, YSF and M17 have no ID of their own. They use your callsign.</p>
           </fieldset>
 
           <fieldset class="card cfg-section" data-sec="station">
@@ -545,8 +549,12 @@
             <legend>Radio board</legend>
             <div class="hw-selector-grid">
               <label class="field">
-                <span>Radio / Modem Type</span>
+                <span class="hw-disp-label">Board</span>
                 <select id="cfg-hardware-select"></select>
+              </label>
+              <label class="field">
+                <span class="hw-disp-label">LCD / OLED display <em class="pill pill-mode mono" id="hw-display-mode-badge">Board Default</em></span>
+                <select id="cfg-display-select"></select>
               </label>
             </div>
             <div class="hw-spec-strip mono" id="hw-spec-strip" aria-live="polite">
@@ -568,75 +576,40 @@
               </div>
             </div>
             <div class="hw-detect-banner mono" id="hw-detect-result" role="status" aria-live="polite" hidden></div>
-          </fieldset>
-
-          <fieldset class="card cfg-section" data-sec="radio">
-            <legend>Frequency and channel</legend>
-            <div class="form-grid">
-              <label class="field">
-                <span>Receive (MHz)</span>
-                <input type="number" id="cfg-rx-mhz" class="mono" step="0.000125" min="1" required>
-                <small class="hint">Your radio transmits here</small>
-              </label>
-              <label class="field">
-                <span>Transmit (MHz)</span>
-                <input type="number" id="cfg-tx-mhz" class="mono" step="0.000125" min="1" required>
-                <small class="hint">Your radio listens here</small>
-              </label>
-              <label class="field">
-                <span>Color Code (0–15)</span>
-                <input type="number" id="cfg-dmr-cc" class="mono" min="0" max="15" required>
-              </label>
-            </div>
+            <h3 class="cfg-sub">Display options</h3>
             <div class="check-row">
-              <label class="check-field"><input type="checkbox" id="cfg-duplex"> <span>Duplex (two-antenna board)</span></label>
-              <label class="check-field"><input type="checkbox" id="cfg-dmr-slot1"> <span>Time slot 1</span></label>
-              <label class="check-field"><input type="checkbox" id="cfg-dmr-slot2"> <span>Time slot 2</span></label>
-              <label class="check-field"><input type="checkbox" id="cfg-dmr-enable"> <span>DMR on</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-oled-enable"> <span>Display on</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-oled-rotate"> <span>Upside down (rotate 180°)</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-oled-invert"> <span>Invert colors</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-oled-scroll"> <span>Scroll long text</span></label>
+              <label class="check-field"><input type="checkbox" id="cfg-oled-logo"> <span>Screensaver</span></label>
             </div>
-          </fieldset>
-
-          <fieldset class="card cfg-section" data-sec="radio">
-            <legend>Morse beacon</legend>
-            <p class="card-sub cfg-intro">Sends your callsign in Morse code (18 words per minute) on the transmit frequency, for FM radios. It waits while a call is on.</p>
+            <div class="form-grid cfg-gap">
+              <label class="field">
+                <span>Brightness (0–255, 0 = default)</span>
+                <input type="number" id="cfg-oled-bright" class="mono" min="0" max="255">
+              </label>
+            </div>
+            <details class="cfg-more">
+              <summary>Display connection</summary>
             <div class="form-grid">
               <label class="field">
-                <span>Send every</span>
-                <select id="cfg-beacon-minutes">
-                  <option value="5">5 minutes</option>
-                  <option value="10">10 minutes</option>
-                  <option value="15">15 minutes</option>
-                  <option value="20">20 minutes</option>
-                  <option value="30">30 minutes</option>
-                  <option value="60">60 minutes</option>
+                <span>OLED Controller</span>
+                <select id="cfg-oled-type">
+                  <option value="3">Type 3 — SSD1306 0.96&quot; 128×64</option>
+                  <option value="6">Type 6 — SH1106 1.3&quot; 128×64</option>
                 </select>
               </label>
-            </div>
-            <div class="check-row">
-              <label class="check-field"><input type="checkbox" id="cfg-beacon-enable"> <span>Morse beacon on</span></label>
-            </div>
-          </fieldset>
-
-          <fieldset class="card cfg-section" data-sec="radio">
-            <legend>Calibration</legend>
-            <p class="card-sub cfg-intro">The offsets correct small frequency errors of the hotspot board. Calibrate if your radio hears the hotspot poorly or the error rate (BER) is high.</p>
-            <div class="check-row cal-start">
-              <button type="button" class="btn btn-primary" id="btn-calibrate">Calibrate with my radio…</button>
-            </div>
-            <div class="form-grid">
               <label class="field">
-                <span>Receive offset (Hz)</span>
-                <input type="number" id="cfg-modem-rxoffset" class="mono">
+                <span>I2C Bus</span>
+                <input type="text" id="cfg-oled-bus" class="mono" placeholder="/dev/i2c-1">
               </label>
               <label class="field">
-                <span>Transmit offset (Hz)</span>
-                <input type="number" id="cfg-modem-txoffset" class="mono">
-              </label>
-              <label class="field">
-                <span>RF output level (%)</span>
-                <input type="number" id="cfg-modem-rflevel" class="mono" step="0.5" min="0" max="100">
+                <span>I2C Address (Hex)</span>
+                <input type="text" id="cfg-oled-addr" class="mono" placeholder="0x3C">
               </label>
             </div>
+            </details>
             <details class="cfg-more">
               <summary>Port, levels and timing</summary>
             <div class="form-grid">
@@ -665,20 +638,12 @@
                 <input type="number" id="cfg-modem-txdelay" class="mono" min="0" max="1000">
               </label>
               <label class="field">
-                <span>DMR Delay (samples)</span>
-                <input type="number" id="cfg-modem-dmrdelay" class="mono" min="0">
-              </label>
-              <label class="field">
                 <span>RX Level (%)</span>
                 <input type="number" id="cfg-modem-rxlevel" class="mono" step="0.5" min="0" max="100">
               </label>
               <label class="field">
                 <span>TX Level (%)</span>
                 <input type="number" id="cfg-modem-txlevel" class="mono" step="0.5" min="0" max="100">
-              </label>
-              <label class="field">
-                <span>DMR TX Level (%)</span>
-                <input type="number" id="cfg-modem-dmrtxlevel" class="mono" step="0.5" min="0" max="100">
               </label>
               <label class="field">
                 <span>RX DC Offset</span>
@@ -702,7 +667,101 @@
             </div>
             </details>
             <details class="cfg-more">
-              <summary>DMR timing</summary>
+              <summary>Firmware flashing pins</summary>
+            <div class="form-grid">
+              <label class="field">
+                <span>BOOT0 GPIO pin</span>
+                <input type="number" id="cfg-flasher-boot0" class="mono" min="1" max="53" placeholder="20">
+              </label>
+              <label class="field">
+                <span>Reset GPIO pin</span>
+                <input type="number" id="cfg-flasher-reset" class="mono" min="1" max="53" placeholder="21">
+              </label>
+              <label class="field span-2">
+                <span>stm32flash path (optional)</span>
+                <input type="text" id="cfg-flasher-path" class="mono" placeholder="Auto-detect via PATH">
+              </label>
+            </div>
+            <div class="check-row">
+              <label class="check-field">
+                  <input type="checkbox" id="cfg-flasher-autoswap">
+                  <span>Auto-Swap GPIO Polarity on Failure</span>
+                </label>
+            </div>
+            </details>
+          </fieldset>
+
+          <fieldset class="card cfg-section" data-sec="radio">
+            <legend>Frequency</legend>
+            <div class="form-grid">
+              <label class="field">
+                <span>Receive (MHz)</span>
+                <input type="number" id="cfg-rx-mhz" class="mono" step="0.000125" min="1" required>
+                <small class="hint">Your radio transmits here</small>
+              </label>
+              <label class="field">
+                <span>Transmit (MHz)</span>
+                <input type="number" id="cfg-tx-mhz" class="mono" step="0.000125" min="1" required>
+                <small class="hint">Your radio listens here</small>
+              </label>
+            </div>
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="cfg-duplex"> <span>Duplex (two-antenna board)</span></label>
+            </div>
+            <div class="cfg-foot">
+              <label class="check-field"><input type="checkbox" id="cfg-beacon-enable" aria-describedby="cfg-beacon-hint"> <span>Morse beacon with my callsign</span></label>
+              <p class="hint" id="cfg-beacon-hint">18 words per minute, 10 minutes after the last activity and every 10 minutes while idle. It ends when a call starts.</p>
+            </div>
+          </fieldset>
+
+          <fieldset class="card cfg-section" data-sec="radio">
+            <legend>Calibration</legend>
+            <p class="card-sub cfg-intro">The offsets correct small frequency errors of the hotspot board. Calibrate if your radio hears the hotspot poorly or the error rate (BER) is high.</p>
+            <div class="check-row cal-start">
+              <button type="button" class="btn btn-primary" id="btn-calibrate">Calibrate with my radio…</button>
+            </div>
+            <div class="form-grid">
+              <label class="field">
+                <span>Receive offset (Hz)</span>
+                <input type="number" id="cfg-modem-rxoffset" class="mono">
+              </label>
+              <label class="field">
+                <span>Transmit offset (Hz)</span>
+                <input type="number" id="cfg-modem-txoffset" class="mono">
+              </label>
+              <label class="field">
+                <span>RF output level (%)</span>
+                <input type="number" id="cfg-modem-rflevel" class="mono" step="0.5" min="0" max="100">
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="cfg-span-full mode-stack" data-sec="modes">
+            <p class="card-sub">All modes share one radio. The hotspot listens for each mode in turn, so each additional one makes it slower to notice a call. Turn on only what you use.</p>
+            <section class="card mode-card" aria-labelledby="mode-name-dmr">
+              <label class="mode-head">
+                <span class="mode-name" id="mode-name-dmr">DMR</span>
+                <span class="switch"><input type="checkbox" role="switch" id="cfg-dmr-enable"></span>
+              </label>
+              <div class="mode-body" id="cfg-dmr-body">
+                <div class="form-grid">
+                  <label class="field">
+                    <span>Color code (0–15)</span>
+                    <input type="number" id="cfg-dmr-cc" class="mono" min="0" max="15" required>
+                    <small class="hint">The same as in your radio</small>
+                  </label>
+                  <div class="field" role="group" aria-labelledby="cfg-slots-label">
+                    <span id="cfg-slots-label">Time slots</span>
+                    <div class="slot-checks">
+                      <label class="check-field"><input type="checkbox" id="cfg-dmr-slot1"> <span>Time slot 1</span></label>
+                      <label class="check-field"><input type="checkbox" id="cfg-dmr-slot2"> <span>Time slot 2</span></label>
+                    </div>
+                    <small class="hint">A simplex hotspot normally uses only time slot 2</small>
+                  </div>
+                </div>
+                <label class="check-field"><input type="checkbox" id="cfg-dmr-selfonly"> <span>Private hotspot (only my DMR ID can use it)</span></label>
+            <details class="cfg-more">
+              <summary>More options</summary>
             <div class="form-grid">
               <label class="field">
                 <span>Jitter Buffer (ms)</span>
@@ -733,66 +792,30 @@
                   <option value="3">3 — Both RX &amp; TX</option>
                 </select>
               </label>
+              <label class="field">
+                <span>DMR TX Level (%)</span>
+                <input type="number" id="cfg-modem-dmrtxlevel" class="mono" step="0.5" min="0" max="100">
+              </label>
+              <label class="field">
+                <span>DMR Delay (samples)</span>
+                <input type="number" id="cfg-modem-dmrdelay" class="mono" min="0">
+              </label>
             </div>
             <div class="check-row">
               <label class="check-field"><input type="checkbox" id="cfg-dmr-embedded"> <span>Embedded LC Only</span></label>
               <label class="check-field"><input type="checkbox" id="cfg-dmr-dumpta"> <span>Dump TA Data</span></label>
             </div>
             </details>
-            <details class="cfg-more">
-              <summary>Firmware flashing pins</summary>
-            <div class="form-grid">
-              <label class="field">
-                <span>BOOT0 GPIO pin</span>
-                <input type="number" id="cfg-flasher-boot0" class="mono" min="1" max="53" placeholder="20">
-              </label>
-              <label class="field">
-                <span>Reset GPIO pin</span>
-                <input type="number" id="cfg-flasher-reset" class="mono" min="1" max="53" placeholder="21">
-              </label>
-              <label class="field span-2">
-                <span>stm32flash path (optional)</span>
-                <input type="text" id="cfg-flasher-path" class="mono" placeholder="Auto-detect via PATH">
-              </label>
-            </div>
-            <div class="check-row">
-              <label class="check-field">
-                  <input type="checkbox" id="cfg-flasher-autoswap">
-                  <span>Auto-Swap GPIO Polarity on Failure</span>
-                </label>
-            </div>
-            </details>
-          </fieldset>
-
-          <fieldset class="card cfg-section cfg-span-full" data-sec="networks">
-            <legend>DMR networks</legend>
-            <p class="card-sub cfg-intro">The prefix is what you dial in front of a talkgroup so the call goes to that network.</p>
-            <div id="cfg-networks-editor" class="cfg-networks-list"></div>
-            <div class="net-add-row">
-              <label class="field">
-                <span>Add a network</span>
-                <select id="cfg-add-net-type"></select>
-              </label>
-              <button type="button" class="btn btn-secondary" id="cfg-add-net-btn">Add</button>
-            </div>
-          </fieldset>
-
-          <fieldset class="card cfg-section cfg-span-full" data-sec="networks">
-            <legend>BrandMeister account</legend>
-            <div class="form-grid">
-              <label class="field span-2">
-                <span>BrandMeister API key</span>
-                <input type="password" id="cfg-web-bmkey" autocomplete="off" placeholder="Set key for BM Self-Care (preserved as ********)">
-                <small class="hint">Needed to manage static talkgroups on the Self-Care page</small>
-              </label>
-            </div>
-          </fieldset>
-
-          <fieldset class="card cfg-section cfg-span-full" data-sec="modes">
-            <legend>Digital modes besides DMR</legend>
-            <p class="card-sub cfg-intro">All modes share one radio. The hotspot listens for each enabled mode in turn, so each additional one makes it slower to notice a call. Enable only what you use.</p>
-            <div id="cfg-modes-editor" class="cfg-networks-list"></div>
-          </fieldset>
+                <div class="mode-part">
+                  <h3 class="cfg-sub">DMR networks</h3>
+                  <p class="card-sub cfg-intro">The prefix is what you dial in front of a talkgroup so the call goes to that network.</p>
+                  <div id="cfg-networks-editor" class="cfg-networks-list"></div>
+                  <button type="button" class="btn btn-secondary net-add" id="cfg-add-net-btn">Add a network</button>
+                </div>
+              </div>
+            </section>
+            <div id="cfg-modes-editor" class="mode-stack"></div>
+          </div>
 
           <fieldset class="card cfg-section cfg-span-full" data-sec="modes">
             <legend>Switching between modes</legend>
@@ -808,74 +831,6 @@
             </div>
           </fieldset>
 
-          <fieldset class="card cfg-section cfg-span-full" data-sec="display">
-            <legend>HDMI monitor</legend>
-            <p class="card-sub cfg-intro">Shows the home page on a monitor or TV plugged into the hotspot. It can be connected at any time. The screensaver starts when there have been no calls for the chosen time.</p>
-            <div class="check-row">
-              <label class="check-field"><input type="checkbox" id="cfg-screen-enable"> <span>Show the home page</span></label>
-              <label class="check-field"><span>Theme</span>
-                <select id="cfg-screen-theme"><option value="dark">Dark</option><option value="light">Light</option></select>
-              </label>
-              <label class="check-field"><span>Screensaver</span>
-                <select id="cfg-screen-saver">
-                  <option value="0">Off</option>
-                  <option value="1">After 1 minute</option>
-                  <option value="3">After 3 minutes</option>
-                  <option value="5">After 5 minutes</option>
-                  <option value="15">After 15 minutes</option>
-                  <option value="25">After 25 minutes</option>
-                  <option value="30">After 30 minutes</option>
-                  <option value="45">After 45 minutes</option>
-                  <option value="60">After 60 minutes</option>
-                </select>
-              </label>
-              <span class="card-sub" id="screen-state"></span>
-            </div>
-          </fieldset>
-
-          <fieldset class="card cfg-section cfg-span-full" data-sec="display">
-            <legend>LCD / OLED display</legend>
-            <div class="form-grid">
-              <label class="field">
-                <span class="hw-disp-label">LCD / OLED Display <em class="pill pill-mode mono" id="hw-display-mode-badge">Board Default</em></span>
-                <select id="cfg-display-select"></select>
-              </label>
-            </div>
-            <div class="check-row">
-              <label class="check-field"><input type="checkbox" id="cfg-oled-enable"> <span>Display on</span></label>
-              <label class="check-field"><input type="checkbox" id="cfg-oled-rotate"> <span>Upside down (rotate 180°)</span></label>
-              <label class="check-field"><input type="checkbox" id="cfg-oled-invert"> <span>Invert colors</span></label>
-              <label class="check-field"><input type="checkbox" id="cfg-oled-scroll"> <span>Scroll long text</span></label>
-              <label class="check-field"><input type="checkbox" id="cfg-oled-logo"> <span>Screensaver</span></label>
-            </div>
-            <div class="form-grid cfg-gap">
-              <label class="field">
-                <span>Brightness (0–255, 0 = default)</span>
-                <input type="number" id="cfg-oled-bright" class="mono" min="0" max="255">
-              </label>
-            </div>
-            <details class="cfg-more">
-              <summary>Connection</summary>
-            <div class="form-grid">
-              <label class="field">
-                <span>OLED Controller</span>
-                <select id="cfg-oled-type">
-                  <option value="3">Type 3 — SSD1306 0.96&quot; 128×64</option>
-                  <option value="6">Type 6 — SH1106 1.3&quot; 128×64</option>
-                </select>
-              </label>
-              <label class="field">
-                <span>I2C Bus</span>
-                <input type="text" id="cfg-oled-bus" class="mono" placeholder="/dev/i2c-1">
-              </label>
-              <label class="field">
-                <span>I2C Address (Hex)</span>
-                <input type="text" id="cfg-oled-addr" class="mono" placeholder="0x3C">
-              </label>
-            </div>
-            </details>
-          </fieldset>
-
           <fieldset class="card cfg-section" data-sec="general">
             <legend>Dashboard login</legend>
             <p class="card-sub cfg-intro">The home page is public. Everything else needs this password.</p>
@@ -889,12 +844,41 @@
           </fieldset>
 
           <fieldset class="card cfg-section" data-sec="general">
+            <legend>HDMI monitor</legend>
+            <p class="card-sub cfg-intro">Shows the home page on a monitor or TV plugged into the hotspot. It can be connected at any time.</p>
+            <div class="form-grid">
+              <label class="field">
+                <span>Theme</span>
+                <select id="cfg-screen-theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+              </label>
+              <label class="field">
+                <span>Screensaver without calls</span>
+                <select id="cfg-screen-saver">
+                  <option value="0">Off</option>
+                  <option value="1">After 1 minute</option>
+                  <option value="3">After 3 minutes</option>
+                  <option value="5">After 5 minutes</option>
+                  <option value="15">After 15 minutes</option>
+                  <option value="25">After 25 minutes</option>
+                  <option value="30">After 30 minutes</option>
+                  <option value="45">After 45 minutes</option>
+                  <option value="60">After 60 minutes</option>
+                </select>
+              </label>
+            </div>
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="cfg-screen-enable"> <span>Show the home page</span></label>
+              <span class="card-sub" id="screen-state"></span>
+            </div>
+          </fieldset>
+
+          <fieldset class="card cfg-section" data-sec="general">
             <legend>Callsign database</legend>
             <div class="form-grid">
               <label class="field">
                 <span>Update every (days, 0 = never)</span>
                 <input type="number" id="cfg-dmr-reload" class="mono" min="0" max="365">
-                <small class="hint">7 is the shortest interval. To update now: System → Maintenance</small>
+                <small class="hint">7 is the shortest interval. To update now: <button type="button" class="link-btn" data-goto="system/maintenance">System → Maintenance</button></small>
               </label>
             </div>
             <details class="cfg-more">
@@ -929,98 +913,14 @@
                 <input type="text" id="cfg-web-addr" class="mono" placeholder=":8080">
               </label>
             </div>
-            <details class="cfg-more">
-              <summary>Wi-Fi system paths</summary>
-            <div class="form-grid">
-              <label class="field">
-                <span>Wi-Fi interface</span>
-                <input type="text" id="cfg-wifi-iface" class="mono" placeholder="wlan0">
-              </label>
-              <label class="field">
-                <span>wpa_supplicant file</span>
-                <input type="text" id="cfg-wifi-conf" class="mono" placeholder="/etc/wpa_supplicant/wpa_supplicant.conf">
-              </label>
-            </div>
-            </details>
           </fieldset>
 
-          <fieldset class="card cfg-section cfg-span-full" data-sec="remote">
-            <legend>Telemetry</legend>
-            <p class="card-sub cfg-intro">Sends usage statistics every 15 minutes, which help to improve MonsDVM: your callsign, its version, the Pi and modem models, temperature, memory, which modes and kinds of networks are in use, and how many calls, warnings and errors there were. An ID calculated from the Pi's serial number tells hotspots apart; the serial number itself is not sent. The callsign tells whose hotspot it is. Your DMR ID, name, location, frequencies, addresses, passwords and who talked are never sent, but in many countries a name and address can be looked up with the callsign.</p>
-            <div class="check-row">
-              <label class="check-field"><input type="checkbox" id="cfg-telemetry-enable"> <span>Send usage statistics</span></label>
-              <span class="card-sub link-state" role="status"><span class="dot dot-muted" id="telemetry-dot"></span> <span id="telemetry-state">—</span></span>
+          <fieldset class="card cfg-section cfg-span-full" data-sec="general">
+            <legend>Advanced</legend>
+            <div class="cfg-action">
+              <p class="card-sub">Every setting as text (JSON), including the rewrite rules of the DMR networks.</p>
+              <button type="button" class="btn btn-secondary" id="adv-open-btn">Open the advanced editor</button>
             </div>
-            <div class="form-grid link-server">
-              <label class="field span-2">
-                <span>Server</span>
-                <input type="text" id="cfg-telemetry-server" class="mono" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="wss://">
-                <small class="hint" id="telemetry-server-hint"></small>
-              </label>
-            </div>
-            <div class="alert-banner alert-warn" id="telemetry-plain" hidden>An address with mqtt:// is not encrypted: the statistics and the server login can be read on the way. Use mqtts:// if the server has it.</div>
-            <details class="cfg-more">
-              <summary>Show what is sent</summary>
-              <pre class="link-preview mono" id="telemetry-preview" tabindex="0"></pre>
-            </details>
-            <details class="cfg-more">
-              <summary>Account on the server</summary>
-            <p class="card-sub cfg-intro">Only for a server that gave you a username. Without one, the hotspot logs in by itself.</p>
-            <div class="form-grid">
-              <label class="field">
-                <span>Username</span>
-                <input type="text" id="cfg-telemetry-user" class="mono" autocomplete="off">
-              </label>
-              <label class="field">
-                <span>Password</span>
-                <input type="password" id="cfg-telemetry-pass" class="mono" autocomplete="new-password">
-              </label>
-            </div>
-            </details>
-          </fieldset>
-
-          <fieldset class="card cfg-section cfg-span-full" data-sec="remote">
-            <legend>Remote management</legend>
-            <p class="card-sub cfg-intro">Lets you manage this hotspot from a MonsDVM remote console, wherever you are. Whoever has the pairing code can change the frequency, networks and other settings, switch profiles and restart the hotspot. They cannot change the login, Wi-Fi, the modem firmware or this page.</p>
-            <div class="check-row">
-              <label class="check-field"><input type="checkbox" id="cfg-remote-enable"> <span>Allow remote management</span></label>
-              <span class="card-sub link-state" role="status"><span class="dot dot-muted" id="remote-dot"></span> <span id="remote-state">—</span></span>
-            </div>
-            <div class="form-grid link-server">
-              <label class="field span-2">
-                <span>Server</span>
-                <input type="text" id="cfg-remote-server" class="mono" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="wss://">
-                <small class="hint" id="remote-server-hint"></small>
-              </label>
-            </div>
-            <div class="alert-banner alert-warn" id="remote-plain" hidden>An address with mqtt:// is not encrypted: the server login can be read on the way. Remote commands and answers are always encrypted.</div>
-            <div class="link-code">
-              <strong>Pairing code</strong>
-              <p class="card-sub" id="remote-code-none">Made when you turn on remote management and save.</p>
-              <div id="remote-code-box" hidden>
-                <code class="link-code-text mono" id="remote-code"></code>
-                <div class="link-code-actions">
-                  <button type="button" class="btn btn-secondary btn-sm" id="remote-code-show">Show</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="remote-code-copy">Copy</button>
-                  <button type="button" class="btn btn-danger btn-sm" id="remote-code-new">Make a new code</button>
-                </div>
-                <small class="hint">Enter it in the console. Keep it secret, like a password.</small>
-              </div>
-            </div>
-            <details class="cfg-more">
-              <summary>Account on the server</summary>
-            <p class="card-sub cfg-intro">Only for a server that gave you a username. Without one, the hotspot logs in by itself.</p>
-            <div class="form-grid">
-              <label class="field">
-                <span>Username</span>
-                <input type="text" id="cfg-remote-user" class="mono" autocomplete="off">
-              </label>
-              <label class="field">
-                <span>Password</span>
-                <input type="password" id="cfg-remote-pass" class="mono" autocomplete="new-password">
-              </label>
-            </div>
-            </details>
           </fieldset>
         </div>
       </form>
@@ -1266,34 +1166,6 @@
         </div>
       </article>
       </div>
-      <div class="subpanel" data-sec="advanced">
-        <article class="card">
-          <div class="card-header">
-            <div>
-              <h2>Advanced configuration</h2>
-              <p class="card-sub">Every setting, including talkgroup rewrite rules. Passwords show as ********; leave them that way to keep them.</p>
-              <p class="card-sub cfg-profile">Profile: <strong data-profile-name></strong></p>
-            </div>
-          </div>
-          <div class="adv-toolbar">
-            <label class="field">
-              <span>Section</span>
-              <select id="adv-section"></select>
-            </label>
-            <div class="config-bar-actions">
-              <button type="button" class="btn btn-secondary" id="adv-reload-btn">Discard changes</button>
-              <button type="button" class="btn btn-secondary" id="adv-format-btn">Check and format</button>
-              <button type="button" class="btn btn-primary" id="adv-save-btn">Save &amp; Apply</button>
-            </div>
-          </div>
-          <div class="adv-feedback save-feedback" id="adv-feedback" role="status" aria-live="polite"></div>
-          <textarea id="adv-editor" class="adv-editor mono" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Configuration as JSON"></textarea>
-          <details class="cfg-more">
-            <summary>How rewrite rules work</summary>
-            <p class="card-sub">Each network has four lists: <code>tg_rewrites</code>, <code>pc_rewrites</code>, <code>type_rewrites</code> (talkgroup to private call) and <code>src_rewrites</code>. A rule maps <code>range</code> consecutive IDs from <code>from_slot</code>/<code>from_id</code> to <code>to_slot</code>/<code>to_id</code>. The first match wins. <code>pass_all_tg</code> and <code>pass_all_pc</code> list the time slots that send everything else to the network unchanged.</p>
-          </details>
-        </article>
-      </div>
     </section>
 
     <!-- ==================== SYSTEM ==================== -->
@@ -1303,6 +1175,7 @@
         <button type="button" class="subnav-btn" data-goto="system/maintenance">Maintenance</button>
         <button type="button" class="subnav-btn" data-goto="system/firmware">Firmware</button>
         <button type="button" class="subnav-btn" data-goto="system/updates">Updates</button>
+        <button type="button" class="subnav-btn" data-goto="system/remote">Telemetry &amp; remote</button>
       </nav>
       <div class="subpanel" id="panel-updates" data-sec="updates">
         <div class="alert-banner alert-warn update-reload" id="upd-reload" hidden>
@@ -1327,7 +1200,7 @@
               <button type="button" class="btn btn-secondary" id="upd-check">Check now</button>
             </div>
             <p class="card-sub" id="upd-how">New versions are announced to this hotspot once, when they are released. It does not ask for them by itself.</p>
-            <div class="alert-banner alert-warn" id="upd-deaf" hidden>This hotspot gets no announcements of new versions, because telemetry and remote management are both off or have no server. Turn one of them on in <button type="button" class="link-btn" data-goto="settings/remote">Settings → Telemetry &amp; remote</button>, or press Check now from time to time: that still works.</div>
+            <div class="alert-banner alert-warn" id="upd-deaf" hidden>This hotspot gets no announcements of new versions, because telemetry and remote management are both off or have no server. Turn one of them on in <button type="button" class="link-btn" data-goto="system/remote">System → Telemetry &amp; remote</button>, or press Check now from time to time: that still works.</div>
             <div class="alert-banner" id="upd-result" role="status" hidden></div>
             <div class="alert-banner" id="upd-error" role="status" hidden></div>
             <div class="admin-action-item update-new" id="upd-available" hidden>
@@ -1370,27 +1243,85 @@
           </div>
         </form>
       </div>
+      <div class="subpanel" id="panel-remote" data-sec="remote">
+        <article class="card">
+          <label class="mode-head">
+            <span class="mode-name">Telemetry</span>
+            <span class="switch"><input type="checkbox" role="switch" id="cfg-telemetry-enable" disabled></span>
+          </label>
+          <p class="card-sub link-state" role="status"><span class="dot dot-muted" id="telemetry-dot"></span> <span id="telemetry-state">—</span></p>
+          <p class="card-sub">Sends usage statistics every 15 minutes, which help to improve MonsDVM: your callsign, its version, the Pi and modem models, temperature, memory, which modes and kinds of networks are in use, and how many calls, warnings and errors there were. An ID calculated from the Pi's serial number tells hotspots apart; the serial number itself is not sent. The callsign tells whose hotspot it is. Your DMR ID, name, location, frequencies, addresses, passwords and who talked are never sent, but in many countries a name and address can be looked up with the callsign.</p>
+          <details class="cfg-more">
+            <summary>Show what is sent</summary>
+            <p class="card-sub cfg-intro" id="telemetry-where"></p>
+            <pre class="link-preview mono" id="telemetry-preview" tabindex="0"></pre>
+          </details>
+        </article>
+        <article class="card">
+          <label class="mode-head">
+            <span class="mode-name">Remote management</span>
+            <span class="switch"><input type="checkbox" role="switch" id="cfg-remote-enable" disabled></span>
+          </label>
+          <p class="card-sub link-state" role="status"><span class="dot dot-muted" id="remote-dot"></span> <span id="remote-state">—</span></p>
+          <p class="card-sub">Lets you manage this hotspot from a MonsDVM remote console, wherever you are. Whoever has the pairing code can change the frequency, modes, networks and other settings, switch profiles and restart the hotspot. They cannot change the login, Wi-Fi, the modem firmware or this page.</p>
+          <div class="link-code">
+            <strong>Pairing code</strong>
+            <p class="card-sub" id="remote-code-none">Made when you turn on remote management.</p>
+            <div id="remote-code-box" hidden>
+              <code class="link-code-text mono" id="remote-code"></code>
+              <div class="link-code-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="remote-code-show">Show</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="remote-code-copy">Copy</button>
+                <button type="button" class="btn btn-danger btn-sm" id="remote-code-new">Make a new code</button>
+              </div>
+              <small class="hint">Enter it in the console. Keep it secret, like a password.</small>
+            </div>
+          </div>
+        </article>
+      </div>
       <div class="subpanel" data-sec="maintenance logs">
-        <article class="card admin-card" data-sec="maintenance">
+        <article class="card admin-card" id="panel-lists" data-sec="maintenance">
           <div class="card-header">
-            <h2>Maintenance &amp; Power</h2>
-            <span class="card-sub">Protected actions confirm before executing</span>
+            <div>
+              <h2>Lists</h2>
+              <p class="card-sub">They update by themselves once a week. For the callsigns, you can choose another interval in <button type="button" class="link-btn" data-goto="settings/general">Settings → General</button>.</p>
+            </div>
           </div>
           <div class="admin-actions">
             <div class="admin-action-item">
-              <div>
-                <strong>DMR ID Database</strong>
-                <p class="card-sub">Download latest RadioID <code class="mono">DMRIds.dat</code> (<span id="admin-dmrid-count">—</span> entries loaded)</p>
+              <div class="list-info">
+                <strong>Callsigns and names (DMR IDs)</strong>
+                <p class="card-sub"><span id="lists-dmr-state">—</span></p>
+                <span class="save-feedback" id="lists-dmr-feedback" role="status"></span>
               </div>
-              <button type="button" class="btn btn-primary" id="btn-update-dmrids">Update DMR IDs</button>
+              <button type="button" class="btn btn-secondary" id="lists-dmr-btn" aria-label="Update: Callsigns and names (DMR IDs)">Update</button>
             </div>
             <div class="admin-action-item">
-              <div>
-                <strong>Talkgroup lists</strong>
-                <p class="card-sub">Names of the talkgroups of your enabled networks (<span id="admin-tg-count">—</span>). They update by themselves every 7 days.</p>
+              <div class="list-info">
+                <strong>Talkgroup names</strong>
+                <p class="card-sub"><span id="lists-tg-state">—</span></p>
+                <span class="save-feedback" id="lists-tg-feedback" role="status"></span>
               </div>
-              <button type="button" class="btn btn-primary" id="btn-update-tgs">Update talkgroups</button>
+              <button type="button" class="btn btn-secondary" id="lists-tg-btn" aria-label="Update: Talkgroup names">Update</button>
             </div>
+            <div class="admin-action-item">
+              <div class="list-info">
+                <strong>Reflectors and servers</strong>
+                <p class="card-sub">For the modes and networks that are on</p>
+                <ul class="list-states" id="lists-hosts"></ul>
+                <span class="save-feedback" id="lists-hosts-feedback" role="status"></span>
+              </div>
+              <button type="button" class="btn btn-secondary" id="lists-hosts-btn" aria-label="Update: Reflectors and servers">Update</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="card admin-card" data-sec="maintenance">
+          <div class="card-header">
+            <h2>Restart and power</h2>
+            <span class="card-sub">You are asked before anything happens</span>
+          </div>
+          <div class="admin-actions">
             <div class="admin-action-item">
               <div>
                 <strong>Restart MonsDVM Engine</strong>
@@ -1559,6 +1490,35 @@
     </form>
   </dialog>
 
+  <!-- Every setting as JSON (General → Advanced) -->
+  <dialog id="adv-dialog" class="modal-dialog adv-dialog" aria-labelledby="adv-title" aria-describedby="adv-about">
+    <div class="modal-box">
+      <div class="adv-head">
+        <h3 id="adv-title">Advanced settings</h3>
+        <button type="button" class="btn btn-secondary btn-sm" id="adv-close-btn">Close</button>
+      </div>
+      <p class="card-sub" id="adv-about">Every setting, including the rewrite rules. Passwords show as ********; leave them that way to keep them.</p>
+      <p class="card-sub cfg-profile">Profile: <strong data-profile-name></strong></p>
+      <div class="adv-toolbar">
+        <label class="field">
+          <span>Section</span>
+          <select id="adv-section" autofocus></select>
+        </label>
+        <div class="config-bar-actions">
+          <button type="button" class="btn btn-secondary" id="adv-reload-btn">Discard changes</button>
+          <button type="button" class="btn btn-secondary" id="adv-format-btn">Check and format</button>
+          <button type="button" class="btn btn-primary" id="adv-save-btn">Save &amp; Apply</button>
+        </div>
+      </div>
+      <div class="adv-feedback save-feedback" id="adv-feedback" role="status" aria-live="polite"></div>
+      <textarea id="adv-editor" class="adv-editor mono" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Configuration as JSON"></textarea>
+      <details class="cfg-more">
+        <summary>How rewrite rules work</summary>
+        <p class="card-sub">Each network has four lists: <code>tg_rewrites</code>, <code>pc_rewrites</code>, <code>type_rewrites</code> (talkgroup to private call) and <code>src_rewrites</code>. A rule maps <code>range</code> consecutive IDs from <code>from_slot</code>/<code>from_id</code> to <code>to_slot</code>/<code>to_id</code>. The first match wins. <code>pass_all_tg</code> and <code>pass_all_pc</code> list the time slots that send everything else to the network unchanged.</p>
+      </details>
+    </div>
+  </dialog>
+
   <!-- Calibration with a radio (calibrate.js) -->
   <dialog id="cal-dialog" class="modal-dialog cal-dialog" aria-labelledby="cal-title">
     <div class="modal-box">
@@ -1578,6 +1538,7 @@
 
   <script src="/static/modes.js" defer></script>
   <script src="/static/remote.js" defer></script>
+  <script src="/static/lists.js" defer></script>
   <script src="/static/profiles.js" defer></script>
   <script src="/static/updates.js" defer></script>
   <script src="/static/calibrate.js" defer></script>

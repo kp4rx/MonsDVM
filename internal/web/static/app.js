@@ -109,8 +109,8 @@
   // ==================== TABS ====================
   // A location is "tab" or "tab/section". The first section is the default.
   const SECTIONS = {
-    settings: ["station", "radio", "networks", "modes", "wifi", "display", "general", "remote", "advanced", "profiles"],
-    system: ["logs", "maintenance", "firmware", "updates"],
+    settings: ["station", "radio", "modes", "wifi", "general", "profiles"],
+    system: ["logs", "maintenance", "firmware", "updates", "remote"],
   };
   // Addresses used by earlier versions.
   const OLD_LOCATIONS = {
@@ -118,9 +118,14 @@
     config: "settings/station",
     flasher: "system/firmware",
     logs: "system/logs",
+    "settings/networks": "settings/modes",
+    "settings/display": "settings/radio",
+    "settings/remote": "system/remote",
+    "settings/advanced": "settings/general", // and opens the editor
   };
 
   function goTo(location, updateHash = true) {
+    if (OLD_LOCATIONS[location]) updateHash = true;
     let [tab, section] = (OLD_LOCATIONS[location] || location).split("/");
     const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
     if (!tabs.some((t) => t.dataset.tab === tab)) tab = "dashboard";
@@ -168,18 +173,18 @@
         }
       } else if (section === "profiles") {
         MonsProfiles.load();
-      } else if (section === "advanced") {
-        openAdvanced();
       } else if (!state.configLoaded) {
         loadConfig();
       } else if (section === "modes") {
         MonsModes.open();
       }
-      if (section === "remote") MonsRemote.open();
+      if (location === "settings/advanced" && !isHome) showAdvanced();
     }
     if (tab === "system") {
       if (section === "firmware") loadFlasherStatus();
       if (section === "updates") MonsUpdates.open();
+      if (section === "remote") MonsRemote.open();
+      if (section === "maintenance") MonsLists.open();
       if (section === "logs" && state.logs.length === 0) loadLogs();
     }
   }
@@ -423,9 +428,7 @@
 
     const dmrCount = sys.dmr_id_count != null ? sys.dmr_id_count.toLocaleString() : "—";
     $("dmrid-count-badge").textContent = `DMR IDs: ${dmrCount}`;
-    $("admin-dmrid-count").textContent = dmrCount;
-    const tgWhen = sys.tg_updated ? `, updated ${new Date(sys.tg_updated).toLocaleDateString()}` : "";
-    $("admin-tg-count").textContent = `${(sys.tg_count || 0).toLocaleString()} loaded${tgWhen}`;
+    MonsLists.onStatus(sys);
 
     const oledName = sys.oled_type === 6 ? '128×64 SH1106 1.3"' : '128×64 SSD1306 0.96"';
     $("oled-model").textContent = sys.oled_enabled === false ? `${oledName} (virtual)` : oledName;
@@ -635,7 +638,7 @@
     if (items.length === 0) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
-      empty.textContent = "No DMR networks configured. Add one in Settings → Networks.";
+      empty.textContent = "No DMR networks configured. Add one in Settings → Modes.";
       list.replaceChildren(empty);
       return;
     }
@@ -938,7 +941,6 @@
         apiJSON("/api/network-presets").catch(() => []),
       ]);
       state.netPresets = nets;
-      $("cfg-add-net-type").replaceChildren(...nets.map((p) => new Option(p.label, p.id)));
       state.config = cfg;
       state.configLoaded = true;
       MonsProfiles.renderFormName();
@@ -1145,7 +1147,6 @@
     const d = cfg.dmr || {};
     const o = cfg.oled || {};
     const w = cfg.web || {};
-    const wf = cfg.wifi || {};
     const fl = cfg.flasher || {};
     const l = cfg.log || {};
 
@@ -1170,9 +1171,6 @@
     $("cfg-modem-txdelay").value = m.tx_delay ?? 100;
     const beacon = cfg.beacon || {};
     $("cfg-beacon-enable").checked = Boolean(beacon.enable);
-    const every = $("cfg-beacon-minutes"), minutes = String(beacon.minutes || 10);
-    if (![...every.options].some((o) => o.value === minutes)) every.add(new Option(`${minutes} minutes`, minutes));
-    every.value = minutes;
     $("cfg-modem-rxoffset").value = m.rx_offset ?? 0;
     $("cfg-modem-txoffset").value = m.tx_offset ?? 0;
     $("cfg-modem-dmrdelay").value = m.dmr_delay ?? 0;
@@ -1222,11 +1220,8 @@
     $("cfg-screen-saver").value = String((cfg.screen && cfg.screen.screensaver_minutes) || 0);
     $("cfg-web-addr").value = w.listen_addr || ":8080";
     $("cfg-web-pass").value = "";
-    $("cfg-web-bmkey").value = w.brandmeister_api_key || "";
     $("cfg-log-level").value = l.level || "info";
 
-    $("cfg-wifi-iface").value = wf.interface || "wlan0";
-    $("cfg-wifi-conf").value = wf.conf_path || "/etc/wpa_supplicant/wpa_supplicant.conf";
     $("cfg-flasher-path").value = fl.stm32flash_path || "";
     $("cfg-flasher-boot0").value = fl.boot0_pin ?? 20;
     $("cfg-flasher-reset").value = fl.reset_pin ?? 21;
@@ -1234,17 +1229,50 @@
 
     renderNetworkEditor(cfg.networks || []);
     MonsModes.render(cfg, apiJSON);
-    MonsRemote.render(cfg, { api: apiJSON, toast: showToast, confirmModal });
     if (state.activeTab === "settings" && state.sections.settings === "modes") MonsModes.open();
   }
 
   function renderNetworkEditor(networks) {
-    const container = $("cfg-networks-editor");
-    container.replaceChildren();
-    networks.forEach((net, idx) => {
-      container.appendChild(buildNetworkEditorCard(net, idx));
+    // The first network of each known kind is always there and can only be turned
+    // off, so nobody has to look for it again. Kinds that the settings do not have
+    // yet come from the presets, and are saved once they were touched.
+    const known = new Set();
+    const cards = networks.map((net) => {
+      const kind = serverListOf(net);
+      const first = Boolean(kind) && !known.has(kind);
+      known.add(kind);
+      return buildNetworkEditorCard(net, first ? kind : "");
     });
+    for (const p of state.netPresets) {
+      const kind = serverListOf(p.network);
+      if (!kind || known.has(kind)) continue;
+      known.add(kind);
+      const card = buildNetworkEditorCard(structuredClone(p.network), kind);
+      card.isUnused = true;
+      cards.push(card);
+    }
+    $("cfg-networks-editor").replaceChildren(...cards);
+    showPrefixClashes();
   }
+
+  // Two networks with the same prefix: only the first gets the calls.
+  function showPrefixClashes() {
+    const seen = new Map();
+    for (const card of document.querySelectorAll("#cfg-networks-editor .cfg-net-card")) {
+      const note = card.querySelector(".cfg-net-clash");
+      const other = card.netPrefix && card.querySelector(".net-f-enabled").checked ? seen.get(card.netPrefix) : null;
+      note.hidden = !other;
+      if (other) note.textContent = `${other} has the same prefix, so your calls go there. Change the rewrite rules of one of them in General → Advanced.`;
+      else if (card.netPrefix && card.querySelector(".net-f-enabled").checked) seen.set(card.netPrefix, card.netTitle());
+    }
+  }
+
+  const NETWORK_KINDS = {
+    bm: { label: "BrandMeister", password: "The hotspot password from your BrandMeister account" },
+    tgif: { label: "TGIF", password: "The hotspot security key from your TGIF account" },
+    freedmr: { label: "FreeDMR" },
+    systemx: { label: "SystemX" },
+  };
 
   // Works out what to dial for a network from its rewrite rules.
   function dialInfo(net) {
@@ -1271,7 +1299,7 @@
     const only = rules.map((r) => (r.range > 1 ? `${r.from_id}–${r.from_id + r.range - 1}` : `${r.from_id}`));
     return only.length
       ? { label: "Fixed talkgroups", text: `Only these reach this network: TG ${[...new Set(only)].join(", ")}.`, shortcuts }
-      : { label: "No talkgroups", text: "Nothing you dial reaches this network. Add rewrite rules in Advanced.", shortcuts };
+      : { label: "No talkgroups", text: "Nothing you dial reaches this network. Add rewrite rules in General → Advanced.", shortcuts };
   }
 
   // Which server list fits a network, "" for none.
@@ -1357,7 +1385,9 @@
     loadServers(list, show);
   }
 
-  function buildNetworkEditorCard(net) {
+  let netCards = 0; // for their IDs
+  // kind is set for the networks that are always there, see renderNetworkEditor.
+  function buildNetworkEditorCard(net, kind = "") {
     const el = (tag, cls, text) => {
       const n = document.createElement(tag);
       if (cls) n.className = cls;
@@ -1367,24 +1397,41 @@
     const card = el("div", "cfg-net-card");
     // Settings without a field here (rewrite rules, pass-all) are kept as they are.
     card.netConfig = net;
+    card.addEventListener("input", () => { card.isUnused = false; });
+    const known = NETWORK_KINDS[kind];
+    const title = el("span", "mode-name", known ? known.label : net.name || "New network");
+    card.netTitle = () => title.textContent;
 
-    const head = el("div", "cfg-net-head");
-    const enLabel = el("label", "check-field");
-    const enChk = el("input", "net-f-enabled");
-    enChk.type = "checkbox";
-    enChk.checked = Boolean(net.enabled);
-    const enText = el("strong", "", net.name || "New network");
-    enLabel.append(enChk, enText);
     const dial = dialInfo(net);
-    const right = el("div", "cfg-net-head-right");
-    const rmBtn = el("button", "btn btn-danger btn-sm", "Remove");
-    rmBtn.type = "button";
-    rmBtn.addEventListener("click", () => { card.remove(); setConfigDirty(true); });
-    right.append(el("span", "pill pill-mode mono", dial.label), rmBtn);
-    head.append(enLabel, right);
+    card.netPrefix = dial.example ? dial.label : "";
+    const head = el("div", "cfg-net-head");
+    const enLabel = el("label", "mode-head");
+    const sw = el("span", "switch");
+    const enChk = el("input", "net-f-enabled");
+    enChk.id = enLabel.htmlFor = `net-on-${++netCards}`;
+    enChk.type = "checkbox";
+    enChk.setAttribute("role", "switch");
+    enChk.checked = Boolean(net.enabled);
+    sw.append(enChk);
+    const pill = el("span", "pill pill-mode mono", dial.label);
+    enLabel.append(title, pill);
+    head.append(enLabel, sw);
+    if (!known) {
+      const rmBtn = el("button", "btn btn-danger btn-sm", "Remove");
+      rmBtn.type = "button";
+      rmBtn.addEventListener("click", () => {
+        card.remove();
+        setConfigDirty(true);
+        showPrefixClashes();
+        $("cfg-add-net-btn").focus();
+      });
+      sw.before(rmBtn);
+    }
 
     const help = el("p", "cfg-net-dial", dial.text);
     if (dial.shortcuts.length) help.append(` Shortcut: ${dial.shortcuts.join(", ")}.`);
+    const clash = el("p", "cfg-net-clash alert-banner alert-warn");
+    clash.hidden = true;
 
     const hide = el("label", "check-field cfg-net-hide");
     const hideChk = el("input", "net-f-hideprefix");
@@ -1393,26 +1440,30 @@
     hide.append(hideChk, el("span", "", `Hide prefix on the displays: TG 91 instead of ${dial.example}. You still dial it.`));
     hide.hidden = !dial.example;
 
-    const addField = (parent, label, cls, type, val, extra = {}) => {
+    const addField = (parent, label, cls, type, val, extra = {}, hint = "") => {
       const f = el("label", "field");
       const inp = el("input", `${cls} mono`);
       inp.type = type;
       inp.value = val ?? "";
       Object.entries(extra).forEach(([k, v]) => { inp[k] = v; });
-      if (cls === "net-f-name") {
-        inp.addEventListener("input", () => { enText.textContent = inp.value || "Unnamed network"; });
-      }
       f.append(el("span", "", label), inp);
+      if (hint) f.append(el("small", "hint", hint));
       parent.appendChild(f);
+      return inp;
     };
     const grid = el("div", "cfg-net-grid");
-    addField(grid, "Name", "net-f-name", "text", net.name || "", { required: true });
-    addField(grid, "Server", "net-f-address", "text", net.address || "", { placeholder: "e.g. 3102.master.brandmeister.network" });
-    addField(grid, "Port", "net-f-port", "number", net.port || 62031, { min: 1, max: 65535 });
-    addField(grid, "Password", "net-f-password", "password", net.password || "", { autocomplete: "new-password" });
-
     const more = el("details", "cfg-more");
     const moreGrid = el("div", "cfg-net-grid");
+    const name = addField(known ? moreGrid : grid, known ? "Name on the displays" : "Name", "net-f-name", "text", net.name || "", { required: true });
+    if (!known) name.addEventListener("input", () => { title.textContent = name.value || "Unnamed network"; });
+    addField(grid, "Server", "net-f-address", "text", net.address || "", { placeholder: "e.g. dmr.example.com" });
+    addField(grid, "Port", "net-f-port", "number", net.port || 62031, { min: 1, max: 65535 });
+    addField(grid, "Password", "net-f-password", "password", net.password || "", { autocomplete: "new-password" }, known && known.password);
+    if (kind === "bm") {
+      addField(grid, "API key", "net-f-bmkey", "password", (state.config && state.config.web || {}).brandmeister_api_key, { autocomplete: "off" },
+        "From your BrandMeister profile. Needed to change static talkgroups under Self-Care");
+    }
+
     addField(moreGrid, "Different DMR ID", "net-f-id", "number", net.id || "", { placeholder: "Use hotspot ID" });
     addField(moreGrid, "Local port (0 = auto)", "net-f-localport", "number", net.local_port || 0, { min: 0, max: 65535 });
     addField(moreGrid, "Options", "net-f-options", "text", net.options || "", { placeholder: "Optional" });
@@ -1430,17 +1481,29 @@
     mkChk("Debug", "net-f-debug", net.debug);
     more.append(el("summary", "", "More options"), moreGrid, flags);
 
-    card.append(head, help, hide, grid, more);
+    const body = el("div", "cfg-net-body");
+    body.append(help, clash, hide, grid, more);
+    card.append(head, body);
+    // The server lists are only loaded for networks that are on.
     const list = serverListOf(net);
-    if (list) addServerChoice(card, net, list);
+    let listed = false;
+    const show = () => {
+      body.hidden = pill.hidden = !enChk.checked;
+      if (enChk.checked && list && !listed) {
+        listed = true;
+        addServerChoice(card, net, list);
+      }
+    };
+    enChk.addEventListener("change", () => { show(); showPrefixClashes(); });
+    show();
     return card;
   }
 
   function collectConfigForm() {
     const base = state.config ? JSON.parse(JSON.stringify(state.config)) : {};
     const num = (id, def = 0) => {
-      const v = Number($(id).value);
-      return Number.isFinite(v) ? v : def;
+      const v = $(id).value.trim();
+      return v !== "" && Number.isFinite(Number(v)) ? Number(v) : def;
     };
     const intVal = (id, def = 0) => Math.round(num(id, def));
     const parseAddr = (s) => {
@@ -1448,13 +1511,15 @@
       return Number.isFinite(n) && n > 0 && n <= 127 ? n : 0x3c;
     };
 
-    const networks = Array.from(document.querySelectorAll("#cfg-networks-editor .cfg-net-card")).map((card) => {
+    const bmKey = document.querySelector("#cfg-networks-editor .net-f-bmkey");
+    const networks = Array.from(document.querySelectorAll("#cfg-networks-editor .cfg-net-card")).filter((card) => !card.isUnused).map((card) => {
       const getVal = (sel) => card.querySelector(sel).value;
       const getChk = (sel) => card.querySelector(sel).checked;
       return {
         ...card.netConfig,
         name: getVal(".net-f-name").trim(),
-        enabled: getChk(".net-f-enabled"),
+        // Without a server it cannot work. checkConfigForm asks for one while DMR is on.
+        enabled: getChk(".net-f-enabled") && getVal(".net-f-address").trim() !== "",
         address: getVal(".net-f-address").trim(),
         port: parseInt(getVal(".net-f-port"), 10) || 62031,
         local_port: parseInt(getVal(".net-f-localport"), 10) || 0,
@@ -1492,7 +1557,6 @@
       beacon: {
         ...(base.beacon || {}),
         enable: $("cfg-beacon-enable").checked,
-        minutes: intVal("cfg-beacon-minutes", 10),
       },
       modem: {
         ...(base.modem || {}),
@@ -1558,12 +1622,7 @@
         enable: true,
         listen_addr: $("cfg-web-addr").value.trim() || ":8080",
         password: $("cfg-web-pass").value,
-        brandmeister_api_key: $("cfg-web-bmkey").value.trim(),
-      },
-      wifi: {
-        ...(base.wifi || {}),
-        interface: $("cfg-wifi-iface").value.trim() || "wlan0",
-        conf_path: $("cfg-wifi-conf").value.trim() || "/etc/wpa_supplicant/wpa_supplicant.conf",
+        brandmeister_api_key: bmKey ? bmKey.value.trim() : (base.web || {}).brandmeister_api_key,
       },
       flasher: {
         ...(base.flasher || {}),
@@ -1572,12 +1631,34 @@
         reset_pin: intVal("cfg-flasher-reset", 21),
         auto_swap_polarity: $("cfg-flasher-autoswap").checked,
       },
-      ...MonsRemote.collect(base),
       log: {
         ...(base.log || {}),
         level: $("cfg-log-level").value || "info",
       },
     };
+  }
+
+  // Finds what the hotspot would refuse, where the field can be shown. Returns true
+  // if there is nothing.
+  function checkConfigForm() {
+    const fail = (section, field, text) => {
+      goTo(`settings/${section}`);
+      $("cfg-feedback").textContent = `Not saved: ${text}`;
+      $("cfg-feedback").className = "save-feedback err";
+      field.focus();
+      return false;
+    };
+    const nxdn = $("cfg-nxdn-id");
+    if (Number(nxdn.value) > 65535) return fail("station", nxdn, "an NXDN ID is at most 65535");
+    if (!$("cfg-callsign").value.trim()) return fail("station", $("cfg-callsign"), "enter your callsign");
+    if (!$("cfg-dmr-enable").checked) return true;
+    for (const card of document.querySelectorAll("#cfg-networks-editor .cfg-net-card")) {
+      const address = card.querySelector(".net-f-address");
+      if (!card.querySelector(".net-f-enabled").checked || address.value.trim()) continue;
+      const choice = card.querySelector(".net-f-server");
+      return fail("modes", choice && choice.value !== "other" ? choice : address, `choose a server for ${card.netTitle()}`);
+    }
+    return true;
   }
 
   function initConfigHandlers() {
@@ -1604,20 +1685,19 @@
     if (applyBtn) applyBtn.addEventListener("click", applySelectedHardware);
 
     const form = $("config-form");
-    ["input", "change"].forEach((ev) => form.addEventListener(ev, (e) => {
-      if (e.target.id !== "cfg-add-net-type") setConfigDirty(true);
-    }));
+    ["input", "change"].forEach((ev) => form.addEventListener(ev, () => setConfigDirty(true)));
 
     $("cfg-add-net-btn").addEventListener("click", () => {
-      const preset = state.netPresets.find((p) => p.id === $("cfg-add-net-type").value);
+      const preset = state.netPresets.find((p) => p.id === "other");
       if (!preset) return;
-      const net = structuredClone(preset.network);
+      const net = { ...structuredClone(preset.network), name: "My network", enabled: true };
       const taken = new Set(Array.from(document.querySelectorAll(".net-f-name"), (i) => i.value.trim().toLowerCase()));
-      for (let n = 2; taken.has(net.name.toLowerCase()); n++) net.name = `${preset.network.name}_${n}`;
+      for (let n = 2; taken.has(net.name.toLowerCase()); n++) net.name = `My network ${n}`;
       const card = buildNetworkEditorCard(net);
       $("cfg-networks-editor").appendChild(card);
       setConfigDirty(true);
-      card.querySelector(net.address ? ".net-f-password" : ".net-f-server, .net-f-address").focus();
+      showPrefixClashes();
+      card.querySelector(".net-f-name").select();
     });
 
     form.addEventListener("submit", async (e) => {
@@ -1626,6 +1706,7 @@
         $("cfg-feedback").textContent = "The settings are not loaded yet. Press Reload.";
         return;
       }
+      if (!checkConfigForm()) return;
       await saveConfig(collectConfigForm(), $("cfg-save-btn"), $("cfg-feedback"));
     });
     initAdvanced();
@@ -1646,8 +1727,8 @@
     state.advConfig = null;
     state.advText = $("adv-editor").value = "";
     const open = state.activeTab === "settings" ? state.sections.settings : "";
-    if (open === "advanced") await openAdvanced(true);
-    else if (open && open !== "wifi" && open !== "profiles") await loadConfig();
+    if (open && open !== "wifi" && open !== "profiles") await loadConfig();
+    if ($("adv-dialog").open) await openAdvanced(true);
     if (state.activeTab === "selfcare") {
       loadBMProfile();
       loadTGIFSession();
@@ -1672,15 +1753,27 @@
     });
   }
 
+  // The settings forms send the whole configuration, so they must know what was
+  // changed elsewhere. change(config) makes the change.
+  function savedElsewhere(change) {
+    const editing = Boolean(state.advConfig && advChanged());
+    for (const c of [state.config, state.advConfig]) if (c) change(c);
+    if (state.advConfig && !editing) showAdvancedSection();
+  }
+
+  function initLinks() {
+    MonsLists.init({ api: apiJSON, refreshStatus });
+    MonsRemote.init({
+      api: apiJSON, toast: showToast, confirmModal,
+      saved: (part, on) => savedElsewhere((c) => { c[part] = { ...c[part], enable: on }; }),
+    });
+  }
+
   function initUpdates() {
     MonsUpdates.init({
       api: apiJSON, toast: showToast, confirm: confirmModal, isHome,
       unsaved: () => state.cfgDirty || Boolean(state.advConfig && advChanged()) || MonsUpdates.unsaved(),
-      // The settings forms send the whole configuration, so they must know.
-      settingsSaved: (s) => {
-        for (const c of [state.config, state.advConfig]) if (c) c.update = { ...c.update, ...s };
-        if (state.advConfig && !advChanged()) showAdvancedSection();
-      },
+      settingsSaved: (s) => savedElsewhere((c) => { c.update = { ...c.update, ...s }; }),
     });
   }
 
@@ -1737,10 +1830,36 @@
     $("adv-editor").scrollTop = 0;
   }
 
+  // What nobody can change here is not shown. The hotspot keeps its own values.
+  function editable(cfg) {
+    const c = structuredClone(cfg);
+    for (const part of ["telemetry", "remote"]) {
+      for (const k of ["server", "username", "password", "key"]) if (c[part]) delete c[part][k];
+    }
+    if (c.update) delete c.update.server;
+    return c;
+  }
+
+  function showAdvanced() {
+    if (!$("adv-dialog").open) $("adv-dialog").showModal();
+    openAdvanced();
+  }
+
+  async function closeAdvanced() {
+    if (state.advConfig && advChanged() && !await confirmModal({
+      title: "Close without saving?",
+      message: "The changes in the advanced editor have not been saved.",
+      confirmLabel: "Discard changes",
+    })) return;
+    state.advConfig = null;
+    state.advText = $("adv-editor").value = "";
+    $("adv-dialog").close();
+  }
+
   async function openAdvanced(discard = false) {
     if (!discard && state.advConfig && advChanged()) return; // keep edits in progress
     try {
-      state.advConfig = await apiJSON("/api/config?redact=1");
+      state.advConfig = editable(await apiJSON("/api/config?redact=1"));
     } catch (err) {
       advFeedback(`Could not load: ${err.message}`, "err");
       return;
@@ -1773,6 +1892,21 @@
 
   function initAdvanced() {
     const sel = $("adv-section");
+    $("adv-open-btn").addEventListener("click", showAdvanced);
+    $("adv-close-btn").addEventListener("click", closeAdvanced);
+    // Browsers let "cancel" be stopped only once, and may close both dialogs then.
+    // So the Escape key is caught before.
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !$("adv-dialog").open) return;
+      e.preventDefault();
+      if ($("confirm-dialog").open) $("confirm-dialog").close("cancel");
+      else closeAdvanced();
+    });
+    $("adv-dialog").addEventListener("cancel", (e) => { // the back button of a phone
+      if (e.target !== $("adv-dialog")) return;
+      e.preventDefault();
+      closeAdvanced();
+    });
     sel.addEventListener("change", async () => {
       const next = sel.value;
       if (advChanged()) {
@@ -1811,7 +1945,7 @@
       const key = sel.value;
       const payload = key ? { ...state.advConfig, [key]: value } : value;
       if (await saveConfig(payload, btn, $("adv-feedback"), true)) {
-        state.advConfig = structuredClone(state.config);
+        state.advConfig = editable(state.config);
         showAdvancedSection();
       }
     });
@@ -1905,38 +2039,6 @@
     $("btn-log-clear").addEventListener("click", () => {
       state.logs = [];
       renderLogs();
-    });
-
-    $("btn-update-dmrids").addEventListener("click", async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = "Updating…";
-      try {
-        const res = await apiJSON("/api/dmrids/update", { method: "POST" });
-        showToast(`DMR IDs updated (${(res.count || 0).toLocaleString()} entries)`, "ok");
-        refreshStatus();
-      } catch (err) {
-        showToast(`DMR ID update failed: ${err.message}`, "err");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Update DMR IDs";
-      }
-    });
-
-    $("btn-update-tgs").addEventListener("click", async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = "Updating…";
-      try {
-        const res = await apiJSON("/api/talkgroups/update", { method: "POST" });
-        showToast(`Talkgroups updated (${(res.count || 0).toLocaleString()} names)`, "ok");
-      } catch (err) {
-        showToast(`Talkgroup update failed: ${err.message}`, "err");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Update talkgroups";
-        refreshStatus();
-      }
     });
 
     $("btn-restart-engine").addEventListener("click", async () => {
@@ -3339,6 +3441,7 @@
     initTheme();
     initDialogFallback();
     initProfiles();
+    initLinks();
     initUpdates();
     initCalibration();
     initTabs();

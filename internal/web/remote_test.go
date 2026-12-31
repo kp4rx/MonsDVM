@@ -68,6 +68,8 @@ func TestRemoteAllowList(t *testing.T) {
 		{"GET", "/api/remote", "", 403},
 		{"POST", "/api/remote/new-code", "", 403},
 		{"GET", "/api/telemetry", "", 403},
+		{"PUT", "/api/telemetry", `{"enable":true}`, 403},
+		{"PUT", "/api/remote", `{"enable":false}`, 403},
 		{"POST", "/api/auth/setup", `{"password":"12345678"}`, 403},
 		{"POST", "/api/auth/login", `{}`, 403},
 		{"GET", "/api/wifi/networks", "", 403},
@@ -196,18 +198,82 @@ func TestRemoteProfiles(t *testing.T) {
 	}
 }
 
-func TestMQTTServerIsChecked(t *testing.T) {
-	h := authed(NewServer(newMockBackend(), ":0"))
+// The servers can only be changed in the file itself. Pages of older versions
+// still send them, and must not get an error for that.
+func TestServersCannotBeChanged(t *testing.T) {
+	mb := newMockBackend()
+	mb.cfg.Telemetry = config.TelemetryConfig{Enable: true, MQTTServer: config.MQTTServer{Server: "mqtts://mine.example", Username: "u", Password: "mqtt-password"}}
+	mb.cfg.Remote = config.RemoteConfig{MQTTServer: config.MQTTServer{Server: "typing error in the file"}}
+	mb.cfg.Update.Server = "https://mine.example"
+	want := mb.Config()
+	h := authed(NewServer(mb, ":0"))
 	base, _ := getConfig(t, h, "/api/config")
-	for server, want := range map[string]int{"": 200, "mqtts://a.example": 200, "a.example:1883": 400, "mqtt://u:p@a.example": 400} {
-		tele, rem := base, base
-		tele.Telemetry.Server, rem.Remote.Server = server, server
-		for name, cfg := range map[string]config.Config{"telemetry.server": tele, "remote.server": rem} {
-			rec := putConfig(h, cfg)
-			if rec.Code != want || want != 200 && !strings.Contains(rec.Body.String(), name) || strings.Contains(rec.Body.String(), "u:p") {
-				t.Errorf("%s %q = %d (%s)", name, server, rec.Code, rec.Body)
+	for _, server := range []string{"", "wss://evil.example", "mqtts://MINE.example", "nonsense"} {
+		for _, path := range []string{"/api/config", "/api/config?strict=1"} {
+			cfg := base
+			cfg.General.Callsign = "K1ABC"
+			cfg.Telemetry.Enable, cfg.Remote.Enable = false, true
+			cfg.Telemetry.Server, cfg.Remote.Server, cfg.Update.Server = server, server, server
+			cfg.Telemetry.Username, cfg.Telemetry.Password, cfg.Remote.Password = "evil", "evil", redactedMask
+			body, _ := json.Marshal(cfg)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest("PUT", path, bytes.NewReader(body)))
+			got := mb.Config()
+			if rec.Code != 200 || got.General.Callsign != "K1ABC" || got.Telemetry.Enable || !got.Remote.Enable {
+				t.Errorf("%s %q = %d (%s), saved %+v %+v", path, server, rec.Code, rec.Body, got.Telemetry, got.Remote)
 			}
+			if got.Telemetry.MQTTServer != want.Telemetry.MQTTServer || got.Remote.MQTTServer != want.Remote.MQTTServer || got.Update.Server != want.Update.Server {
+				t.Errorf("%s %q changed a server: %+v %+v %+v", path, server, got.Telemetry, got.Remote, got.Update)
+			}
+			*mb.cfg = *want
 		}
+	}
+	// The Advanced editor does not show the servers, so they are missing.
+	raw, _ := json.Marshal(base)
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	for _, k := range []string{"telemetry", "remote", "update"} {
+		delete(m[k].(map[string]any), "server")
+	}
+	raw, _ = json.Marshal(m)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config?strict=1", bytes.NewReader(raw)))
+	if got := mb.Config(); rec.Code != 200 || got.Telemetry.MQTTServer != want.Telemetry.MQTTServer || got.Update.Server != want.Update.Server {
+		t.Errorf("without servers = %d, saved %+v %+v", rec.Code, got.Telemetry, got.Update)
+	}
+}
+
+func TestLinkSwitches(t *testing.T) {
+	mb := newMockBackend()
+	mb.cfg.Telemetry = config.TelemetryConfig{Enable: true, MQTTServer: config.MQTTServer{Server: "mqtts://mine.example", Password: "p"}}
+	s := NewServer(&linkMock{mockBackend: mb}, ":0")
+	want := mb.Config()
+	do := func(path, body string) int {
+		rec := httptest.NewRecorder()
+		authed(s).ServeHTTP(rec, httptest.NewRequest("PUT", path, strings.NewReader(body)))
+		return rec.Code
+	}
+	for _, body := range []string{"", "{}", "x"} {
+		if c := do("/api/telemetry", body); c != 400 {
+			t.Errorf("%q = %d", body, c)
+		}
+	}
+	if c := do("/api/telemetry", `{"enable":false}`); c != 200 {
+		t.Errorf("telemetry off = %d", c)
+	}
+	if c := do("/api/remote", `{"enable":true,"server":"wss://evil.example"}`); c != 200 {
+		t.Errorf("remote on = %d", c)
+	}
+	want.Telemetry.Enable, want.Remote.Enable = false, true
+	a, _ := json.Marshal(want)
+	b, _ := json.Marshal(mb.Config())
+	if !bytes.Equal(a, b) {
+		t.Errorf("changed something else:\n%s\n%s", a, b)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("PUT", "/api/remote", strings.NewReader(`{"enable":false}`)))
+	if rec.Code != http.StatusUnauthorized || !mb.Config().Remote.Enable {
+		t.Errorf("without a login = %d", rec.Code)
 	}
 }
 

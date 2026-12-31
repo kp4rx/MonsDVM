@@ -5,11 +5,12 @@ versions are in use, where problems are and whose hotspot has them.
 
 ## Turning it off
 
-Settings → Telemetry & remote → untick **Send usage statistics** → Save & Apply. It stops at once.
+System → Telemetry & remote → turn **Telemetry** off. It stops at once; there is nothing to save.
 Or set `telemetry.enable` to `false` in `monsdvm.json`.
 
 It is on by default, but nothing is sent while no server is set up. The page says so. A version of
-MonsDVM can have a server built in; the page then shows its address, and you can enter another one.
+MonsDVM can have a server built in; **Show what is sent** then names it. The page cannot change it. To use another
+one, set `telemetry.server` in `monsdvm.json`.
 
 ## What is sent
 

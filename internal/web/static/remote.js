@@ -1,49 +1,20 @@
 "use strict";
-// Settings for telemetry and remote management.
+// System → Telemetry & remote. The switches work at once, without a Save button.
 window.MonsRemote = (() => {
   const $ = (id) => document.getElementById(id);
-  let api = null, toast = null, confirmModal = null;
-  let saved = {};      // the settings in use
+  let api = null, toast = null, confirmModal = null, saved = null;
   let code = "";       // pairing code
   let shown = false;   // whether it is visible
   let timer = 0;
-
-  const PARTS = ["telemetry", "remote"];
-
-  function render(cfg, helpers) {
-    ({ api, toast, confirmModal } = helpers);
-    saved = cfg;
-    for (const p of PARTS) {
-      const c = cfg[p] || {};
-      $(`cfg-${p}-enable`).checked = Boolean(c.enable);
-      $(`cfg-${p}-server`).value = c.server || "";
-      $(`cfg-${p}-user`).value = c.username || "";
-      $(`cfg-${p}-pass`).value = c.password || "";
-      showPlainNote(p);
-    }
-    refresh();
-  }
-
-  function collect(base) {
-    const out = {};
-    for (const p of PARTS) {
-      const username = $(`cfg-${p}-user`).value.trim();
-      out[p] = {
-        ...((base || {})[p] || {}),
-        enable: $(`cfg-${p}-enable`).checked,
-        server: $(`cfg-${p}-server`).value.trim(),
-        username,
-        password: username ? $(`cfg-${p}-pass`).value : "",
-      };
-    }
-    return out;
-  }
-
-  function showPlainNote(p) {
-    $(`${p}-plain`).hidden = !/^\s*mqtt:\/\//i.test($(`cfg-${p}-server`).value);
-  }
+  const saving = {};   // by part: its switch was moved, the answer is on its way
 
   const visible = () => $("telemetry-state").getClientRects().length > 0 && !document.hidden;
+
+  // From app.js: api, toast, confirmModal and saved(part, enabled), for the forms
+  // with the whole configuration.
+  function init(hooks) {
+    ({ api, toast, confirmModal, saved } = hooks);
+  }
 
   // Called when the section opens. The state is kept up to date while it is visible.
   function open() {
@@ -69,23 +40,55 @@ window.MonsRemote = (() => {
   }
 
   const ago = (t) => new Date(t).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
-  const usual = (part, server) => (server && !(saved[part] || {}).server ? `Leave blank to use ${server}` : "Looks like wss://example.org or mqtts://example.org:8883");
+
+  // Also shows a change made elsewhere, but never moves a switch that is being saved.
+  function showSwitch(part, on) {
+    if (saving[part]) return;
+    $(`cfg-${part}-enable`).checked = on;
+    $(`cfg-${part}-enable`).disabled = false;
+  }
+
+  const SHOW = {};
+  async function change(part, name) {
+    const box = $(`cfg-${part}-enable`);
+    const on = box.checked;
+    saving[part] = true;
+    box.disabled = true;
+    setState(part, "muted", "Saving…");
+    try {
+      const answer = await api(`/api/${part}`, { method: "PUT", body: JSON.stringify({ enable: on }) });
+      saving[part] = false;
+      saved(part, on);
+      SHOW[part](answer);
+      toast(`${name} turned ${on ? "on" : "off"}`, "ok");
+    } catch (err) {
+      saving[part] = false;
+      box.checked = !on;
+      box.disabled = false;
+      setState(part, "err", `Not saved: ${err.message}`);
+      toast(`Not saved: ${err.message}`, "err");
+    }
+    box.focus();
+  }
 
   function showTelemetry(t) {
     const last = t.last_sent ? ` Last sent: ${ago(t.last_sent)}.` : "";
-    $("telemetry-server-hint").textContent = usual("telemetry", t.server);
+    if (saving.telemetry) return;
+    showSwitch("telemetry", t.enabled);
+    $("telemetry-where").textContent = t.server ? `Every 15 minutes to ${t.server}` : "This version has no server, so nothing is sent.";
     if (!t.enabled) setState("telemetry", "muted", "Off. Nothing is sent.");
-    else if (!t.server) setState("telemetry", "muted", "No server is set up, so nothing is sent.");
+    else if (!t.server) setState("telemetry", "muted", "On, but this version has no server, so nothing is sent.");
     else if (t.state === "error") setState("telemetry", "warn", `Not sent: ${t.last_error}. It will be tried again.${last}`);
     else setState("telemetry", "ok", t.state === "sending" ? "Sending…" : last ? `On.${last}` : "On. The first report is sent within a few minutes.");
     $("telemetry-preview").textContent = JSON.stringify(t.preview, null, 2);
   }
 
   function showRemote(r) {
-    $("remote-server-hint").textContent = usual("remote", r.server);
+    if (saving.remote) return;
+    showSwitch("remote", r.enabled);
     const last = r.last_request ? ` Last request: ${ago(r.last_request)}.` : "";
     if (!r.enabled) setState("remote", "muted", "Off");
-    else if (!r.server) setState("remote", "warn", "No server is set up. Enter its address and save.");
+    else if (!r.server) setState("remote", "warn", "This version has no server, so consoles cannot connect.");
     else if (r.state === "connected") setState("remote", "ok", `Connected.${last}`);
     else if (r.state === "error") setState("remote", "warn", `Not connected: ${r.error}. It will be tried again.`);
     else setState("remote", "warn", "Connecting…");
@@ -93,6 +96,8 @@ window.MonsRemote = (() => {
     code = r.pairing_code;
     showCode();
   }
+
+  Object.assign(SHOW, { telemetry: showTelemetry, remote: showRemote });
 
   function showCode() {
     $("remote-code-box").hidden = !code;
@@ -119,7 +124,8 @@ window.MonsRemote = (() => {
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    for (const p of PARTS) $(`cfg-${p}-server`).addEventListener("input", () => showPlainNote(p));
+    $("cfg-telemetry-enable").addEventListener("change", () => change("telemetry", "Telemetry"));
+    $("cfg-remote-enable").addEventListener("change", () => change("remote", "Remote management"));
     $("remote-code-show").addEventListener("click", () => { shown = !shown; showCode(); });
     $("remote-code-copy").addEventListener("click", async () => {
       if (await copyText(code)) toast("Pairing code copied", "ok");
@@ -148,5 +154,5 @@ window.MonsRemote = (() => {
     });
   });
 
-  return { render, open, collect };
+  return { init, open };
 })();
