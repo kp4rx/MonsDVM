@@ -113,8 +113,8 @@ type Modem struct {
 	errState    bool
 	dmrSpace1   uint8
 	dmrSpace2   uint8
-	rxFreqHz    uint32
-	txFreqHz    uint32
+	tunedRX     uint32 // accepted by the modem, with the offsets
+	tunedTX     uint32
 
 	// Clocks and timers (in milliseconds).
 	statusElapsed     uint32
@@ -141,8 +141,6 @@ func New(cfg *config.Config, transport Transport) *Modem {
 		mode:              ModeIdle,
 		responsePollDelay: 10 * time.Millisecond,
 		versionRetryDelay: 250 * time.Millisecond,
-		rxFreqHz:          uint32(int64(cfg.Info.RXFrequency) + int64(cfg.Modem.RXOffset)),
-		txFreqHz:          uint32(int64(cfg.Info.TXFrequency) + int64(cfg.Modem.TXOffset)),
 	}
 	if _, isMock := transport.(*MockTransport); isMock {
 		m.responsePollDelay = 0
@@ -238,7 +236,7 @@ func (m *Modem) Reopen() error {
 	m.protocolVersion, m.firmware = next.protocolVersion, next.firmware
 	m.hwType, m.cpu, m.udid = next.hwType, next.cpu, next.udid
 	m.capabilities1, m.capabilities2 = next.capabilities1, next.capabilities2
-	m.rxFreqHz, m.txFreqHz = next.rxFreqHz, next.txFreqHz
+	m.tunedRX, m.tunedTX = next.tunedRX, next.tunedTX
 	m.resetParserLocked()
 	m.rxDMR1, m.rxDMR2, m.txDMR1, m.txDMR2 = nil, nil, nil, nil
 	m.dmrSpace1, m.dmrSpace2 = 0, 0
@@ -329,25 +327,36 @@ func (m *Modem) readVersionLocked() error {
 	return errors.New("modem did not respond to GET_VERSION")
 }
 
+// setFrequencyLocked tunes the modem. The offsets correct its crystal, so only
+// the modem gets the corrected values; Status reports the configured ones.
 func (m *Modem) setFrequencyLocked() error {
-	m.rxFreqHz = uint32(int64(m.cfg.Info.RXFrequency) + int64(m.cfg.Modem.RXOffset))
-	m.txFreqHz = uint32(int64(m.cfg.Info.TXFrequency) + int64(m.cfg.Modem.TXOffset))
+	rx := uint32(int64(m.cfg.Info.RXFrequency) + int64(m.cfg.Modem.RXOffset))
+	tx := uint32(int64(m.cfg.Info.TXFrequency) + int64(m.cfg.Modem.TXOffset))
 	dvmega := m.hwType == HWTypeDVMega
 	pocsagFreq := DefaultPOCSAGFreqHz
 	if m.cfg.Modes.POCSAG.Enable {
 		pocsagFreq = uint32(int64(m.cfg.Modes.POCSAG.Frequency) + int64(m.cfg.Modem.TXOffset))
 	}
-	frame := BuildSetFrequencyFrame(m.rxFreqHz, m.txFreqHz, m.cfg.Modem.RFLevel, pocsagFreq, dvmega)
+	frame := BuildSetFrequencyFrame(rx, tx, m.cfg.Modem.RFLevel, pocsagFreq, dvmega)
 	if err := m.writeAllLocked(frame); err != nil {
 		return fmt.Errorf("write SET_FREQ: %w", err)
 	}
 	if err := m.waitForAckLocked("SET_FREQ"); err != nil {
-		if isSatelliteBand(m.rxFreqHz) || isSatelliteBand(m.txFreqHz) {
+		if isSatelliteBand(rx) || isSatelliteBand(tx) {
 			return fmt.Errorf("%w (MMDVM_HS firmware blocks satellite bands 145.8-146.0 MHz and 435.0-438.0 MHz)", err)
 		}
 		return err
 	}
+	m.tunedRX, m.tunedTX = rx, tx
 	return nil
+}
+
+// Tuning describes what the modem was tuned to, for the log.
+func (m *Modem) Tuning() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return fmt.Sprintf("Modem tuned to RX %.6f MHz (offset %+d Hz), TX %.6f MHz (offset %+d Hz)",
+		float64(m.tunedRX)/1e6, m.cfg.Modem.RXOffset, float64(m.tunedTX)/1e6, m.cfg.Modem.TXOffset)
 }
 
 func isSatelliteBand(hz uint32) bool {
@@ -886,8 +895,8 @@ func (m *Modem) Status() model.ModemStatus {
 		Lockout:         m.lockout,
 		DMRSpace1:       m.dmrSpace1,
 		DMRSpace2:       m.dmrSpace2,
-		RXFreqHz:        m.rxFreqHz,
-		TXFreqHz:        m.txFreqHz,
+		RXFreqHz:        m.cfg.Info.RXFrequency,
+		TXFreqHz:        m.cfg.Info.TXFrequency,
 		Duplex:          m.cfg.General.Duplex,
 		ColorCode:       m.cfg.DMR.ColorCode,
 	}

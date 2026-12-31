@@ -333,6 +333,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 	} else {
 		ms := m.Status()
 		e.logf("INFO", "modem", "Opened MMDVM v%d: %s", ms.ProtocolVersion, ms.Firmware)
+		e.logf("INFO", "modem", "%s", m.Tuning())
 		oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, ms.Firmware)
 		if cfg.DMR.Enable && !cfg.Modes.Any() {
 			if err := m.SetMode(modem.ModeDMR); err != nil {
@@ -620,6 +621,7 @@ func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Control
 			}
 			ms := m.Status()
 			e.logf("INFO", "modem", "Connected to MMDVM v%d: %s", ms.ProtocolVersion, ms.Firmware)
+			e.logf("INFO", "modem", "%s", m.Tuning())
 			if modes != nil {
 				if err := modes.arb.reset(); err != nil {
 					e.logf("WARN", "modem", "Could not switch to idle: %v", err)

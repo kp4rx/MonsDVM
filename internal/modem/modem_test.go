@@ -205,8 +205,9 @@ func TestOpenHandshakeAndMockMode(t *testing.T) {
 	if !st.Connected || st.ProtocolVersion != 1 || m.HWType() != HWTypeMMDVMHSDualHat {
 		t.Fatalf("unexpected mock modem status after Open: %+v (hw=%v)", st, m.HWType())
 	}
-	if st.RXFreqHz != 439449800 || st.TXFreqHz != 434450100 {
-		t.Fatalf("expected offset-adjusted freqs 439449800/434450100, got %d/%d", st.RXFreqHz, st.TXFreqHz)
+	// The offsets are a calibration: people see the configured frequencies.
+	if st.RXFreqHz != 439450000 || st.TXFreqHz != 434450000 {
+		t.Fatalf("expected configured freqs 439450000/434450000, got %d/%d", st.RXFreqHz, st.TXFreqHz)
 	}
 
 	// Trigger a 250ms status poll in mock mode and verify spaces & status update.
@@ -234,6 +235,14 @@ func TestOpenHandshakeAndMockMode(t *testing.T) {
 	}
 	if frames[0][2] != CmdGetVersion || frames[1][2] != CmdSetFreq || frames[2][2] != CmdSetConfig {
 		t.Fatalf("unexpected handshake sequence: 0x%02X, 0x%02X, 0x%02X", frames[0][2], frames[1][2], frames[2][2])
+	}
+
+	// Only the modem gets the frequencies with the offsets.
+	if rx, tx := binary.LittleEndian.Uint32(frames[1][4:8]), binary.LittleEndian.Uint32(frames[1][8:12]); rx != 439449800 || tx != 434450100 {
+		t.Fatalf("expected the modem to be tuned to 439449800/434450100, got %d/%d", rx, tx)
+	}
+	if got, want := m2.Tuning(), "Modem tuned to RX 439.449800 MHz (offset -200 Hz), TX 434.450100 MHz (offset +100 Hz)"; got != want {
+		t.Fatalf("Tuning() = %q, want %q", got, want)
 	}
 
 	// NAK on SET_CONFIG must fail Open().
