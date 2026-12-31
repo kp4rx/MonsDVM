@@ -75,6 +75,7 @@ func TestRemoteAllowList(t *testing.T) {
 		{"POST", "/api/flasher/flash", "", 403},
 		{"POST", "/api/hardware/apply", `{}`, 403},
 		{"POST", "/api/dmrids/update", "", 403},
+		{"POST", "/api/lists/refresh", "", 403},
 
 		// Odd addresses.
 		{"GET", "/api/status/", "", 403},

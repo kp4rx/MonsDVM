@@ -693,6 +693,8 @@ func TestBasicAuthProtection(t *testing.T) {
 		{http.MethodPost, "/api/networks/BrandMeister/toggle", `{"enabled":false}`},
 		{http.MethodPost, "/api/networks/BrandMeister/unlink", `{"slot":1}`},
 		{http.MethodPost, "/api/dmrids/update", ""},
+		{http.MethodGet, "/api/lists", ""},
+		{http.MethodPost, "/api/lists/refresh", ""},
 		{http.MethodPost, "/api/system/restart", ""},
 		{http.MethodPost, "/api/system/power", `{"action":"reboot"}`},
 	}
