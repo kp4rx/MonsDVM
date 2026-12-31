@@ -49,6 +49,7 @@ type arbiter struct {
 	rfHang   time.Duration
 	netHang  time.Duration
 	logf     func(level, source, format string, args ...any)
+	onTake   func() // called when a mode takes the modem, before its first frame; may be nil
 
 	owner atomic.Uint32
 	until time.Time // when the owner's hang time ends
@@ -86,6 +87,9 @@ func (a *arbiter) take(id mode.ID, now time.Time, hang time.Duration) {
 	}
 	if a.current() == id {
 		return
+	}
+	if a.onTake != nil {
+		a.onTake()
 	}
 	a.owner.Store(uint32(id))
 	a.gate.closed.Store(a.dmr == nil || id != mode.DMR)

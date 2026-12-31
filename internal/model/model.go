@@ -1,7 +1,9 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -120,6 +122,32 @@ type LastHeardEntry struct {
 	BERPercent  float64       `json:"ber_percent"`
 	RSSIdBm     int           `json:"rssi_dbm,omitempty"`
 	Active      bool          `json:"active"`
+	EndedAt     time.Time     `json:"-"` // when the hotspot noticed the end
+}
+
+// LastTalkerShown is how long the card of an idle timeslot keeps showing its last
+// talker. This is the only place that says so: web pages are told what is left of
+// it (show_sec), and the monitor asks LastOnSlot.
+const LastTalkerShown = 15 * time.Second
+
+// ShownFor returns how much longer a card shows this call as its last talker, 0 if
+// not at all. It counts on the clock that runs evenly while the Pi, which has no
+// clock of its own, corrects its time.
+func (e LastHeardEntry) ShownFor(now time.Time) time.Duration {
+	if e.Active {
+		return 0
+	}
+	return min(max(LastTalkerShown-now.Sub(e.Ended()), 0), LastTalkerShown)
+}
+
+// MarshalJSON adds show_sec, the seconds left of LastTalkerShown. It is a duration
+// because the clock of the browser can differ from ours.
+func (e LastHeardEntry) MarshalJSON() ([]byte, error) {
+	type plain LastHeardEntry
+	return json.Marshal(struct {
+		plain
+		ShowSec float64 `json:"show_sec,omitempty"`
+	}{plain(e), math.Ceil(e.ShownFor(time.Now()).Seconds()*10) / 10})
 }
 
 // Target returns the destination number to display.
@@ -127,6 +155,9 @@ func (s SlotActivity) Target() uint32 { return target(s.DstShown, s.DstID) }
 
 // Ended returns when a finished call ended.
 func (e LastHeardEntry) Ended() time.Time {
+	if !e.EndedAt.IsZero() {
+		return e.EndedAt
+	}
 	return e.Timestamp.Add(time.Duration(e.DurationSec * float64(time.Second)))
 }
 
@@ -165,12 +196,15 @@ func target(shown, id uint32) uint32 {
 	return id
 }
 
-// LastOnSlot returns the most recent finished call on a timeslot, or nil.
-// The list is sorted newest first.
-func LastOnSlot(heard []LastHeardEntry, slot uint8) *LastHeardEntry {
+// LastOnSlot returns the last talker that the card of an idle timeslot shows now,
+// or nil if the last call ended too long ago. The list is sorted newest first.
+func LastOnSlot(heard []LastHeardEntry, slot uint8, now time.Time) *LastHeardEntry {
 	for i := range heard {
 		if heard[i].Slot == slot && !heard[i].Active {
-			return &heard[i]
+			if heard[i].ShownFor(now) > 0 {
+				return &heard[i]
+			}
+			return nil
 		}
 	}
 	return nil
@@ -294,7 +328,7 @@ type LogEntry struct {
 
 // Event is pushed over the internal pub/sub EventBus to Display, Web SSE, etc.
 type Event struct {
-	Type string `json:"type"` // "slot", "last_heard", "modem", "network", "oled", "log", "update"
+	Type string `json:"type"` // "slot", "last_heard", "modem", "network", "log", "update"
 	Data any    `json:"data"`
 }
 

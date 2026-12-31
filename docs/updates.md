@@ -20,6 +20,9 @@ dashboard, or let the hotspot do that at a time you choose.
   time. If the timeslots were never idle, nothing is installed and the page says so. On a busy talkgroup, turn this off:
   then the update starts at once and cuts off a running call. A firmware flash is never interrupted.
 
+Open pages load themselves again when the hotspot runs another version, so that they show what is new. A page with
+unsaved settings or an open dialog, such as a calibration, only shows a notice and reloads when that is finished.
+
 The settings belong to the hotspot, not to a profile. Changing them does not interrupt the radio.
 
 ### If a new version does not work

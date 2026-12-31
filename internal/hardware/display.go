@@ -27,8 +27,8 @@ type DisplayPreset struct {
 var displayPresets = []DisplayPreset{
 	{
 		ID:          "none",
-		Name:        "None / Headless (Virtual Web Mirror Only)",
-		Description: "Disables physical I2C OLED output while keeping the virtual web dashboard mirror available.",
+		Name:        "None",
+		Description: "No display is connected to the board.",
 		Enable:      false,
 	},
 	{

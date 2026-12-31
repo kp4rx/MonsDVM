@@ -2,7 +2,6 @@ package display
 
 import (
 	"bytes"
-	"encoding/base64"
 	"sync"
 	"testing"
 	"time"
@@ -450,17 +449,6 @@ func TestIdleAndActiveDuplexRendering(t *testing.T) {
 	if oled.activeDisplaySlot != 2 {
 		t.Fatalf("expected ending Slot 1 to immediately switch to Slot 2, got Slot %d", oled.activeDisplaySlot)
 	}
-	s2OnlySnap := oled.Snapshot()
-
-	// Verify SnapshotBase64 matches raw Snapshot
-	b64 := oled.SnapshotBase64()
-	decoded, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		t.Fatalf("SnapshotBase64 invalid base64: %v", err)
-	}
-	if len(decoded) != BufferSize || !bytes.Equal(decoded, s2OnlySnap[:]) {
-		t.Fatal("SnapshotBase64 decoded bytes do not match Snapshot()")
-	}
 }
 
 func TestDirtyFlagOptimizationAndScrollAndScreensaver(t *testing.T) {
@@ -622,7 +610,6 @@ func TestUpdateConfigAndConcurrency(t *testing.T) {
 				})
 				oled.Tick()
 				_ = oled.Snapshot()
-				_ = oled.SnapshotBase64()
 			}
 		}(i)
 	}

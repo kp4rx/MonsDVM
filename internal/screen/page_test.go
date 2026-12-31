@@ -191,19 +191,24 @@ func TestSystemStatsStayInPlace(t *testing.T) {
 func TestIdleSlotKeepsLastTalker(t *testing.T) {
 	p, v, now := newPage(1280, 720), sampleView(true), time.Now()
 	v.Status.LastHeard = v.Status.LastHeard[1:2]
-	v.Status.LastHeard[0].Slot = 1
+	v.Status.LastHeard[0].Slot, v.Status.LastHeard[0].EndedAt = 1, now
 	p.draw(v, now)
+	if d := p.lastUntil.Sub(now); d != model.LastTalkerShown {
+		t.Errorf("to be cleared after %v", d)
+	}
 	last := p.drawn["slot0"]
 	if !strings.Contains(last, "KD9XYB") {
 		t.Fatalf("idle timeslot shows %q", last)
 	}
-	if r := p.draw(v, now.Add(time.Minute)); len(r) != 1 {
+	if r := p.draw(v, now.Add(14*time.Second)); len(r) != 1 {
 		t.Errorf("redrew %v, want only the running call on the other timeslot", r)
 	}
-	v.Status.LastHeard = nil
-	p.draw(v, now)
-	if strings.Contains(p.drawn["slot0"], "KD9XYB") {
-		t.Error("talker still shown without a heard list")
+	p.draw(v, now.Add(model.LastTalkerShown))
+	if strings.Contains(p.drawn["slot0"], "KD9XYB") || !p.lastUntil.IsZero() {
+		t.Error("talker still shown after 15 seconds")
+	}
+	if !strings.Contains(p.drawn["heard"], "KD9XYB") {
+		t.Error("the call is gone from the list too")
 	}
 }
 

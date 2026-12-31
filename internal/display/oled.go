@@ -1,7 +1,6 @@
 package display
 
 import (
-	"encoding/base64"
 	"fmt"
 	"slices"
 	"strconv"
@@ -32,8 +31,7 @@ var screensaverOffsets = [16][2]int{
 }
 
 // OLED manages a 128x64 I2C monochrome OLED display (SSD1306 Type=3 or SH1106
-// Type=6) and maintains a pixel-accurate virtual framebuffer mirror for the
-// MonsDVM web dashboard.
+// Type=6). It draws in a framebuffer first and sends only changed pictures.
 type OLED struct {
 	mu sync.Mutex
 
@@ -584,13 +582,6 @@ func (o *OLED) Snapshot() [BufferSize]byte {
 		o.renderLocked()
 	}
 	return o.canvas.Buf
-}
-
-// SnapshotBase64 returns the current 1024-byte framebuffer encoded as standard
-// base64 for lightweight Web Dashboard streaming.
-func (o *OLED) SnapshotBase64() string {
-	snap := o.Snapshot()
-	return base64.StdEncoding.EncodeToString(snap[:])
 }
 
 func (o *OLED) renderAndFlushLocked() (func([BufferSize]byte), [BufferSize]byte, bool, error) {

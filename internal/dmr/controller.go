@@ -701,6 +701,7 @@ func (c *Controller) recordLastHeardEnd(id uint64, durSec, lossPct, berPct float
 	for i := range c.lastHeard {
 		if c.lastHeard[i].ID == id {
 			c.lastHeard[i].Active = false
+			c.lastHeard[i].EndedAt = c.nowFunc()
 			c.lastHeard[i].DurationSec = durSec
 			c.lastHeard[i].LossPercent = lossPct
 			c.lastHeard[i].BERPercent = berPct

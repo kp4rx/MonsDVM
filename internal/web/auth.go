@@ -324,30 +324,21 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write([]byte(strings.Replace(string(page), `data-mode=""`, `data-mode="`+mode+`"`, 1)))
+	_, _ = w.Write(s.withTitle([]byte(strings.Replace(string(page), `data-mode=""`, `data-mode="`+mode+`"`, 1))))
 }
 
-// publicStatus keeps only what the home page shows. New status fields stay
+// publicStatus keeps only what the home page shows. The version is in its title. New status fields stay
 // private unless they are added here.
 func publicStatus(st model.FullStatus) model.FullStatus {
 	heard := st.LastHeard
 	if len(heard) > publicLastHeard {
-		older := heard[publicLastHeard:]
-		heard = append([]model.LastHeardEntry(nil), heard[:publicLastHeard]...)
-		// An idle timeslot shows its last talker, however long ago that was.
-		for slot := uint8(1); slot <= 2; slot++ {
-			if model.LastOnSlot(heard, slot) == nil {
-				if e := model.LastOnSlot(older, slot); e != nil {
-					heard = append(heard, *e)
-				}
-			}
-		}
+		heard = heard[:publicLastHeard]
 	}
 	if heard == nil {
 		heard = []model.LastHeardEntry{}
 	}
 	return model.FullStatus{
-		System:    model.SystemStatus{Callsign: st.System.Callsign, DMRId: st.System.DMRId, Profile: st.System.Profile, Profiles: st.System.Profiles, Modes: st.System.Modes, UpdateVersion: st.System.UpdateVersion},
+		System:    model.SystemStatus{Version: st.System.Version, Callsign: st.System.Callsign, DMRId: st.System.DMRId, Profile: st.System.Profile, Profiles: st.System.Profiles, Modes: st.System.Modes, UpdateVersion: st.System.UpdateVersion},
 		Modem:     publicModem(st.Modem),
 		Slots:     st.Slots,
 		Networks:  []model.NetworkStatus{},

@@ -11,23 +11,25 @@ import (
 	"monsdvm/internal/modem"
 )
 
-// morse sends the station's callsign in Morse code at intervals, when no call is
-// on.
+// morse sends the station's callsign in Morse code when nothing has happened for 10
+// minutes, and every 10 minutes from then on. Any call, from a radio or a network and in
+// any mode, starts the 10 minutes again when the hotspot is idle after it.
 //
 // The modem firmware has a Morse sender, but only for 24 words per minute. So the
 // tone is made here, as symbols that the modem sends in P25 mode: of all modes,
 // that one sends any data without a gap and has the shortest noise in front. The
 // mode is turned on in the modem only for the beacon. Firmware without P25 uses
-// its own sender. A call that starts meanwhile takes the modem and ends the beacon.
+// its own sender. A call that starts meanwhile takes the modem and ends the beacon at
+// once. What the hotspot cannot hear while it sends are radios: a simplex board
+// cannot receive then, and a duplex one hears only P25 in this mode.
 type morse struct {
 	m      morseModem
 	text   string
 	normal *config.Config
-	every  time.Duration
 	busy   func() bool // a call is on, or another mode has the modem
 	back   func() error
 	logf   func(level, source, format string, args ...any)
-	last   *time.Time // kept while the engine restarts
+	quiet  *time.Time // the last activity or beacon; kept while the engine restarts
 
 	first   time.Time // not before
 	step    morseStep
@@ -51,7 +53,7 @@ type morseModem interface {
 	Unsupported() []mode.ID
 	SetMode(uint8) error
 	WriteMode(mode.ID, []byte) error
-	HasModeSpace(mode.ID) bool
+	Waiting(mode.ID) int
 	ClearMode(mode.ID)
 	Drained(mode.ID) bool
 	SendCWID(string) error
@@ -61,13 +63,15 @@ type morseModem interface {
 const (
 	morseWPM = 18
 
-	morseDelay   = time.Minute // after a start
+	morseEvery   = 10 * time.Minute
+	morseDelay   = 10 * time.Second // after a start of the engine, until the modem is ready
 	morseReport  = 700 * time.Millisecond
 	morseSilence = 3 * time.Second
 	morseLongest = 45 * time.Second
 
 	morseDot   = 1200 / 8 * 9600 / 1000 / morseWPM // bytes at 9600 bit/s; "PARIS" has 50 dots
 	morseFrame = 216                               // bytes, a P25 LDU
+	morseAhead = 4                                 // frames to queue: few, so that a call finds room
 )
 
 var morseCode = map[rune]string{
@@ -132,15 +136,20 @@ func morseText(callsign string) string {
 	return t[:min(len(t), 12)]
 }
 
-// newMorse returns nil if the beacon is off.
+// newMorse returns nil if the beacon is off. The 10 minutes begin when the program starts
+// or the beacon is turned on. A restart of the engine for other settings changes nothing.
 func (e *Engine) newMorse(m *modem.Modem, ctrl *dmr.Controller, modes *modeSet) *morse {
 	cfg := e.Config()
 	b := &morse{
-		m: m, text: morseText(cfg.General.Callsign), normal: cfg, every: time.Duration(cfg.Beacon.Minutes) * time.Minute,
-		logf: e.logf, last: &e.lastMorse, first: time.Now().Add(morseDelay),
+		m: m, text: morseText(cfg.General.Callsign), normal: cfg,
+		logf: e.logf, quiet: &e.quietSince, first: time.Now().Add(morseDelay),
 	}
 	if !cfg.Beacon.Enable || b.text == "" {
+		e.quietSince = time.Time{}
 		return nil
+	}
+	if e.quietSince.IsZero() {
+		e.quietSince = time.Now()
 	}
 	inCall := func() bool { return ctrl.IsBusy() || ctrl.IsTX() }
 	if modes == nil {
@@ -148,8 +157,20 @@ func (e *Engine) newMorse(m *modem.Modem, ctrl *dmr.Controller, modes *modeSet) 
 	} else {
 		b.busy = func() bool { return modes.arb.current() != mode.Idle || inCall() }
 		b.back = func() error { return m.SetMode(modem.ModeIdle) }
+		modes.arb.onTake = b.giveWay
 	}
 	return b
+}
+
+// giveWay ends a beacon that is being sent, because a call wants the modem. The arbiter
+// calls it before it queues the call's first frame, which could be a P25 one too.
+func (b *morse) giveWay() {
+	if b == nil || b.step == morseWaits {
+		return
+	}
+	b.logf("DEBUG", "modem", "A call ended the Morse beacon")
+	b.m.ClearMode(mode.P25)
+	b.step, b.data = morseWaits, nil // the call sets the mode that it needs
 }
 
 func (b *morse) tick(now time.Time) {
@@ -157,14 +178,13 @@ func (b *morse) tick(now time.Time) {
 		return
 	}
 	call, since := b.busy(), now.Sub(b.started)
-	if call && b.step != morseWaits {
-		b.logf("DEBUG", "modem", "A call ended the Morse beacon")
-		b.m.ClearMode(mode.P25)
-		b.step, b.data = morseWaits, nil // the call has set the mode that it needs
+	if call {
+		b.giveWay()
 	}
 	switch b.step {
 	case morseWaits:
 		if call || b.m.HasTX() {
+			*b.quiet = now
 			return
 		}
 		if b.dirty { // after a call that ended the beacon
@@ -173,10 +193,10 @@ func (b *morse) tick(now time.Time) {
 			}
 			return
 		}
-		if now.Before(b.first) || now.Sub(*b.last) < b.every {
+		if now.Before(b.first) || now.Sub(*b.quiet) < morseEvery {
 			return
 		}
-		*b.last, b.dirty, b.onAir = now, true, false
+		*b.quiet, b.dirty, b.onAir = now, true, false
 		if err := b.m.Retune(morseConfig(b.normal)); err != nil {
 			b.logf("WARN", "modem", "Could not prepare the Morse beacon: %v", err)
 			b.restore(now)
@@ -204,7 +224,7 @@ func (b *morse) tick(now time.Time) {
 		b.step, b.started = morseSends, now
 
 	case morseSends:
-		for len(b.data) > 0 && b.m.HasModeSpace(mode.P25) {
+		for len(b.data) > 0 && b.m.Waiting(mode.P25) < morseAhead {
 			_ = b.m.WriteMode(mode.P25, append([]byte{mode.TagData, 0}, b.data[:morseFrame]...))
 			b.data = b.data[morseFrame:]
 		}

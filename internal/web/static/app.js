@@ -10,8 +10,6 @@
     logLevel: "ALL",
     logSearch: "",
     logPaused: false,
-    oledBytes: null,
-    oledPhosphor: "cyan",
     configLoaded: false,
     config: null,
     hwPresets: null,
@@ -31,12 +29,6 @@
     netPresets: [],
     sse: null,
     sseRetryMs: 1000,
-  };
-
-  const PHOSPHORS = {
-    cyan:  [48, 226, 255],
-    white: [232, 242, 255],
-    amber: [255, 196, 62],
   };
 
   const $ = (id) => document.getElementById(id);
@@ -423,15 +415,16 @@
     $("hdr-ram").textContent = `${procMB} MB${sysMem}`;
     $("hdr-uptime").textContent = fmtUptime(sys.uptime_sec);
 
+    if (sys.version) { // the page came with this title, but the callsign can change
+      const title = `MonsDVM v${sys.version}${sys.callsign ? ` and ${sys.callsign}` : ""}`;
+      if (document.title !== title) document.title = title;
+    }
     const ver = sys.version ? `MonsDVM ${sys.version}` : "MonsDVM";
     $("hdr-version").textContent = sys.hostname ? `${ver} · ${sys.hostname}` : ver;
 
     const dmrCount = sys.dmr_id_count != null ? sys.dmr_id_count.toLocaleString() : "—";
     $("dmrid-count-badge").textContent = `DMR IDs: ${dmrCount}`;
     MonsLists.onStatus(sys);
-
-    const oledName = sys.oled_type === 6 ? '128×64 SH1106 1.3"' : '128×64 SSD1306 0.96"';
-    $("oled-model").textContent = sys.oled_enabled === false ? `${oledName} (virtual)` : oledName;
 
     $("screen-state").textContent = sys.screen ? `Now: ${sys.screen}` : "";
 
@@ -453,6 +446,20 @@
     }
   }
 
+  // The hotspot says for how many more seconds a card shows a finished call as its last
+  // talker. From then on the browser counts itself, since its clock can differ. A later
+  // answer about the same call does not bring it back.
+  function noteEnd(entry, old) {
+    const until = entry.show_sec ? performance.now() + entry.show_sec * 1000 : 0;
+    const same = old && old.timestamp === entry.timestamp && old.shownUntil;
+    entry.shownUntil = same ? Math.min(old.shownUntil, until) : until;
+  }
+
+  function lastTalker(num) {
+    const e = state.lastHeard.find((x) => x.slot === num && !x.active);
+    return e && e.shownUntil > performance.now() ? e : null;
+  }
+
   function renderSlot(slotIdx, slot) {
     const num = slotIdx + 1;
     const card = $(`slot-card-${num}`);
@@ -469,9 +476,9 @@
     const rssiEl = $(`slot${num}-rssi`);
     const durEl = $(`slot${num}-dur`);
 
-    // An idle timeslot keeps showing its last talker, dimmed.
+    // An idle timeslot shows its last talker for a moment, dimmed.
     const live = Boolean(slot && slot.active);
-    const last = live ? null : state.lastHeard.find((e) => e.slot === num && !e.active);
+    const last = live ? null : lastTalker(num);
     card.classList.toggle("slot-last", Boolean(last));
     if (last) {
       slot = { ...last, ber: last.ber_percent, loss: last.loss_percent, rssi: last.rssi_dbm };
@@ -480,6 +487,9 @@
     $(`slot${num}-label`).textContent = (live || last) && slot.mode ? slot.mode.toUpperCase() : `TIMESLOT ${num}`;
 
     if (!live && !last) {
+      // A long place or talkgroup name can have made the card higher. It stays so, because
+      // the rest of the page would move otherwise.
+      if (card.offsetHeight) card.style.minHeight = `${card.offsetHeight}px`;
       card.dataset.state = "idle";
       stateEl.textContent = "LISTENING";
       placeEl.textContent = "\u00A0";
@@ -551,76 +561,23 @@
   }
 
   function startSlotDurationTicker() {
+    let width = window.innerWidth;
+    window.addEventListener("resize", () => {
+      if (width === window.innerWidth) return; // only the address bar of a phone
+      width = window.innerWidth;
+      for (const n of [1, 2]) $(`slot-card-${n}`).style.minHeight = "";
+    });
     setInterval(() => {
       if (!state.status || !state.status.slots) return;
       for (let i = 0; i < 2; i++) {
         const slot = state.status.slots[i];
         if (slot && slot.active) {
           $(`slot${i + 1}-dur`).textContent = fmtDuration(computeLiveDuration(slot));
+        } else if ($(`slot-card-${i + 1}`).classList.contains("slot-last") && !lastTalker(i + 1)) {
+          renderSlot(i, slot);
         }
       }
     }, 200);
-  }
-
-  // ==================== VIRTUAL OLED MIRROR ====================
-  function decodeBase64Bytes(b64) {
-    const bin = atob(b64);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-
-  function drawOLED(bytes) {
-    if (!bytes || bytes.length < 1024) return;
-    state.oledBytes = bytes;
-    const canvas = $("oled-canvas");
-    const ctx = canvas.getContext("2d");
-    const img = ctx.createImageData(128, 64);
-    const data = img.data;
-    const [r, g, b] = PHOSPHORS[state.oledPhosphor] || PHOSPHORS.cyan;
-
-    // SSD1306/SH1106 native page layout: 8 pages x 128 columns, bit 0 = top pixel
-    for (let page = 0; page < 8; page++) {
-      const pageBase = page * 128;
-      const yBase = page * 8;
-      for (let x = 0; x < 128; x++) {
-        const col = bytes[pageBase + x];
-        for (let bit = 0; bit < 8; bit++) {
-          const on = (col & (1 << bit)) !== 0;
-          const idx = ((yBase + bit) * 128 + x) * 4;
-          if (on) {
-            data[idx] = r;
-            data[idx + 1] = g;
-            data[idx + 2] = b;
-            data[idx + 3] = 255;
-          } else {
-            data[idx] = 2;
-            data[idx + 1] = 5;
-            data[idx + 2] = 10;
-            data[idx + 3] = 255;
-          }
-        }
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-
-  function initOLEDControls() {
-    const canvas = $("oled-canvas");
-    const bezel = $("oled-bezel");
-    document.querySelectorAll("[data-oled-scale]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("[data-oled-scale]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        canvas.classList.toggle("scale-2", btn.dataset.oledScale === "2");
-        canvas.classList.toggle("scale-3", btn.dataset.oledScale === "3");
-      });
-    });
-    $("oled-phosphor").addEventListener("change", (e) => {
-      state.oledPhosphor = e.target.value;
-      bezel.dataset.phosphor = state.oledPhosphor;
-      if (state.oledBytes) drawOLED(state.oledBytes);
-    });
   }
 
   // ==================== DMR NETWORKS ====================
@@ -886,6 +843,7 @@
   function upsertLastHeard(entry) {
     if (!entry) return;
     const idx = state.lastHeard.findIndex((e) => e.id === entry.id && entry.id !== 0);
+    noteEnd(entry, state.lastHeard[idx]);
     if (idx >= 0) {
       state.lastHeard[idx] = entry;
     } else {
@@ -916,7 +874,11 @@
   function applyStatus(st) {
     if (!st) return;
     state.status = st;
-    if (Array.isArray(st.last_heard)) state.lastHeard = st.last_heard;
+    if (Array.isArray(st.last_heard)) {
+      const old = new Map(state.lastHeard.map((e) => [e.id, e]));
+      st.last_heard.forEach((e) => noteEnd(e, old.get(e.id)));
+      state.lastHeard = st.last_heard;
+    }
     renderHeader(st);
     MonsProfiles.onStatus(st.system || {});
     MonsUpdates.onStatus(st.system || {});
@@ -1769,10 +1731,19 @@
     });
   }
 
+  // Whether something typed or chosen in one of the small forms, such as a new Wi-Fi
+  // network, would be lost. The large forms know themselves whether they are saved.
+  const typedIn = new Set();
+  document.addEventListener("input", (e) => {
+    if (e.target.matches("textarea, input:not([type=checkbox], [type=radio], [type=search], [type=range])")
+      && !e.target.closest("#config-form, #upd-form, #adv-editor")) typedIn.add(e.target);
+  });
+  const hasInput = () => [...typedIn].some((el) => el.isConnected && el.value !== "");
+
   function initUpdates() {
     MonsUpdates.init({
       api: apiJSON, toast: showToast, confirm: confirmModal, isHome,
-      unsaved: () => state.cfgDirty || Boolean(state.advConfig && advChanged()) || MonsUpdates.unsaved(),
+      unsaved: () => state.cfgDirty || Boolean(state.advConfig && advChanged()) || MonsUpdates.unsaved() || state.flashing || hasInput(),
       settingsSaved: (s) => savedElsewhere((c) => { c.update = { ...c.update, ...s }; }),
     });
   }
@@ -3269,14 +3240,6 @@
     } catch (_) {}
   }
 
-  async function refreshOLED() {
-    if (isHome) return;
-    try {
-      const o = await apiJSON("/api/oled");
-      if (o && o.framebuffer) drawOLED(decodeBase64Bytes(o.framebuffer));
-    } catch (_) {}
-  }
-
   function setSSEBadge(kind, text) {
     const badge = $("sse-badge");
     badge.dataset.state = kind;
@@ -3382,15 +3345,6 @@
       } catch (_) {}
     });
 
-    es.addEventListener("oled", (e) => {
-      try {
-        const payload = JSON.parse(e.data);
-        if (payload && payload.framebuffer) {
-          drawOLED(decodeBase64Bytes(payload.framebuffer));
-        }
-      } catch (_) {}
-    });
-
     es.addEventListener("network", (e) => {
       try {
         const net = JSON.parse(e.data);
@@ -3445,7 +3399,6 @@
     initUpdates();
     initCalibration();
     initTabs();
-    initOLEDControls();
     initLastHeardControls();
     initSelfCare();
     initWiFi();
@@ -3460,7 +3413,6 @@
     });
 
     refreshStatus();
-    refreshOLED();
     connectSSE();
   });
 })();

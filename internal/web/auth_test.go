@@ -65,7 +65,7 @@ func TestOnlyHomePageIsPublic(t *testing.T) {
 				t.Errorf("password %q: GET %s = %d, want 200", pass, p, rec.Code)
 			}
 		}
-		for _, p := range []string{"/api/status", "/api/oled", "/api/logs", "/api/events", "/api/config",
+		for _, p := range []string{"/api/status", "/api/logs", "/api/events", "/api/config",
 			"/api/bm/profile", "/api/tgif/session", "/api/wifi/status", "/api/wifi/ap", "/api/flasher/status",
 			"/api/hardware/presets", "/api/wifi/portal/info", "/api/some/future/route"} {
 			if rec := call(h, "GET", p, ""); rec.Code != http.StatusUnauthorized {
@@ -83,7 +83,7 @@ func TestOnlyHomePageIsPublic(t *testing.T) {
 
 func TestPublicStatusHidesPrivateDetails(t *testing.T) {
 	st := model.FullStatus{
-		System:   model.SystemStatus{Callsign: "W1AW", IPAddress: "10.9.8.7", Hostname: "secret-host", Version: "v-secret"},
+		System:   model.SystemStatus{Callsign: "W1AW", IPAddress: "10.9.8.7", Hostname: "secret-host"},
 		Modem:    model.ModemStatus{Connected: true, Port: "/dev/secret", Firmware: "fw-secret"},
 		Networks: []model.NetworkStatus{{Name: "net-secret", Address: "addr-secret"}},
 	}
@@ -97,14 +97,7 @@ func TestPublicStatusHidesPrivateDetails(t *testing.T) {
 	if n := len(publicStatus(st).LastHeard); n != publicLastHeard {
 		t.Errorf("public status lists %d calls, want %d", n, publicLastHeard)
 	}
-	for i := range st.LastHeard {
-		st.LastHeard[i].Slot = 2
-	}
-	st.LastHeard[19].Slot, st.LastHeard[22].Slot = 1, 1
-	if h := publicStatus(st).LastHeard; len(h) != publicLastHeard+1 || h[publicLastHeard].ID != 20 {
-		t.Errorf("the last talker on a quiet timeslot is missing: %+v", h)
-	}
-	for _, typ := range []string{"log", "oled", "network", "wifi_ap", "flash_progress", "new_type"} {
+	for _, typ := range []string{"log", "network", "wifi_ap", "flash_progress", "new_type"} {
 		if _, ok := publicEvent(model.Event{Type: typ}); ok {
 			t.Errorf("event %q is public", typ)
 		}

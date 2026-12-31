@@ -1,0 +1,81 @@
+// Kept for later, not compiled: see README.md.
+
+// internal/web/server.go, in the interface Backend:
+//	OLEDSnapshot() [1024]byte
+
+// OLEDResponse is the JSON payload for GET /api/oled and SSE "oled" events.
+type OLEDResponse struct {
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	Framebuffer string `json:"framebuffer"`
+}
+
+const (
+	oledWidth  = 128
+	oledHeight = 64
+)
+
+// in buildRouter:
+//	mux.HandleFunc("GET /api/oled", s.handleOLED)
+
+func (s *Server) handleOLED(w http.ResponseWriter, r *http.Request) {
+	buf := s.backend.OLEDSnapshot()
+	writeJSON(w, http.StatusOK, encodeOLED(buf[:]))
+}
+
+// in streamEvents, after the first status:
+//	if !public {
+//		initOLED := s.backend.OLEDSnapshot()
+//		if err := writeSSEEvent(w, flusher, "oled", encodeOLED(initOLED[:])); err != nil {
+//			return
+//		}
+//	}
+//	payload := normalizeEventData(evType, ev.Data) // instead of ev.Data
+
+func normalizeEventData(evType string, data any) any {
+	if evType != "oled" {
+		return data
+	}
+	switch v := data.(type) {
+	case [1024]byte:
+		return encodeOLED(v[:])
+	case *[1024]byte:
+		if v != nil {
+			return encodeOLED(v[:])
+		}
+	case []byte:
+		return encodeOLED(v)
+	}
+	return data
+}
+
+func encodeOLED(buf []byte) OLEDResponse {
+	return OLEDResponse{
+		Width:       oledWidth,
+		Height:      oledHeight,
+		Framebuffer: base64.StdEncoding.EncodeToString(buf),
+	}
+}
+
+// internal/engine/engine.go, in start:
+//	oled.OnChange(func(frame [1024]byte) {
+//		e.bus.Publish(model.Event{Type: "oled", Data: frame})
+//	})
+
+func (e *Engine) OLEDSnapshot() [1024]byte {
+	e.mu.RLock()
+	oled := e.oled
+	e.mu.RUnlock()
+	if oled == nil {
+		return [1024]byte{}
+	}
+	return oled.Snapshot()
+}
+
+// SnapshotBase64 returns the current 1024-byte framebuffer encoded as standard
+// base64 for lightweight Web Dashboard streaming.
+func (o *OLED) SnapshotBase64() string {
+	snap := o.Snapshot()
+	return base64.StdEncoding.EncodeToString(snap[:])
+}
+

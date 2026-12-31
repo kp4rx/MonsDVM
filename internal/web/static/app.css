@@ -500,6 +500,7 @@ a:hover {
 
 .slot-header {
   display: flex;
+  min-height: 1.6rem;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -559,6 +560,7 @@ a:hover {
 .slot-main {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(60%);
+  grid-template-rows: 2.1rem; /* the same with and without a call */
   align-items: baseline;
   column-gap: 12px;
   min-height: 46px;
@@ -701,57 +703,11 @@ a:hover {
 .ber-warn { color: var(--amber); }
 .ber-bad  { color: var(--red); }
 
-/* ==================== MIDDLE GRID (OLED + NETWORKS) ==================== */
+/* ==================== MIDDLE GRID (NETWORKS) ==================== */
 .mid-grid {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
 }
-
-.oled-card {
-  display: flex;
-  flex-direction: column;
-}
-
-.oled-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.oled-stage {
-  display: grid;
-  place-items: center;
-  padding: 6px 2px 2px;
-}
-
-.oled-bezel {
-  padding: 12px;
-  border-radius: 10px;
-  background: #04070b;
-  border: 2px solid #202c3d;
-  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.9), 0 0 18px rgba(34, 211, 238, 0.14);
-}
-
-.oled-bezel[data-phosphor="white"] {
-  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.9), 0 0 16px rgba(226, 232, 240, 0.12);
-}
-
-.oled-bezel[data-phosphor="amber"] {
-  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.9), 0 0 18px rgba(251, 191, 36, 0.16);
-}
-
-.oled-canvas {
-  display: block;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  background: #020408;
-  border-radius: 2px;
-}
-
-.oled-canvas.scale-2 { width: 256px; height: 128px; }
-.oled-canvas.scale-3 { width: 384px; height: 192px; }
 
 /* ==================== DMR NETWORKS PANEL ==================== */
 .networks-list {
@@ -1964,7 +1920,6 @@ a:hover {
 
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 1080px) {
-  .mid-grid,
   .config-grid,
   .admin-grid,
   .selfcare-grid,
@@ -2013,11 +1968,6 @@ a:hover {
   }
   .field.span-2 {
     grid-column: span 1;
-  }
-  .oled-canvas.scale-3 {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 2 / 1;
   }
   .topbar {
     position: static;

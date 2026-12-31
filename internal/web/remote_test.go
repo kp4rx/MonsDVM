@@ -64,7 +64,6 @@ func TestRemoteAllowList(t *testing.T) {
 		{"GET", "/", "", 403},
 		{"GET", "/static/app.js", "", 403},
 		{"GET", "/api/events", "", 403},
-		{"GET", "/api/oled", "", 403},
 		{"GET", "/api/remote", "", 403},
 		{"POST", "/api/remote/new-code", "", 403},
 		{"GET", "/api/telemetry", "", 403},
