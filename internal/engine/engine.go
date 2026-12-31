@@ -442,7 +442,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 	}
 	go e.hosts.Run(ctx, hosts.Wanted(cfg), func(level, format string, args ...any) {
 		e.logf(level, "hosts", format, args...)
-	}, e.writeFile)
+	}, persist.SaveFile)
 
 	if !cfg.DMR.Enable && modes != nil {
 		e.logf("INFO", "network", "DMR is off; its networks are not connected")
@@ -670,9 +670,6 @@ func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Control
 	}
 }
 
-// writeFile runs fn with the SD card writable, then locks and commits it.
-func (e *Engine) writeFile(fn func() error) error { return persist.WithWrite(fn) }
-
 // keepNXDNIDs loads the list of NXDN IDs and downloads it if it is missing or old.
 func (e *Engine) keepNXDNIDs(ctx context.Context, l *dmrid.Lookup, path string, hours int) {
 	if err := l.Load(); err == nil {
@@ -689,7 +686,7 @@ func (e *Engine) keepNXDNIDs(ctx context.Context, l *dmrid.Lookup, path string, 
 		if l.Count() > 0 && (hours <= 0 || path == "" || !dmrIDsDue(path, hours, time.Now())) {
 			continue
 		}
-		n, err := l.UpdateFromURL(ctx, nxdnIDURL, e.writeFile)
+		n, err := l.UpdateFromURL(ctx, nxdnIDURL, persist.SaveFile)
 		if err != nil {
 			e.logf("WARN", "nxdn", "Could not update the NXDN IDs: %v", err)
 		} else {
@@ -1140,7 +1137,7 @@ func (e *Engine) UpdateDMRIDs(ctx context.Context) (int, error) {
 	}
 	defer e.idUpdateMu.Unlock()
 	e.logf("INFO", "dmrid", "Downloading latest DMR ID database from %s...", url)
-	n, err := lookup.UpdateFromURL(ctx, url, persist.WithWrite)
+	n, err := lookup.UpdateFromURL(ctx, url, persist.SaveFile)
 	if errors.Is(err, dmrid.ErrNotSaved) {
 		e.logf("WARN", "dmrid", "%v", err)
 	} else if err != nil {

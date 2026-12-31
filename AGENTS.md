@@ -98,7 +98,7 @@
    - `update` settings are saved with `PUT /api/update/settings`; `PUT /api/config` ignores them except from the Advanced editor (`strict=1`). Consoles never see or change `update.server`, also not in error texts.
 
 12. **Two processes** (`docs/security.md`):
-   - Nearly all code runs in the worker, as user 8610. It cannot start programs with rights, write outside `/etc/monsdvm` and `/var/lib/monsdvm`, or open devices itself: use `devfile.Open`, `persist.WithWrite` and `engine.System`.
+   - Nearly all code runs in the worker, as user 8610. It cannot start programs with rights, write outside `/etc/monsdvm` and `/var/lib/monsdvm`, or open devices itself: use `devfile.Open`, `persist.WithWrite` (files in RAM), `persist.SaveFile` (lists on the SD card) and `engine.System`.
    - A new job for the root part must check everything it gets. Never let the worker choose a command, program, path or a line of a system file: `wpa_supplicant.conf` can load programs.
    - The root part must not write to or trust files in `/etc/monsdvm`; it keeps its own in `/etc/monsdvm-update`. `handOver` runs while the worker does and must stay inside the folder (`os.Root`).
    - An update replaces only the program. The start script and `/etc/passwd` of existing hotspots stay as they are, so the split must work without changes there.

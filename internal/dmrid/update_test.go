@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"monsdvm/internal/persist"
 )
 
 type roundTrip func(*http.Request) (*http.Response, error)
@@ -76,7 +78,7 @@ func TestUpdateReplacesDatabase(t *testing.T) {
 	}
 }
 
-func direct(fn func() error) error { return fn() }
+func direct(path string, src *os.File) error { return persist.SaveFile(path, src) }
 
 // The card must stay locked while the download is still in progress.
 func TestUpdateUnlocksOnlyForTheFinalCopy(t *testing.T) {
@@ -84,12 +86,12 @@ func TestUpdateUnlocksOnlyForTheFinalCopy(t *testing.T) {
 	l := NewLookup(path)
 	serve(t, goodDB)
 	unlocked := false
-	n, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv", func(fn func() error) error {
+	n, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv", func(path string, src *os.File) error {
 		if l.Count() != 2 {
 			t.Error("card unlocked before the download was validated")
 		}
 		unlocked = true
-		return fn()
+		return direct(path, src)
 	})
 	if err != nil || n != 2 || !unlocked {
 		t.Fatalf("n=%d err=%v unlocked=%v", n, err, unlocked)
@@ -102,7 +104,7 @@ func TestUpdateUnlocksOnlyForTheFinalCopy(t *testing.T) {
 func TestUpdateReportsUnsavedDatabase(t *testing.T) {
 	l := NewLookup(filepath.Join(t.TempDir(), "DMRIds.dat"))
 	serve(t, goodDB)
-	n, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv", func(func() error) error { return os.ErrPermission })
+	n, err := l.UpdateFromURL(context.Background(), "http://ids.test/user.csv", func(string, *os.File) error { return os.ErrPermission })
 	if !errors.Is(err, ErrNotSaved) || n != 2 || l.Count() != 2 {
 		t.Fatalf("n=%d count=%d err=%v", n, l.Count(), err)
 	}

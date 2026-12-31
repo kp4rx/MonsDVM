@@ -304,3 +304,29 @@ func TestHandOver(t *testing.T) {
 		t.Error("a link was accepted as the folder")
 	}
 }
+
+func TestDataFile(t *testing.T) {
+	got := make(chan string, 1) // of the path and the content
+	c, _, _ := connect(t, func(s *server) {
+		s.data = func(p string, src *os.File) error {
+			b, err := io.ReadAll(io.NewSectionReader(src, 0, 100))
+			got <- p + " " + string(b)
+			return err
+		}
+	})
+	src, err := os.Create(filepath.Join(t.TempDir(), "x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	src.WriteString("a list")
+	if err := c.call(context.Background(), opData, "/a/b", nil, int(src.Fd())); err != nil {
+		t.Fatal(err)
+	}
+	if g := <-got; g != "/a/b a list" {
+		t.Error(g)
+	}
+	if err := c.call(context.Background(), opData, "/a/b", nil); err == nil {
+		t.Error("a request without a file was accepted")
+	}
+}

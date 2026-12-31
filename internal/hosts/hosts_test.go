@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"monsdvm/internal/config"
 	"monsdvm/internal/mode"
+	"monsdvm/internal/persist"
 )
 
 func dvrefList(n int) string {
@@ -85,7 +87,7 @@ func TestRefreshDVRef(t *testing.T) {
 	}
 
 	saves := 0
-	save := func(fn func() error) error { saves++; return fn() }
+	save := func(path string, src *os.File) error { saves++; return persist.SaveFile(path, src) }
 	if err := m.saveIfDue(save); err != nil || saves != 1 {
 		t.Fatal(err, saves)
 	}

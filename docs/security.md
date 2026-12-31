@@ -20,6 +20,7 @@ The number 8610 has no entry in `/etc/passwd`. That way a software update was en
 |---|---|
 | Open a device | only serial ports (`ttyAMA`, `ttyS`, `ttySC`, `ttyACM`, `ttyUSB`), I2C buses and graphics cards. The worker gets the open device, no other rights |
 | Save to the SD card | no choices: `lbu` packs what it always packs |
+| Replace a list on the SD card | only `DMRIds.dat`, `nxdn.csv` and `reflectors.json.gz` in the folder `monsdvm` of the card, at most 64 MB each |
 | Wi-Fi | network name, password and country, as on the Wi-Fi page. The root part writes the file, because `wpa_supplicant` would load programs that are named in it |
 | Setup mode | the same for the access point. DHCP and DNS run in the worker |
 | Flash the modem | only `stm32flash` of the system, only on a serial port |
@@ -34,7 +35,8 @@ ends too, and the service starts both again.
 
 - `/etc/monsdvm` and `/var/lib/monsdvm` belong to the worker. When MonsDVM starts or reloads, it takes over files that you
   put there as `root`, so editing `monsdvm.json` over SSH works as before.
-- Files that are set in **Advanced**, such as `dmr.dmr_id_file`, must be in one of these two folders to be written.
+- Files that are set in **Advanced**, such as `dmr.dmr_id_file`, must be in one of these two folders to be written. On the SD
+  card itself, only `monsdvm/DMRIds.dat` can be.
 - `/etc/monsdvm-update` belongs to `root`: the result of the last update and the release on offer.
 - `wifi.conf_path` and other programs in `flasher.stm32flash_path` are not used on the hotspot.
 

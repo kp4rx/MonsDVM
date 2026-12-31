@@ -123,16 +123,11 @@ func WithWrite(fn func() error) error {
 	st := Detect()
 	switch st.Mode {
 	case ModeAlpineDisklessRO:
-		if st.ReadOnly {
-			if out, err := execCmdFn("mount", "-o", "remount,rw", st.MountPoint); err != nil {
-				return fmt.Errorf("unlock %s rw: %w (%s)", st.MountPoint, err, strings.TrimSpace(string(out)))
-			}
+		lock, err := unlockCard(st)
+		if err != nil {
+			return err
 		}
-		// Relock even if the card was already writable: an earlier relock may have failed.
-		defer func() {
-			_, _ = execCmdFn("sync")
-			_, _ = execCmdFn("mount", "-o", "remount,ro", st.MountPoint)
-		}()
+		defer lock()
 		if err := fn(); err != nil {
 			return err
 		}
@@ -158,6 +153,20 @@ func WithWrite(fn func() error) error {
 	default:
 		return fn()
 	}
+}
+
+// unlockCard makes the SD card writable until lock is called.
+func unlockCard(st Status) (lock func(), err error) {
+	if st.ReadOnly {
+		if out, err := execCmdFn("mount", "-o", "remount,rw", st.MountPoint); err != nil {
+			return nil, fmt.Errorf("unlock %s rw: %w (%s)", st.MountPoint, err, strings.TrimSpace(string(out)))
+		}
+	}
+	// Relock even if the card was already writable: an earlier relock may have failed.
+	return func() {
+		_, _ = execCmdFn("sync")
+		_, _ = execCmdFn("mount", "-o", "remount,ro", st.MountPoint)
+	}, nil
 }
 
 // Commit explicitly persists pending RAM config changes to the SD card on

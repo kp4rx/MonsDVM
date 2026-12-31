@@ -45,6 +45,7 @@ const (
 const (
 	opDevice  = "device"  // open a serial port, I2C bus or graphics device
 	opCommit  = "commit"  // save the files in RAM to the SD card
+	opData    = "data"    // replace a list on the SD card
 	opPower   = "power"   // reboot or shutdown
 	opFlash   = "flash"   // write modem firmware
 	opWiFi    = "wifi"    // methods of wifi.Control

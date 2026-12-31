@@ -32,6 +32,7 @@ type server struct {
 	updates update.Root
 	wifi    func(iface string) wifi.Control
 	commit  func() error
+	data    func(path string, src *os.File) error
 	power   func(action string) error
 	flash   func(context.Context, []byte, flasher.Options) (*flasher.Result, error)
 
@@ -42,7 +43,7 @@ type server struct {
 
 func newServer(conn *net.UnixConn, updates update.Root) *server {
 	return &server{
-		conn: conn, updates: updates, commit: persist.Commit, power: power, flash: flasher.Flash,
+		conn: conn, updates: updates, commit: persist.Commit, data: persist.SaveDataFile, power: power, flash: flasher.Flash,
 		wifi:  func(iface string) wifi.Control { return wifi.NewManager(wifi.Options{Interface: iface}) },
 		radio: map[string]wifi.Control{},
 	}
@@ -140,6 +141,15 @@ func (s *server) do(r request, files []*os.File) (res any, fd int, err error) {
 		return nil, fd, err
 	case opCommit:
 		return nil, -1, s.commit()
+	case opData:
+		var path string
+		if err = args(&path); err == nil && len(files) != 1 {
+			err = errors.New("bad request")
+		}
+		if err == nil {
+			err = s.data(path, files[0])
+		}
+		return nil, -1, err
 	case opPower:
 		var action string
 		if err = args(&action); err == nil {

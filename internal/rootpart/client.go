@@ -64,6 +64,9 @@ func Connect(lost func()) (*Client, error) {
 	go func() { <-c.gone; lost() }()
 	devfile.Open = c.open
 	persist.CommitElsewhere = func() error { return c.call(context.Background(), opCommit, nil, nil) }
+	persist.SaveElsewhere = func(path string, src *os.File) error {
+		return c.call(context.Background(), opData, path, nil, int(src.Fd()))
+	}
 	sysinfo.Companion = os.Getppid()
 	return c, nil
 }

@@ -23,7 +23,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
@@ -363,7 +362,7 @@ func (m *Manager) download(ctx context.Context, src *source, call string) (map[m
 
 // Run keeps the wanted lists fresh until ctx ends. save wraps the writing of the
 // file, which unlocks the SD card.
-func (m *Manager) Run(ctx context.Context, wanted []mode.Kind, logf func(level, format string, args ...any), save func(func() error) error) {
+func (m *Manager) Run(ctx context.Context, wanted []mode.Kind, logf func(level, format string, args ...any), save func(path string, src *os.File) error) {
 	wait := time.Minute + rand.N(2*time.Minute) // after the ID list has loaded
 	if m.missing(wanted) {
 		wait = 15 * time.Second
@@ -421,7 +420,7 @@ type saved struct {
 
 // saveIfDue writes changed lists: at once if there is no file yet or it lacks a
 // list, otherwise at most once a week.
-func (m *Manager) saveIfDue(wrap func(func() error) error) error {
+func (m *Manager) saveIfDue(save func(path string, src *os.File) error) error {
 	m.mu.Lock()
 	if m.path == "" || !m.dirty || !m.savedAt.IsZero() && time.Since(m.savedAt) < saveEvery {
 		m.mu.Unlock()
@@ -438,17 +437,16 @@ func (m *Manager) saveIfDue(wrap func(func() error) error) error {
 	if err != nil {
 		return err
 	}
-	return wrap(func() error {
-		if err := os.MkdirAll(filepath.Dir(m.path), 0o755); err != nil {
-			return err
-		}
-		tmp := m.path + ".tmp"
-		defer os.Remove(tmp)
-		if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
-			return err
-		}
-		return os.Rename(tmp, m.path)
-	})
+	tmp, err := os.CreateTemp("", "reflectors-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		return err
+	}
+	return save(m.path, tmp)
 }
 
 func (m *Manager) loadSaved() {
