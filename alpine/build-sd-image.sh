@@ -361,7 +361,9 @@ if [[ -n "${IMG_OUT}" ]]; then
     MNT="$(diskutil info "${DEV}s1" | awk -F': *' '/Mount Point:/{print $2}')"
   fi
   echo "Copying SD card filesystem into ${MNT}..."
-  cp -RX "${OUT_DIR}/." "${MNT}/" # -X: no "._" files
+  COPYFILE_DISABLE=1 cp -R "${OUT_DIR}/." "${MNT}/"
+  # macOS writes a "._" file for each file on FAT32
+  [[ "${MNT}" == /Volumes/* ]] && find "${MNT}" -name '._*' -type f -delete
   # Remove any macOS Finder/Spotlight clutter from FAT32 image
   rm -rf "${MNT}/.Spotlight-V100" "${MNT}/.fseventsd" "${MNT}/.Trashes" "${MNT}"/._* 2>/dev/null || true
   sync
