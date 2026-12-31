@@ -1,0 +1,44 @@
+# What runs with which rights
+
+On the hotspot MonsDVM runs as two processes of the same program. `ps` shows both:
+
+| | User | Does |
+|---|---|---|
+| **Root part** | `root` | only the jobs listed below |
+| **Worker** | `8610` | everything else: radio, networks, web interface, displays, telemetry, remote management |
+
+The worker handles everything that comes from outside. If somebody finds a fault in it, they do not get control of the Pi:
+they cannot change the program or the system, read the Wi-Fi passwords or the root password, or stay after an update.
+They can do what MonsDVM itself can do: use the radio, change MonsDVM's settings, and read the passwords and keys in them.
+They could also connect the Pi to another Wi-Fi network or turn it off.
+
+The number 8610 has no entry in `/etc/passwd`. That way a software update was enough to introduce it.
+
+## The jobs of the root part
+
+| Job | What is checked |
+|---|---|
+| Open a device | only serial ports (`ttyAMA`, `ttyS`, `ttySC`, `ttyACM`, `ttyUSB`), I2C buses and graphics cards. The worker gets the open device, no other rights |
+| Save to the SD card | no choices: `lbu` packs what it always packs |
+| Wi-Fi | network name, password and country, as on the Wi-Fi page. The root part writes the file, because `wpa_supplicant` would load programs that are named in it |
+| Setup mode | the same for the access point. DHCP and DNS run in the worker |
+| Flash the modem | only `stm32flash` of the system, only on a serial port |
+| Updates | signature, checksum and version, see [updates.md](updates.md) |
+| Power | restart or shut down |
+
+They talk through a socket that both get when they start and nobody else can open. The worker may use ports below 1024
+(web page, DHCP, DNS) and cannot get more rights, not even through programs like `doas`. If one of the two ends, the other
+ends too, and the service starts both again.
+
+## Files
+
+- `/etc/monsdvm` and `/var/lib/monsdvm` belong to the worker. When MonsDVM starts or reloads, it takes over files that you
+  put there as `root`, so editing `monsdvm.json` over SSH works as before.
+- Files that are set in **Advanced**, such as `dmr.dmr_id_file`, must be in one of these two folders to be written.
+- `/etc/monsdvm-update` belongs to `root`: the result of the last update and the release on offer.
+- `wifi.conf_path` and other programs in `flasher.stm32flash_path` are not used on the hotspot.
+
+## When there is only one process
+
+If MonsDVM is not started as `root`, if the folder of its configuration file is not called `monsdvm`, or if the root file
+system is a read-only disk. It then does everything with the rights that it was started with.

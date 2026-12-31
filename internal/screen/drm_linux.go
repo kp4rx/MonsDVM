@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"monsdvm/internal/devfile"
 )
 
 // Kernel mode setting through /dev/dri, using the ioctls and structures of the
@@ -123,7 +125,7 @@ type kmsDisplay struct {
 }
 
 func openDisplay(card string) (_ display, err error) {
-	fd, err := syscall.Open(card, syscall.O_RDWR|syscall.O_CLOEXEC, 0)
+	fd, err := devfile.Open(card, false)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", card, err)
 	}

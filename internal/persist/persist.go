@@ -37,6 +37,10 @@ var GuardCommit func(pack func() error) error
 // taken for incomplete.
 var ConfigFile string
 
+// CommitElsewhere, if set, saves the files in RAM to the SD card in place of this
+// process, which has no right to. Set it once, before anything is written.
+var CommitElsewhere func() error
+
 var (
 	persistMu sync.Mutex
 	// Hooks for unit testing.
@@ -108,6 +112,13 @@ func Exclusive(fn func() error) error {
 func WithWrite(fn func() error) error {
 	persistMu.Lock()
 	defer persistMu.Unlock()
+
+	if CommitElsewhere != nil {
+		if err := fn(); err != nil {
+			return err
+		}
+		return CommitElsewhere()
+	}
 
 	st := Detect()
 	switch st.Mode {

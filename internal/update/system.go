@@ -115,9 +115,8 @@ type trial struct {
 var _ Root = (*System)(nil)
 
 // NewSystem prepares updates of the running program. The result of the last one
-// is kept next to the configuration file.
-func NewSystem(version, configPath string) *System {
-	dir := filepath.Dir(configPath)
+// and the offered release are kept in dir.
+func NewSystem(version, dir string) *System {
 	s := &System{
 		version: version, state: stateFile, result: filepath.Join(dir, "update.json"), offer: filepath.Join(dir, "update-offer.json"),
 		args: os.Args, exec: syscall.Exec, exit: os.Exit,

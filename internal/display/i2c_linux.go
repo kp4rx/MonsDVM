@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"syscall"
+
+	"monsdvm/internal/devfile"
 )
 
 const i2cSlave = 0x0703 // Linux I2C_SLAVE ioctl request code
@@ -24,10 +26,11 @@ func OpenI2C(device string, addr uint8) (Bus, error) {
 	if addr == 0 {
 		addr = DefaultI2CAddr
 	}
-	f, err := os.OpenFile(device, os.O_RDWR, 0)
+	fd, err := devfile.Open(device, false)
 	if err != nil {
 		return nil, fmt.Errorf("open i2c %s: %w", device, err)
 	}
+	f := os.NewFile(uintptr(fd), device)
 	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), uintptr(i2cSlave), uintptr(addr))
 	if errno != 0 {
 		_ = f.Close()

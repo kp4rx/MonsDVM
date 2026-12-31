@@ -44,6 +44,8 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
   - Callsign, version, hardware and counters; never your DMR ID, location or frequencies. The settings show exactly what is sent ([`docs/telemetry.md`](docs/telemetry.md))
 - **Software Updates (`internal/update`)**
   - Shows a new version when the console announces it, without asking regularly. Install it from the dashboard, or automatically at a day and time you choose. Releases are signed, and a version that does not work is replaced by the previous one ([`docs/updates.md`](docs/updates.md))
+- **Least Privilege (`internal/rootpart`)**
+  - The radio, web and network code runs without root rights. A small separate process does the few jobs that need them and checks each request ([`docs/security.md`](docs/security.md))
 - **WPSD Drop-in Migration**
   - Directly import your existing `/etc/mmdvmhost`, `/etc/dmrgateway`, and `/etc/bmapi.key` INI files!
 

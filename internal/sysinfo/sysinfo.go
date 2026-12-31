@@ -118,13 +118,19 @@ func readMemMB() (used, total float64) {
 	return used, total
 }
 
-// readProcMemMB returns the physical memory this process occupies, as in top.
+// Companion is the process ID of the root part, whose memory counts too. 0: none.
+var Companion int
+
+// readProcMemMB returns the physical memory this program occupies, as in top. The
+// root part runs the same file, so only what it does not share is added.
 func readProcMemMB() float64 {
-	b, err := os.ReadFile("/proc/self/statm")
-	if f := strings.Fields(string(b)); err == nil && len(f) > 1 {
-		if pages, err := strconv.ParseUint(f[1], 10, 64); err == nil {
-			return float64(pages) * float64(os.Getpagesize()) / (1024 * 1024)
+	if total, _, ok := statm("self"); ok {
+		if Companion > 0 {
+			if t, shared, ok := statm(strconv.Itoa(Companion)); ok && t > shared {
+				total += t - shared
+			}
 		}
+		return float64(total) * float64(os.Getpagesize()) / (1024 * 1024)
 	}
 	var ms runtime.MemStats // not Linux: memory in use by Go
 	runtime.ReadMemStats(&ms)
@@ -158,4 +164,16 @@ func readUptimeSec() uint64 {
 		return uint64(time.Since(startTime).Seconds())
 	}
 	return uint64(v)
+}
+
+// statm returns the resident and the shared part of it, in pages.
+func statm(pid string) (resident, shared uint64, ok bool) {
+	b, err := os.ReadFile("/proc/" + pid + "/statm")
+	f := strings.Fields(string(b))
+	if err != nil || len(f) < 3 {
+		return 0, 0, false
+	}
+	resident, err1 := strconv.ParseUint(f[1], 10, 64)
+	shared, err2 := strconv.ParseUint(f[2], 10, 64)
+	return resident, shared, err1 == nil && err2 == nil
 }

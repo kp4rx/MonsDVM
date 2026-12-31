@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"path/filepath"
-	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,7 +17,10 @@ const (
 	DefaultAPChannel    = 6
 	DefaultAPIP         = "192.168.50.1"
 	DefaultAPTimeoutSec = 60
+)
 
+// In /run, where only root can write.
+var (
 	apConfPath = "/var/run/monsdvm-ap.conf"
 	apPIDPath  = "/var/run/monsdvm-ap.pid"
 )
@@ -103,10 +105,9 @@ func ValidateAPConfig(cfg APConfig) error {
 // APController manages automatic Wi-Fi fallback into SoftAP + Captive Portal mode
 // using Alpine's built-in wpa_supplicant AP mode (mode=2) plus pure-Go DHCP and DNS.
 type APController struct {
-	mgr    *Manager
-	runner CmdRunner
-	mock   bool
-	iface  string
+	mgr   Control
+	mock  bool
+	iface string
 
 	mu            sync.Mutex
 	cfg           APConfig
@@ -126,38 +127,20 @@ type APController struct {
 	watchDone   chan struct{}
 
 	// Optional overrides for unit tests
-	apConfFile string
-	apPIDFile  string
 	dhcpListen string
 	dnsListen  string
 }
 
 // NewAPController constructs an APController bound to a Wi-Fi Manager.
-func NewAPController(mgr *Manager, cfg APConfig, onStateChange func(APStatus), logf func(level, comp, format string, args ...any)) *APController {
+func NewAPController(mgr Control, cfg APConfig, onStateChange func(APStatus), logf func(level, comp, format string, args ...any)) *APController {
 	norm := NormalizeAPConfig(cfg)
-	iface := defaultInterface
-	mock := runtime.GOOS != "linux"
-	var runner CmdRunner
-	if mgr != nil {
-		if mgr.iface != "" {
-			iface = mgr.iface
-		}
-		mock = mgr.mock
-		runner = mgr.runner
-	}
-	if runner == nil {
-		runner = ExecRunner{}
-	}
 	return &APController{
 		mgr:           mgr,
-		runner:        runner,
-		mock:          mock,
-		iface:         iface,
+		mock:          mgr.IsMock(),
+		iface:         mgr.Interface(),
 		cfg:           norm,
 		onStateChange: onStateChange,
 		logf:          logf,
-		apConfFile:    apConfPath,
-		apPIDFile:     apPIDPath,
 	}
 }
 
@@ -347,16 +330,14 @@ func (a *APController) StartAP(ctx context.Context, reason string) error {
 
 	// Capture nearby Wi-Fi networks before taking wlan0 out of station mode so
 	// the captive portal can immediately display an SSID picker.
-	if a.mgr != nil {
-		scanCtx, scanCancel := context.WithTimeout(ctx, 5*time.Second)
-		nets, err := a.mgr.Scan(scanCtx)
-		scanCancel()
-		if err == nil && len(nets) > 0 {
-			a.mu.Lock()
-			a.cachedScan = nets
-			a.cachedScanAt = time.Now()
-			a.mu.Unlock()
-		}
+	scanCtx, scanCancel := context.WithTimeout(ctx, 5*time.Second)
+	nets, err := a.mgr.Scan(scanCtx)
+	scanCancel()
+	if err == nil && len(nets) > 0 {
+		a.mu.Lock()
+		a.cachedScan = nets
+		a.cachedScanAt = time.Now()
+		a.mu.Unlock()
 	}
 
 	apIP := net.ParseIP(cfg.IP).To4()
@@ -381,45 +362,9 @@ func (a *APController) StartAP(ctx context.Context, reason string) error {
 		return nil
 	}
 
-	// Determine country code from existing wpa_supplicant.conf if available
-	country := "US"
-	if a.mgr != nil {
-		if st, err := a.mgr.Status(ctx); err == nil && st.Country != "" {
-			country = st.Country
-		}
-	}
-
-	confContent := BuildWPASupplicantAPConf(cfg, country)
-	if err := os.MkdirAll(filepath.Dir(a.apConfFile), 0o755); err != nil {
-		return fmt.Errorf("create AP conf dir: %w", err)
-	}
-	if err := os.WriteFile(a.apConfFile, []byte(confContent), 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", a.apConfFile, err)
-	}
-
-	// Tear down client Wi-Fi daemons cleanly before switching wlan0 to AP mode.
-	// --nodeps: otherwise OpenRC also stops services that need the network,
-	// including MonsDVM itself.
-	_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "dhcpcd", "stop")
-	_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "wpa_supplicant", "stop")
-	_, _ = a.runner.Run(ctx, "pkill", "-f", a.apConfFile)
-	_, _ = a.runner.Run(ctx, "ip", "addr", "flush", "dev", a.iface)
-	if out, err := a.runner.Run(ctx, "ip", "addr", "add", cfg.IP+"/24", "dev", a.iface); err != nil {
-		a.setErr(fmt.Sprintf("ip addr add: %v (%s)", err, strings.TrimSpace(string(out))))
-		return fmt.Errorf("assign AP IP %s: %w (%s)", cfg.IP, err, strings.TrimSpace(string(out)))
-	}
-	if out, err := a.runner.Run(ctx, "ip", "link", "set", a.iface, "up"); err != nil {
-		a.setErr(fmt.Sprintf("ip link up: %v (%s)", err, strings.TrimSpace(string(out))))
-		return fmt.Errorf("bring up %s: %w (%s)", a.iface, err, strings.TrimSpace(string(out)))
-	}
-
-	if out, err := a.runner.Run(ctx, "wpa_supplicant", "-B", "-i", a.iface, "-c", a.apConfFile, "-P", a.apPIDFile); err != nil {
-		a.setErr(fmt.Sprintf("wpa_supplicant AP: %v (%s)", err, strings.TrimSpace(string(out))))
-		// Best-effort restore client services so device isn't stranded
-		_, _ = a.runner.Run(ctx, "ip", "addr", "flush", "dev", a.iface)
-		_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "wpa_supplicant", "start")
-		_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "dhcpcd", "start")
-		return fmt.Errorf("start wpa_supplicant AP: %w (%s)", err, strings.TrimSpace(string(out)))
+	if err := a.mgr.APUp(ctx, cfg); err != nil {
+		a.setErr(err.Error())
+		return err
 	}
 
 	apCtx, apCancel := context.WithCancel(context.Background())
@@ -495,18 +440,7 @@ func (a *APController) StopAP(ctx context.Context) error {
 	}
 
 	if !a.mock {
-		if pidBytes, err := os.ReadFile(a.apPIDFile); err == nil {
-			pid := strings.TrimSpace(string(pidBytes))
-			if pid != "" {
-				_, _ = a.runner.Run(ctx, "kill", pid)
-			}
-		}
-		_, _ = a.runner.Run(ctx, "pkill", "-f", a.apConfFile)
-		_ = os.Remove(a.apConfFile)
-		_ = os.Remove(a.apPIDFile)
-		_, _ = a.runner.Run(ctx, "ip", "addr", "flush", "dev", a.iface)
-		_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "wpa_supplicant", "start")
-		_, _ = a.runner.Run(ctx, "rc-service", "--nodeps", "dhcpcd", "start")
+		_ = a.mgr.APDown(ctx)
 	}
 
 	a.mu.Lock()
@@ -530,10 +464,8 @@ func (a *APController) setErr(msg string) {
 // hasClientConnectivity returns true if the hotspot currently has a usable
 // non-loopback, non-AP IPv4 address on wlan0 or another LAN interface.
 func (a *APController) hasClientConnectivity(ctx context.Context, apIP string) bool {
-	if a.mgr != nil {
-		if st, err := a.mgr.Status(ctx); err == nil && st.Connected && st.IPAddress != "" && st.IPAddress != apIP {
-			return true
-		}
+	if st, err := a.mgr.Status(ctx); err == nil && st.Connected && st.IPAddress != "" && st.IPAddress != apIP {
+		return true
 	}
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -562,6 +494,67 @@ func (a *APController) hasClientConnectivity(ctx context.Context, apIP string) b
 		}
 	}
 	return false
+}
+
+// APUp stops the Wi-Fi client and starts an access point with cfg.IP on the interface.
+// If that fails the client is started again. DHCP and DNS are up to the caller.
+func (m *Manager) APUp(ctx context.Context, cfg APConfig) error {
+	if m.mock {
+		return nil
+	}
+	cfg = NormalizeAPConfig(cfg)
+	if err := ValidateAPConfig(cfg); err != nil {
+		return err
+	}
+	conf := BuildWPASupplicantAPConf(cfg, m.readCountry())
+	if err := os.WriteFile(apConfPath, []byte(conf), 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", apConfPath, err)
+	}
+
+	// Tear down client Wi-Fi daemons cleanly before switching wlan0 to AP mode.
+	// --nodeps: otherwise OpenRC also stops services that need the network,
+	// including MonsDVM itself.
+	_, _ = m.runner.Run(ctx, "rc-service", "--nodeps", "dhcpcd", "stop")
+	_, _ = m.runner.Run(ctx, "rc-service", "--nodeps", "wpa_supplicant", "stop")
+	_, _ = m.runner.Run(ctx, "pkill", "-f", apConfPath)
+	_, _ = m.runner.Run(ctx, "ip", "addr", "flush", "dev", m.iface)
+	for _, step := range []struct {
+		what string
+		cmd  []string
+	}{
+		{"assign AP IP " + cfg.IP, []string{"ip", "addr", "add", cfg.IP + "/24", "dev", m.iface}},
+		{"bring up " + m.iface, []string{"ip", "link", "set", m.iface, "up"}},
+		{"start wpa_supplicant AP", []string{"wpa_supplicant", "-B", "-i", m.iface, "-c", apConfPath, "-P", apPIDPath}},
+	} {
+		if _, err := m.runner.Run(ctx, step.cmd[0], step.cmd[1:]...); err != nil {
+			m.startClient(ctx) // so that the device is not stranded
+			return fmt.Errorf("%s: %w", step.what, err)
+		}
+	}
+	return nil
+}
+
+// APDown stops the access point and starts the Wi-Fi client again.
+func (m *Manager) APDown(ctx context.Context) error {
+	if m.mock {
+		return nil
+	}
+	if b, err := os.ReadFile(apPIDPath); err == nil {
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
+			_, _ = m.runner.Run(ctx, "kill", strconv.Itoa(pid))
+		}
+	}
+	_, _ = m.runner.Run(ctx, "pkill", "-f", apConfPath)
+	_ = os.Remove(apConfPath)
+	_ = os.Remove(apPIDPath)
+	m.startClient(ctx)
+	return nil
+}
+
+func (m *Manager) startClient(ctx context.Context) {
+	_, _ = m.runner.Run(ctx, "ip", "addr", "flush", "dev", m.iface)
+	_, _ = m.runner.Run(ctx, "rc-service", "--nodeps", "wpa_supplicant", "start")
+	_, _ = m.runner.Run(ctx, "rc-service", "--nodeps", "dhcpcd", "start")
 }
 
 // BuildWPASupplicantAPConf renders a wpa_supplicant mode=2 SoftAP configuration

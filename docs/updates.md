@@ -101,14 +101,15 @@ The private key is `~/.config/monsdvm/release.key` (or the file named in `MONSDV
 
 `internal/release` is the signed format, `cmd/release` the tool, [remote-protocol.md](remote-protocol.md) the protocol.
 `internal/update` has two parts: `Manager` (announcements in `notice.go`, waiting, schedule, trial) and `System`, which does everything that needs
-root rights and checks the release itself instead of trusting the manager.
+root rights and checks the release itself instead of trusting the manager. On the hotspot they are in different processes,
+see [security.md](security.md). Up to version 0.9.2 the two files in `/etc/monsdvm-update` were in `/etc/monsdvm`.
 
 | File | |
 |---|---|
 | `/usr/local/bin/monsdvm.new`, `.previous`, `.trial` | during an update, in RAM |
 | `/run/monsdvm-update.json` | state of the trial, in RAM |
-| `/etc/monsdvm/update.json` | result of the last update |
-| `/etc/monsdvm/update-offer.json` | the signed release on offer, written once per release |
+| `/etc/monsdvm-update/update.json` | result of the last update |
+| `/etc/monsdvm-update/update-offer.json` | the signed release on offer, written once per release |
 
 While a version is on trial, saving settings puts the previous program in place while the files for the SD card are packed, so
 that the card never has a program that has not proved itself. Somebody who runs `lbu commit` by hand during the trial gets

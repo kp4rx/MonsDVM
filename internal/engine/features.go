@@ -57,6 +57,12 @@ func (e *Engine) initFeatureManagersLocked(cfg *config.Config) {
 		e.tgif.UpdateDMRID(tgifID)
 	}
 
+	if e.wifiMgr == nil && e.opts.System != nil && !e.opts.MockModem {
+		if p := cfg.WiFi.ConfPath; p != "" && p != config.DefaultConfig().WiFi.ConfPath {
+			e.logf("WARN", "wifi", "wifi.conf_path is ignored: only the Wi-Fi settings of the system can be used")
+		}
+		e.wifiMgr = e.opts.System.WiFi(cfg.WiFi.Interface)
+	}
 	if e.wifiMgr == nil {
 		e.wifiMgr = wifi.NewManager(wifi.Options{
 			Interface:  cfg.WiFi.Interface,
@@ -381,7 +387,7 @@ func (e *Engine) TGIFUnlink(ctx context.Context, slot uint8) error {
 
 // --- Wi-Fi Manager ---
 
-func (e *Engine) wifiManager() *wifi.Manager {
+func (e *Engine) wifiManager() wifi.Control {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.wifiMgr == nil {
@@ -651,7 +657,11 @@ func (e *Engine) FlashModem(ctx context.Context, imageBytes []byte, req web.Flas
 	// Closing the browser must not kill stm32flash halfway through a write.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flashTimeout)
 	defer cancel()
-	res, err := flasher.Flash(ctx, imageBytes, opts)
+	flash := flasher.Flash
+	if e.opts.System != nil && !opts.Mock {
+		flash = e.opts.System.Flash
+	}
+	res, err := flash(ctx, imageBytes, opts)
 	if err != nil {
 		e.logf("ERROR", "flasher", "Modem flash failed: %v", err)
 		return nil, err

@@ -34,6 +34,24 @@ func versionText() string {
 	return fmt.Sprintf("MonsDVM %s (%s)", version, commit)
 }
 
+// parts is what differs between a program that may do everything and the worker.
+type parts struct {
+	updater   update.Root
+	system    engine.System // nil: this process may do everything itself
+	onRestart func(shutdown func())
+}
+
+// whole is the program without a root part: on a computer for development, or if it
+// was not started as root.
+func whole(dir string) parts {
+	// Before anything that could fail in a new version: this puts the previous
+	// one back if the new one keeps failing.
+	u := update.NewSystem(version, dir)
+	u.Boot()
+	log.Print(versionText())
+	return parts{updater: u, onRestart: func(f func()) { u.Shutdown = f }}
+}
+
 func main() {
 	var (
 		configPath  = flag.String("config", "/etc/monsdvm/monsdvm.json", "Path to MonsDVM JSON configuration file")
@@ -55,14 +73,10 @@ func main() {
 
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
-	// Before anything that could fail in a new version: this puts the previous
-	// one back if the new one keeps failing.
-	var updater *update.System
+	var part parts
 	if *writeConfig == "" {
 		persist.ConfigFile, _ = filepath.Abs(*configPath)
-		updater = update.NewSystem(version, *configPath)
-		updater.Boot()
-		log.Print(versionText())
+		part = split(persist.ConfigFile) // does not return in the root part
 	}
 
 	var (
@@ -117,7 +131,8 @@ func main() {
 		Version:    version,
 		MockModem:  *mockModem,
 		DisableI2C: *noOLED,
-		Updater:    updater,
+		Updater:    part.updater,
+		System:     part.system,
 	})
 
 	if err := eng.Start(ctx); err != nil {
@@ -142,10 +157,12 @@ func main() {
 		shCancel()
 		eng.Stop()
 	}
-	updater.Shutdown = shutdown
+	part.onRestart(shutdown)
 	eng.StartUpdates(ctx, func() bool { return !cfg.Web.Enable || webSrv.Listening() })
 
-	go limitLog(ctx, os.Stderr, maxLogBytes)
+	if part.system == nil { // else the root part does it
+		go limitLog(ctx, os.Stderr, maxLogBytes)
+	}
 
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)

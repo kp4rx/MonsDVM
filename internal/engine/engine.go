@@ -48,6 +48,14 @@ type Options struct {
 	ModemTx    modem.Transport // Optional custom modem transport (for tests)
 	OLEDBus    display.Bus     // Optional custom OLED I2C bus (for tests)
 	Updater    update.Root     // Replaces this program; nil if it cannot be updated
+	System     System          // Changes the system; nil if this process may do that itself
+}
+
+// System does what this process has no right to: the client of the root part.
+type System interface {
+	WiFi(iface string) wifi.Control
+	Flash(ctx context.Context, image []byte, o flasher.Options) (*flasher.Result, error)
+	Power(action string) error
 }
 
 // Engine coordinates the MMDVM modem, DMR RF controller, multi-network DMR
@@ -71,7 +79,7 @@ type Engine struct {
 	tgLists    *tglist.Manager
 	hosts      *hosts.Manager
 	modes      *modeSet // nil if there is only DMR
-	wifiMgr    *wifi.Manager
+	wifiMgr    wifi.Control
 	wifiAP     *wifi.APController
 	screen     *screen.Screen
 	screenOnce sync.Once
@@ -1203,6 +1211,12 @@ func (e *Engine) SystemPower(action string) error {
 	go func() {
 		time.Sleep(1 * time.Second)
 		e.Stop()
+		if e.opts.System != nil {
+			if err := e.opts.System.Power(action); err != nil {
+				e.logf("ERROR", "system", "Could not %s: %v", action, err)
+			}
+			return
+		}
 		if _, err := os.Stat(bin); err == nil {
 			_ = exec.Command(bin).Run()
 		} else {

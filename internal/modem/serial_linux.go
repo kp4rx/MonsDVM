@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"monsdvm/internal/devfile"
 )
 
 const (
@@ -46,7 +48,7 @@ func OpenSerial(port string, speed int) (Transport, error) {
 		return nil, err
 	}
 
-	fd, err := syscall.Open(port, syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_NONBLOCK, 0)
+	fd, err := devfile.Open(port, true)
 	if err != nil {
 		return nil, fmt.Errorf("open serial %s: %w", port, err)
 	}

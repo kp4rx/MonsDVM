@@ -95,6 +95,9 @@ func NewManager(opts Options) *Manager {
 	return m
 }
 
+// Interface returns the name of the wireless interface.
+func (m *Manager) Interface() string { return m.iface }
+
 // IsMock reports whether the manager is running in mock mode.
 func (m *Manager) IsMock() bool {
 	return m.mock

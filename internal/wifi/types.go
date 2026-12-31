@@ -73,6 +73,25 @@ type CmdRunner interface {
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
+// Control is what the program does with the Wi-Fi of the system: a Manager, or the
+// root part that runs one.
+type Control interface {
+	Interface() string
+	IsMock() bool
+	Status(ctx context.Context) (Status, error)
+	Scan(ctx context.Context) ([]ScanResult, error)
+	ListSaved() ([]SavedNetwork, error)
+	AddOrUpdateNetwork(ctx context.Context, req AddNetworkRequest) error
+	DeleteNetwork(ctx context.Context, ssid string) error
+	Connect(ctx context.Context, ssid string) error
+	SetCountry(ctx context.Context, country string) error
+	// APUp makes the interface an access point, APDown a client again.
+	APUp(ctx context.Context, cfg APConfig) error
+	APDown(ctx context.Context) error
+}
+
+var _ Control = (*Manager)(nil)
+
 // Options configures a Wi-Fi Manager.
 type Options struct {
 	// Interface is the wireless interface name (default: "wlan0").

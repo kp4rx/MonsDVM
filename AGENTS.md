@@ -40,6 +40,7 @@
 | `internal/remote` | Remote management through MQTT, off by default: sessions, replay protection, one request at a time. Keeps running while the engine restarts. `internal/securelink` has the encryption and pairing code. `internal/engine/link.go` connects both to the engine. |
 | `internal/release`, `cmd/release` | Signed update format with the public key, and the tool that makes the key and the `.mdvm` files. Copied to `monsdvm-remote`. |
 | `internal/update` | Software updates (`docs/updates.md`). `Manager` takes announcements (`notice.go`), fetches, schedules, waits for idle timeslots and watches a new version on trial; `System` (interface `Root`) does what needs root rights and verifies the release itself. `internal/engine/update.go` connects it to the engine. |
+| `internal/rootpart` | The split into a small root part and an unprivileged worker (`docs/security.md`): list of jobs and their checks (`rootpart.go`), `server.go`, `client.go`, start (`start_linux.go`). `internal/devfile` opens devices, in the worker through the root part. |
 | `internal/mqtttest` | Small MQTT server for tests; not in the program. |
 | `internal/flasher` | Wraps `stm32flash` with WPSD GPIO 20/21 BOOT0/NRST sequence, swapped-polarity fallback, Linux `gpiochip*` base offset detection, `.bin`/`.hex` validation, live SSE progress. |
 | `internal/hardware` | 53 Pi-Star/WPSD board presets (Simplex & Duplex) + 8 LCD/OLED presets, firmware auto-matching, per-board default LCD with override. |
@@ -95,6 +96,13 @@
    - `System.Boot` stays the first thing in `main` after the flags, so that a new version that fails later is still counted and rolled back.
    - The radio must be held (`holdPort`) before the program is replaced, so that no firmware flash is interrupted.
    - `update` settings are saved with `PUT /api/update/settings`; `PUT /api/config` ignores them except from the Advanced editor (`strict=1`). Consoles never see or change `update.server`, also not in error texts.
+
+12. **Two processes** (`docs/security.md`):
+   - Nearly all code runs in the worker, as user 8610. It cannot start programs with rights, write outside `/etc/monsdvm` and `/var/lib/monsdvm`, or open devices itself: use `devfile.Open`, `persist.WithWrite` and `engine.System`.
+   - A new job for the root part must check everything it gets. Never let the worker choose a command, program, path or a line of a system file: `wpa_supplicant.conf` can load programs.
+   - The root part must not write to or trust files in `/etc/monsdvm`; it keeps its own in `/etc/monsdvm-update`. `handOver` runs while the worker does and must stay inside the folder (`os.Root`).
+   - An update replaces only the program. The start script and `/etc/passwd` of existing hotspots stay as they are, so the split must work without changes there.
+   - The tests of `internal/rootpart` need Linux and root: `docker run --rm --privileged -v "$PWD":/src:ro -w /src golang:1.25 go test -race ./internal/rootpart`.
 
 ---
 
