@@ -15,7 +15,7 @@ window.MonsCalibrate = (() => {
   const intro = {
     step: 0, title: "Calibrate with your radio",
     text: () => [
-      "This finds the receive and transmit offsets in about two minutes. You need a DMR radio that is set up for this hotspot.",
+      "This finds the receive and transmit offsets in about a minute. You need a DMR radio that is set up for this hotspot.",
       ["Go about 2 meters (6 feet) away from the hotspot.", "Set the radio to low power and to a talkgroup channel of this hotspot.", "Turn its volume up."],
       "Meanwhile the hotspot is not connected to the networks. Nothing you say is sent to them.",
     ],
@@ -55,23 +55,13 @@ window.MonsCalibrate = (() => {
     release: { step: (s) => (s.tx_done || s.check ? 2 : 0), title: "Let go of the talk button", text: () => ["This step is done."], buttons: [stop] },
     tx_ready: {
       step: 1, title: "Now listen",
-      text: (s) => [`The receive offset is ${hz(s.new_rx)}. Next, the hotspot plays short tones to your radio.`, "Turn up the volume, and do not press the talk button."],
+      text: (s) => [`The receive offset is ${hz(s.new_rx)}. The transmit offset is the same, since both use one clock. To confirm it, the hotspot plays short tones to your radio.`, "Turn up the volume, and do not press the talk button."],
       buttons: [stop, skip, ["Play the tone", answer("next"), "primary"]],
     },
     tx_find: {
       step: 1, title: "Do you hear the tone?",
-      text: () => ["The tone repeats every 2 seconds."],
+      text: () => ["The tone repeats every 2 seconds. If your radio stays silent, check its volume before you answer."],
       buttons: [skip, ["No", answer("no")], ["Yes, I hear it", answer("yes"), "primary"]],
-    },
-    tx_up: {
-      step: 1, title: "Press when the tone disappears",
-      text: () => ["The hotspot moves its frequency up a little with each tone. Press the button when your radio stays silent."],
-      buttons: [["The tone is gone", answer("gone"), "primary", "cal-big"], stop, skip],
-    },
-    tx_down: {
-      step: 1, title: "Once more, in the other direction",
-      text: () => ["The tone is back, and now the frequency goes down. Press the button again when your radio stays silent."],
-      buttons: [["The tone is gone", answer("gone"), "primary", "cal-big"], stop, skip],
     },
     result: {
       step: 2, title: "Calibration finished",
@@ -153,7 +143,7 @@ window.MonsCalibrate = (() => {
     const rx = name === "rx" || (name === "release" && !s.check) || (name === "key" && s.again);
     $("cal-chart").hidden = !(rx && s.points?.length > 1);
     if (!$("cal-chart").hidden) chart(s.points);
-    const testing = rx || ["tx_find", "tx_up", "tx_down"].includes(name);
+    const testing = rx || name === "tx_find";
     $("cal-now").hidden = !testing;
     if (testing) $("cal-now").textContent = `Offset now: ${hz(s.testing)}`;
   }

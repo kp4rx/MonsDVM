@@ -170,7 +170,7 @@ func (m *Sim) transmit() {
 
 // heard is what the radio does with a burst from the hotspot.
 func (m *Sim) heard(d []byte) {
-	if off := m.tx - m.freqTX - int64(m.TX); off > -1000 && off < 1000 && d[0] == 0 && [9]byte(d[1:10]) == [9]byte(tone[:9]) {
+	if off := m.tx - m.freqTX - int64(m.TX); off > -2500 && off < 2500 && d[0] == 0 && [9]byte(d[1:10]) == [9]byte(tone[:9]) {
 		m.toneAt = m.now()
 		m.toneSent++
 	}

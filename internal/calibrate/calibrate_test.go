@@ -20,9 +20,6 @@ type user struct {
 	clock time.Time
 
 	hold    time.Duration // how long the button is held at most
-	react   time.Duration // how late a silence is noticed
-	never   bool          // does not press "gone"
-	early   bool          // presses "gone" at once
 	leaves  State         // closes the page at this step
 	states  []State
 	since   time.Time // of the state
@@ -65,7 +62,7 @@ func (u *user) sleep(d time.Duration) {
 	if playing {
 		u.silent = now
 	}
-	quiet := now.Sub(u.silent) > u.react+1500*time.Millisecond // the pause between two tones
+	quiet := now.Sub(u.silent) > 2*time.Second // the pause between two tones
 	switch {
 	case st == TXReady && in > time.Second:
 		_ = u.s.Answer(st, Next)
@@ -75,8 +72,6 @@ func (u *user) sleep(d time.Duration) {
 		if quiet && u.s.Answer(st, No) == nil {
 			u.silent = now
 		}
-	case (st == TXUp || st == TXDown) && !u.never && (u.early || in > 3*time.Second && quiet):
-		_ = u.s.Answer(st, Gone)
 	case st == Channel && in > 2*time.Second:
 		_ = u.s.Answer(st, Next)
 	case st == Check && in > 20*time.Second:
@@ -94,7 +89,7 @@ func setup(t *testing.T, duplex bool, rx, tx int) *user {
 	}
 	cfg.DMR.ColorCode = 1
 	sim := NewSim(cfg.Info.RXFrequency, cfg.Info.TXFrequency, rx, tx)
-	u := &user{t: t, sim: sim, clock: time.Unix(1e9, 0), react: 500 * time.Millisecond}
+	u := &user{t: t, sim: sim, clock: time.Unix(1e9, 0)}
 	u.s = New(cfg, sim)
 	u.s.now, u.s.sleep = u.now, u.sleep
 	sim.now, sim.Keyed = u.now, func() bool { return u.keyed }
@@ -129,13 +124,13 @@ func (u *user) check(rx, tx int) {
 }
 
 func TestSimplex(t *testing.T) {
-	u := setup(t, false, 450, -300)
-	u.check(450, -300)
+	u := setup(t, false, 450, 400)
+	u.check(450, 450)
 }
 
 func TestDuplex(t *testing.T) {
-	u := setup(t, true, -250, 400)
-	u.check(-250, 400)
+	u := setup(t, true, -250, -300)
+	u.check(-250, -250)
 	st := u.s.Status()
 	if st.Call != "TG 9" || st.Frequency != 434450000 || st.Check != CheckOK || st.CheckBER > 1 {
 		t.Errorf("status %+v", st)
@@ -152,8 +147,8 @@ func TestDuplex(t *testing.T) {
 }
 
 func TestFarOff(t *testing.T) {
-	u := setup(t, true, 1900, -1700)
-	u.check(1900, -1700)
+	u := setup(t, true, 1900, 1900)
+	u.check(1900, 1900)
 }
 
 // The second radio chip of a duplex board needs other offsets than the first: the
@@ -176,26 +171,26 @@ func TestCheckFails(t *testing.T) {
 
 // A board full of old bursts must neither block the tone nor fake its end.
 func TestFullBoard(t *testing.T) {
-	u := setup(t, true, 100, 300)
+	u := setup(t, true, 100, 100)
 	for range simFIFO - 1 {
 		u.sim.fifo[1] = append(u.sim.fifo[1], make([]byte, 34))
 	}
-	u.check(100, 300)
+	u.check(100, 100)
 }
 
 // Letting go of the button too early must not look like the edge of the range.
 func TestRadioStopsEarly(t *testing.T) {
 	for _, duplex := range []bool{false, true} {
-		u := setup(t, duplex, 200, 100)
+		u := setup(t, duplex, 200, 200)
 		u.hold = 7 * time.Second
-		u.check(200, 100)
+		u.check(200, 200)
 	}
 }
 
-func TestSlowUser(t *testing.T) {
-	u := setup(t, false, 0, 200)
-	u.react = 4 * time.Second
-	u.check(0, 200)
+// If the tone is not heard where it should be, the next offsets are tried.
+func TestToneElsewhere(t *testing.T) {
+	u := setup(t, false, 0, 2700)
+	u.check(0, 400)
 }
 
 func TestFailures(t *testing.T) {
@@ -223,26 +218,24 @@ func TestFailures(t *testing.T) {
 	})
 	run("no radio", "no signal", func(u *user) { u.sim.RX = 9000 })
 	run("no tone", "does not play", func(u *user) { u.sim.TX = 9000 })
-	run("never pressed", "nobody pressed", func(u *user) { u.never = true })
-	run("too early", "too early", func(u *user) { u.early = true })
-	run("page closed", "page was closed", func(u *user) { u.leaves = TXUp })
+	run("page closed", "page was closed", func(u *user) { u.leaves = TXFind })
 	run("repeater board", "no radio of its own", func(u *user) { u.sim.Firmware = "MMDVM 20260101 (D-Star/DMR)" })
 	run("canceled", "canceled", func(u *user) { u.s.Cancel() })
 }
 
 func TestAnswer(t *testing.T) {
 	u := setup(t, false, 0, 0)
-	if err := u.s.Answer(TXUp, Gone); !errors.Is(err, ErrTooLate) {
+	if err := u.s.Answer(TXFind, Yes); !errors.Is(err, ErrTooLate) {
 		t.Errorf("answer to another step: %v", err)
 	}
-	u.s.enter(TXUp)
-	if err := u.s.Answer(TXUp, Yes); err == nil {
+	u.s.enter(TXFind)
+	if err := u.s.Answer(TXFind, Next); err == nil {
 		t.Error("wrong answer accepted")
 	}
-	if err := u.s.Answer(TXUp, Gone); err != nil {
+	if err := u.s.Answer(TXFind, Yes); err != nil {
 		t.Error(err)
 	}
-	if err := u.s.Answer(TXUp, Gone); !errors.Is(err, ErrTooLate) {
+	if err := u.s.Answer(TXFind, Yes); !errors.Is(err, ErrTooLate) {
 		t.Errorf("double click: %v", err)
 	}
 }

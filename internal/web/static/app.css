@@ -2194,7 +2194,6 @@ body.simple-home .modes-card { display: none; }
 .cal-dialog .cal-now { color: var(--text); }
 .cal-dialog .modal-actions { flex-wrap: wrap; margin-top: 16px; }
 .cal-dialog .modal-actions .btn { min-height: 44px; }
-.cal-dialog .cal-big { flex: 1 1 100%; min-height: 64px; font-size: 1.05rem; }
 .cal-result { width: 100%; margin-bottom: 12px; border-collapse: collapse; }
 .cal-result th, .cal-result td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: right; }
 .cal-result th:first-child { text-align: left; }

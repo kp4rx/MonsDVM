@@ -1,11 +1,12 @@
 // Package calibrate finds the receive and transmit offsets of a hotspot board
 // together with a DMR radio.
 //
-// Receiving needs only a radio that transmits: the hotspot moves its receiver up
-// and down until the error rate rises, and the offset is the middle. For
-// transmitting, the hotspot plays a tone, moves its transmitter away step by
-// step, and the user says when the radio goes silent, once in each direction.
-// The middle is right although people react late, since they do so both times.
+// The radio transmits, the hotspot moves its receiver up and down until the error
+// rate rises, and the receive offset is the middle. The transmit offset is the
+// same: in simplex a board receives and transmits with one radio chip and one
+// clock, so both are off by the same amount (measured between two hotspots: within
+// 50 Hz). It cannot be measured with a radio, since radios follow the hotspot by
+// more than 2 kHz; a tone only confirms that the radio hears it.
 //
 // All this is done in simplex, also with a duplex board: on a duplex channel a
 // radio needs the hotspot's signal to go on transmitting, and that is cut off
@@ -43,9 +44,7 @@ const (
 	Release  State = "release" // let go of the talk button
 	TXReady  State = "tx_ready"
 	TXFind   State = "tx_find" // is the tone heard?
-	TXUp     State = "tx_up"   // say when it is gone
-	TXDown   State = "tx_down"
-	Check    State = "check" // transmit on the normal, duplex channel
+	Check    State = "check"   // transmit on the normal, duplex channel
 	Result   State = "result"
 	Failed   State = "failed"
 )
@@ -57,7 +56,6 @@ const (
 	Next Action = "next" // the user is ready
 	Yes  Action = "yes"  // tone heard
 	No   Action = "no"   // tone not heard, or the radio does not get through
-	Gone Action = "gone" // the tone disappeared
 	Skip Action = "skip" // do not calibrate transmitting, or do not check
 )
 
@@ -65,8 +63,6 @@ var allowed = map[State][]Action{
 	Channel: {Next},
 	TXReady: {Next, Skip},
 	TXFind:  {Yes, No, Skip},
-	TXUp:    {Gone, Skip},
-	TXDown:  {Gone, Skip},
 	Check:   {No, Skip},
 }
 
@@ -75,7 +71,6 @@ const (
 	maxShift = 2500
 	maxBER   = 3.0  // percent; the edges of the usable range
 	lostBER  = 10.0 // counts as this if nothing is received
-	minWidth = 300  // Hz; radios follow much more than this
 
 	sampleFrames = 12 // voice bursts of 60 ms, two superframes
 	syncWait     = 900 * time.Millisecond
@@ -117,8 +112,6 @@ type Status struct {
 	NewTX    int     `json:"new_tx"`
 	RXDone   bool    `json:"rx_done"`
 	TXDone   bool    `json:"tx_done"`
-	TXLow    int     `json:"tx_low"` // where the tone was gone
-	TXHigh   int     `json:"tx_high"`
 	Testing  int     `json:"testing"`          // the offset in use
 	Points   []Point `json:"points,omitempty"` // of the receive offset
 	BER      float64 `json:"ber"`              // with the new receive offset
@@ -240,7 +233,7 @@ func (s *Session) state() State {
 // Demo makes a session with the simulated board, whose radio is keyed whenever
 // it should be.
 func Demo(cfg *config.Config) *Session {
-	sim := NewSim(cfg.Info.RXFrequency, cfg.Info.TXFrequency, 350, -200)
+	sim := NewSim(cfg.Info.RXFrequency, cfg.Info.TXFrequency, 350, 350)
 	s := New(cfg, sim)
 	sim.Color, sim.ID = cfg.DMR.ColorCode, demoID(cfg)
 	sim.Keyed = func() bool { st := s.state(); return st == Key || st == RX || st == Check }
@@ -717,52 +710,23 @@ func (s *Session) transmit() error {
 	s.call.SrcID = own
 
 	s.enter(TXFind)
-	center := s.cfg.Modem.TXOffset
 	end := s.now().Add(answerTimeout)
-	for i := 0; ; {
+	for i := 0; i < len(hops); {
 		if s.now().After(end) {
 			return errors.New("nobody answered")
 		}
-		if i == len(hops) {
-			return errors.New("the radio does not play the tone. Set its volume up and its squelch open, and check that its receive frequency is the hotspot's transmit frequency")
-		}
-		center = s.cfg.Modem.TXOffset + hops[i]
-		a, err := s.play(center)
+		off := s.home + hops[i]
+		a, err := s.play(off)
 		if err != nil {
 			return err
 		}
-		if a == Yes {
-			break
-		}
-		if a == No {
+		switch a {
+		case Yes:
+			s.update(func(st *Status) { st.NewTX, st.TXDone, st.Testing = off, true, off })
+			return nil
+		case No:
 			i++
 		}
 	}
-	edge := func(state State, dir int) (int, error) {
-		s.enter(state)
-		for off := center; off-center <= maxShift+step && center-off <= maxShift+step; off += dir * step {
-			a, err := s.play(off)
-			if err != nil {
-				return 0, err
-			}
-			if a == Gone {
-				return off, nil
-			}
-		}
-		return 0, errors.New("the tone was sent at every offset, but nobody pressed the button")
-	}
-	hi, err := edge(TXUp, 1)
-	if err != nil {
-		return err
-	}
-	lo, err := edge(TXDown, -1)
-	if err != nil {
-		return err
-	}
-	if hi-lo < minWidth {
-		return errors.New("the button was pressed too early. Wait until the radio stays silent, then press it")
-	}
-	tx := middle(float64(lo), float64(hi))
-	s.update(func(st *Status) { st.NewTX, st.TXDone, st.Testing, st.TXLow, st.TXHigh = tx, true, tx, lo, hi })
-	return nil
+	return errors.New("the radio does not play the tone. Set its volume up and its squelch open, and check that its receive frequency is the hotspot's transmit frequency")
 }

@@ -40,7 +40,7 @@ func TestCalibrationHoldsAndReturnsTheRadio(t *testing.T) {
 	if err := e.SaveCalibration(); err == nil {
 		t.Error("saved before the end")
 	}
-	if err := e.AnswerCalibration(calibrate.TXUp, calibrate.Gone); err == nil {
+	if err := e.AnswerCalibration(calibrate.TXFind, calibrate.Yes); err == nil {
 		t.Error("answer to another step accepted")
 	}
 	e.CancelCalibration()
