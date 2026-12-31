@@ -123,6 +123,9 @@ func (l *callLog) add(c mode.Call) {
 		DstID: s.DstID, DstText: s.DstText, FLCO: s.FLCO, Network: s.Network, TalkerAlias: s.TalkerAlias,
 		DurationSec: s.DurationSec, LossPercent: s.Loss, BERPercent: s.BER, RSSIdBm: s.RSSI, Active: s.Active,
 	}
+	if !s.Active {
+		e.EndedAt = time.Now()
+	}
 	if !same || !s.Active {
 		l.bus.Publish(model.Event{Type: "last_heard", Data: *e})
 	}

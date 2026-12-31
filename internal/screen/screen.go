@@ -205,10 +205,18 @@ func (s *Screen) show(ctx context.Context, card string) (err error) {
 	defer s.Bus.Unsubscribe(id)
 
 	var view View
+	clear := time.NewTimer(time.Hour) // when a last talker disappears
+	clear.Stop()
+	defer clear.Stop()
 	refresh := func() bool {
 		view = s.View()
 		if areas := p.draw(view, time.Now()); len(areas) > 0 {
 			d.Show(p.c, areas)
+		}
+		if p.lastUntil.IsZero() {
+			clear.Stop()
+		} else {
+			clear.Reset(time.Until(p.lastUntil) + 10*time.Millisecond)
 		}
 		return view.Status.Slots[0].Active || view.Status.Slots[1].Active
 	}
@@ -240,6 +248,8 @@ func (s *Screen) show(ctx context.Context, card string) (err error) {
 				pending = true
 				redraw.Reset(minRedraw)
 			}
+		case <-clear.C:
+			active = refresh()
 		case <-redraw.C:
 			pending = false
 			active = refresh()

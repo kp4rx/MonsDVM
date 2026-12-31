@@ -336,8 +336,8 @@ func publicStatus(st model.FullStatus) model.FullStatus {
 		heard = append([]model.LastHeardEntry(nil), heard[:publicLastHeard]...)
 		// An idle timeslot shows its last talker, however long ago that was.
 		for slot := uint8(1); slot <= 2; slot++ {
-			if model.LastOnSlot(heard, slot) == nil {
-				if e := model.LastOnSlot(older, slot); e != nil {
+			if model.LastOnSlot(heard, slot, time.Now()) == nil {
+				if e := model.LastOnSlot(older, slot, time.Now()); e != nil {
 					heard = append(heard, *e)
 				}
 			}

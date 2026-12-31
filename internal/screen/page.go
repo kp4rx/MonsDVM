@@ -53,6 +53,8 @@ type page struct {
 	idleMark  string
 	saving    bool // the screensaver is showing
 	saverAt   rect
+
+	lastUntil time.Time // when the first of the last talkers disappears; zero if none is shown
 }
 
 type slotClock struct {
@@ -85,6 +87,7 @@ func (p *page) part(changed *[]rect, name, key string, r rect, draw func(rect)) 
 // draw updates the picture and returns the areas that changed.
 func (p *page) draw(v View, now time.Time) []rect {
 	st := v.Status
+	p.lastUntil = time.Time{}
 	p.t = darkTheme
 	if v.Light {
 		p.t = lightTheme
@@ -128,7 +131,10 @@ func (p *page) draw(v View, now time.Time) []rect {
 		var secs int
 		if s.Active {
 			secs = p.duration(i, s, now)
-		} else if e := model.LastOnSlot(st.LastHeard, uint8(i+1)); e != nil {
+		} else if e := model.LastOnSlot(st.LastHeard, uint8(i+1), now); e != nil {
+			if t := now.Add(e.ShownFor(now)); p.lastUntil.IsZero() || t.Before(p.lastUntil) {
+				p.lastUntil = t
+			}
 			s = lastTalker(e)
 			secs = int(e.DurationSec)
 		}
@@ -377,7 +383,7 @@ func (p *page) tower(r rect) {
 		arc(12, 9, 0.8, 0, 360))
 }
 
-// lastTalker is what an idle timeslot shows: its last call, not active.
+// lastTalker is what an idle timeslot shows for a moment: its last call, not active.
 func lastTalker(e *model.LastHeardEntry) model.SlotActivity {
 	return model.SlotActivity{
 		Mode: e.Mode, DstText: e.DstText, Slot: e.Slot, Direction: e.Direction, SrcID: e.SrcID, SrcCallsign: e.SrcCallsign, SrcName: e.SrcName,

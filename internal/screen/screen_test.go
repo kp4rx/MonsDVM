@@ -132,3 +132,32 @@ func TestFailuresStayInside(t *testing.T) {
 		}
 	}
 }
+
+// The card must be cleared on time, not only with the next poll.
+func TestLastTalkerDisappearsOnTime(t *testing.T) {
+	ended := time.Now().Add(100*time.Millisecond - model.LastTalkerShown)
+	d := &fakeDisplay{}
+	s := &Screen{
+		Enabled: func() bool { return true }, Bus: model.NewEventBus(), poll: time.Hour,
+		Logf: func(string, string, ...any) {},
+		View: func() View {
+			v := idleView()
+			v.Status.LastHeard = v.Status.LastHeard[:1]
+			v.Status.LastHeard[0].EndedAt = ended
+			return v
+		},
+		probe: func() (string, error) { return "card0", nil },
+		open:  func(string) (display, error) { return d, nil },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	waitFor(t, "the talker", func() bool { return d.shown.Load() == 1 })
+	waitFor(t, "the cleared card", func() bool { return d.shown.Load() == 2 })
+	time.Sleep(50 * time.Millisecond)
+	if n := d.shown.Load(); n != 2 {
+		t.Errorf("drawn %d times", n)
+	}
+	cancel()
+	<-done
+}
