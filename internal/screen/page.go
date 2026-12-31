@@ -32,7 +32,6 @@ var (
 // View is everything the screen shows.
 type View struct {
 	Status     model.FullStatus
-	Modes      []string      // the modes that are turned on
 	CPUPercent float64       // negative if unknown
 	Notice     string        // shown instead of the system information
 	Light      bool          // light theme instead of dark
@@ -115,7 +114,7 @@ func (p *page) draw(v View, now time.Time) []rect {
 	gap := p.px(10)
 	head := rect{0, 0, p.c.w, p.px(58)}
 	sys, mod := st.System, st.Modem
-	p.part(&changed, "header", fmt.Sprint(sys.Callsign, sys.DMRId, sys.Profile, sys.UpdateVersion, mod.Duplex, mod.ColorCode, mod.RXFreqHz, mod.TXFreqHz, mod.Connected), head,
+	p.part(&changed, "header", fmt.Sprint(sys.Callsign, sys.DMRId, sys.Profile, sys.UpdateVersion, sys.Modes, mod.Duplex, mod.ColorCode, mod.RXFreqHz, mod.TXFreqHz, mod.Connected), head,
 		func(r rect) { p.header(r, st) })
 
 	left, width := p.px(20), p.c.w-2*p.px(20)
@@ -282,12 +281,18 @@ func (p *page) header(r rect, st model.FullStatus) {
 		call = "N0CALL"
 	}
 	end := c.text(p.mono, p.px(21), x, p.px(26), call, p.t.text) + p.px(12)
-	mode := "DMR SIMPLEX"
+	mode := "SIMPLEX"
 	if st.Modem.Duplex {
-		mode = "DMR DUPLEX"
+		mode = "DUPLEX"
+	}
+	dmr, others := splitModes(st.System.Modes)
+	if dmr {
+		mode = "DMR " + mode
 	}
 	end = p.pill(end, p.px(19), mode, p.t.accent, mix(p.t.card, p.t.accent, 0.14))
-	end = p.pill(end, p.px(19), fmt.Sprintf("CC %d", st.Modem.ColorCode), p.t.muted, p.t.surface)
+	if dmr {
+		end = p.pill(end, p.px(19), fmt.Sprintf("CC %d", st.Modem.ColorCode), p.t.muted, p.t.surface)
+	}
 	state, col := "MODEM READY", p.t.green
 	if !st.Modem.Connected {
 		state, col = "MODEM OFFLINE", p.t.red
@@ -296,7 +301,17 @@ func (p *page) header(r rect, st model.FullStatus) {
 	stateX := r.w - p.px(20) - w
 	p.pill(stateX, mid, state, col, mix(p.t.card, col, 0.16))
 
-	// So does an available update on the second line. Small displays leave out
+	// The other modes, or how many there are if their names do not fit.
+	if len(others) > 0 {
+		for _, s := range []string{strings.ToUpper(strings.Join(others, " · ")), fmt.Sprintf("+%d", len(others))} {
+			if end+p.bold.width(s, p.px(12))+p.px(18+8) <= stateX {
+				end = p.pill(end, p.px(19), s, p.t.accent, mix(p.t.card, p.t.accent, 0.14))
+				break
+			}
+		}
+	}
+
+	// An available update is on the second line. Small displays leave out
 	// the DMR ID for it, and then the frequencies.
 	freqs := fmt.Sprintf("RX %s / TX %s MHz", mhz(st.Modem.RXFreqHz), mhz(st.Modem.TXFreqHz))
 	line := fmt.Sprintf("ID %d  ·  %s", st.System.DMRId, freqs)
@@ -326,6 +341,19 @@ func (p *page) header(r rect, st model.FullStatus) {
 	if st.System.Profile != "" && room >= p.px(30) {
 		p.pill(end, p.px(19), name, p.t.muted, p.t.surface)
 	}
+}
+
+// splitModes takes DMR out of the modes that are turned on. Without any, the status
+// is not known yet, and DMR is what a hotspot normally has.
+func splitModes(modes []string) (dmr bool, others []string) {
+	for _, m := range modes {
+		if m == "DMR" {
+			dmr = true
+		} else {
+			others = append(others, m)
+		}
+	}
+	return dmr || len(modes) == 0, others
 }
 
 // tower draws the radio tower of the web interface's logo.

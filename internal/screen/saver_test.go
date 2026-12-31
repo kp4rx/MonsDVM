@@ -17,7 +17,7 @@ func idleView() View {
 	v.Status.Slots = [2]model.SlotActivity{}
 	v.Status.LastHeard = v.Status.LastHeard[1:]
 	v.SaverAfter = 3 * time.Minute
-	v.Modes = []string{"DMR", "YSF"}
+	v.Status.System.Modes = []string{"DMR", "YSF"}
 	return v
 }
 
@@ -99,7 +99,7 @@ func TestScreensaverMovesEverywhere(t *testing.T) { // a simulated half hour
 			if light {
 				v.Status.System.Profile = "Summer holiday, Kleinöd."
 				v.Status.System.UpdateVersion = "0.9.1"
-				v.Modes = []string{"DMR", "D-Star", "YSF", "P25", "NXDN", "M17", "POCSAG"}
+				v.Status.System.Modes = []string{"DMR", "D-Star", "YSF", "P25", "NXDN", "M17", "POCSAG"}
 			}
 			p.draw(v, now)
 			lit, steps := make([]int, len(p.c.pix)), 600

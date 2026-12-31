@@ -17,7 +17,7 @@ import (
 func sampleView(duplex bool) View {
 	now := time.Date(2026, 1, 2, 20, 15, 30, 0, time.UTC)
 	st := model.FullStatus{
-		System: model.SystemStatus{Callsign: "W1AW", DMRId: 3101234, Profile: "Field day"},
+		System: model.SystemStatus{Callsign: "W1AW", DMRId: 3101234, Profile: "Field day", Modes: []string{"DMR", "YSF"}},
 		Modem:  model.ModemStatus{Connected: true, Duplex: duplex, Slot2: true, ColorCode: 1, RXFreqHz: 439_450_000, TXFreqHz: 434_450_000},
 	}
 	st.Slots[1] = model.SlotActivity{Slot: 2, Active: true, Direction: model.DirNet, SrcID: 2621234, SrcCallsign: "DL1ÄBC",
@@ -44,6 +44,7 @@ func TestDrawAtCommonSizes(t *testing.T) {
 			if !duplex {
 				v.Status.System.Profile = "Summer holiday, Kleinöd." // the longest: 24 characters
 				v.Status.System.UpdateVersion = "0.9.1"
+				v.Status.System.Modes = []string{"DMR", "D-Star", "YSF", "P25", "NXDN", "M17", "POCSAG"}
 			}
 			if len(p.draw(v, time.Now())) == 0 {
 				t.Errorf("%v: nothing drawn", s)

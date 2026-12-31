@@ -226,6 +226,8 @@ type SystemStatus struct {
 	ProfileID string `json:"profile_id,omitempty"`
 	Profiles  int    `json:"profiles"` // how many there are; displays name the active one only if there are others
 	Version   string `json:"version"`
+	// The modes that are turned on, DMR included.
+	Modes []string `json:"modes,omitempty"`
 	// Newer version that is available, "" if none.
 	UpdateVersion string  `json:"update_version,omitempty"`
 	IPAddress     string  `json:"ip_address"`

@@ -2,7 +2,6 @@ package screen
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -74,12 +73,13 @@ func (p *page) saver(v View, now time.Time) []rect {
 		rows = append(rows, row{"PROFILE", st.System.Profile})
 	}
 	rows = append(rows, row{"RX", mhz(st.Modem.RXFreqHz) + " MHz"}, row{"TX", mhz(st.Modem.TXFreqHz) + " MHz"})
-	if len(v.Modes) == 0 || slices.Contains(v.Modes, "DMR") {
+	dmr, others := splitModes(st.System.Modes)
+	if dmr {
 		rows = append(rows, row{"CC", fmt.Sprint(st.Modem.ColorCode)})
 	}
-	if len(v.Modes) > 1 || (len(v.Modes) == 1 && v.Modes[0] != "DMR") {
+	if len(others) > 0 {
 		label, line := "MODES", ""
-		for _, m := range v.Modes {
+		for _, m := range st.System.Modes {
 			next := strings.TrimPrefix(line+" · "+m, " · ")
 			if line != "" && p.mono.width(next, mid) > max(headW-labelW, p.px(355)) {
 				rows = append(rows, row{label, line})

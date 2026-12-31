@@ -157,7 +157,7 @@ device paths: the hotspot keeps its own values (`config.KeepDevice`, `config.Kee
 
 Remote consoles do not learn who talks. The answer has `system`, `modem`, `networks` and `modes` as on the hotspot's own
 page, no `last_heard`, and always two short `slots`. `system.version` is the running version, `system.update_version`
-the newer one that is available (missing if there is none):
+the newer one that is available (missing if there is none), `system.modes` the modes that are turned on, such as `["DMR", "YSF"]` (since 0.10.1):
 
 ```json
 {"slot": 1, "active": false, "mode": "DMR", "direction": "NET", "network": "BrandMeister", "target": "TG 3100", "target_name": "USA",
