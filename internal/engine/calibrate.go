@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 
 	"monsdvm/internal/calibrate"
 	"monsdvm/internal/web"
@@ -35,6 +37,9 @@ func (e *Engine) StartCalibration() error {
 		defer close(done)
 		err := s.Run()
 		st := s.Status()
+		if len(st.Points) > 0 {
+			e.logf("INFO", "calibration", "Error rates while calibrating: %s", points(st.Points))
+		}
 		if err != nil {
 			e.logf("WARN", "calibration", "Calibration ended: %v", err)
 		} else {
@@ -46,6 +51,22 @@ func (e *Engine) StartCalibration() error {
 		e.releasePort()
 	}()
 	return nil
+}
+
+// points lists the measurements in their order, for finding out why a result is off.
+func points(list []calibrate.Point) string {
+	var b strings.Builder
+	for i, p := range list {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if p.Lost {
+			fmt.Fprintf(&b, "%+d Hz lost", p.Offset)
+		} else {
+			fmt.Fprintf(&b, "%+d Hz %.1f%%", p.Offset, p.BER)
+		}
+	}
+	return b.String()
 }
 
 // CalibrationStatus also keeps a running calibration alive.

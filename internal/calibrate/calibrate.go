@@ -68,6 +68,7 @@ var allowed = map[State][]Action{
 
 const (
 	step     = 100 // Hz
+	fineStep = 50  // about the smallest step of the radio chip (56 Hz at 14.7456 MHz)
 	maxShift = 2500
 	maxBER   = 3.0  // percent; the edges of the usable range
 	lostBER  = 10.0 // counts as this if nothing is received
@@ -635,11 +636,48 @@ func (s *Session) receive() error {
 			prev = p
 		}
 	}
-	hi, err := edge(1)
+	// Near its edge a signal is there one moment and gone the next, so a single
+	// row of measurements ends too early or too late by up to 100 Hz. Therefore
+	// each edge is measured again in small steps, until two in a row are bad.
+	fine := func(dir int) (float64, error) {
+		around, err := edge(dir)
+		if err != nil {
+			return 0, err
+		}
+		off := int(math.Round(around/fineStep))*fineStep - dir*2*fineStep
+		good, err := measure(off)
+		for err == nil && good.value() > maxBER && (off-center.Offset)*dir > 0 {
+			off -= dir * fineStep
+			good, err = measure(off)
+		}
+		if err != nil {
+			return 0, err
+		}
+		if good.value() > maxBER {
+			good = center
+		}
+		var bad []Point
+		for len(bad) < 2 {
+			if off += dir * fineStep; off-center.Offset > maxShift || center.Offset-off > maxShift {
+				break
+			}
+			p, err := measure(off)
+			if err != nil {
+				return 0, err
+			}
+			if p.value() > maxBER {
+				bad = append(bad, p)
+			} else {
+				good, bad = p, nil
+			}
+		}
+		return float64(good.Offset) + float64(dir*fineStep)/2, nil
+	}
+	hi, err := fine(1)
 	if err != nil {
 		return err
 	}
-	lo, err := edge(-1)
+	lo, err := fine(-1)
 	if err != nil {
 		return err
 	}

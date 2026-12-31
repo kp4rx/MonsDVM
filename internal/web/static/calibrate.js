@@ -40,7 +40,7 @@ window.MonsCalibrate = (() => {
       step: 0, title: (s) => (s.again ? "Press the talk button again" : "Hold the talk button"),
       text: (s) => (s.again
         ? ["The radio stopped transmitting. Let go, then press the talk button again and hold it. The hotspot continues where it was."]
-        : ["Press the talk button of your radio and keep holding it for about 30 seconds. You do not need to speak.",
+        : ["Press the talk button of your radio and keep holding it for about 45 seconds. You do not need to speak.",
           s.duplex ? `If the radio refuses to transmit, it is not on simplex. It must send and receive on ${(s.frequency / 1e6).toFixed(4)} MHz.`
             : "If nothing happens, keep holding. The hotspot is looking for your radio."]),
       buttons: [stop],
@@ -60,7 +60,7 @@ window.MonsCalibrate = (() => {
     },
     tx_find: {
       step: 1, title: "Do you hear the tone?",
-      text: () => ["The tone repeats every 2 seconds. If your radio stays silent, check its volume before you answer."],
+      text: () => ["Press Yes as soon as you hear it; that finishes this step. You do not have to wait for the tone to disappear.", "The tone repeats every 2 seconds. If your radio stays silent, check its volume before you answer."],
       buttons: [skip, ["No", answer("no")], ["Yes, I hear it", answer("yes"), "primary"]],
     },
     result: {

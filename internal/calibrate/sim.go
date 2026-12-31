@@ -26,6 +26,12 @@ type Sim struct {
 	// listens. If not, a duplex hotspot has to answer it and go on transmitting.
 	Direct func() bool
 
+	// Width makes the signal vanish suddenly this far from RX, as on real boards,
+	// each time up to Jitter Hz earlier or later. 0: it fades slowly.
+	Width, Jitter int
+	// Drop is how often (0 to 1) nothing is received at an offset, for no reason.
+	Drop float64
+
 	freqRX, freqTX int64 // of the hotspot, as set in the radio
 	rng            *rand.Rand
 
@@ -37,6 +43,8 @@ type Sim struct {
 	nextTX   int64
 	mode     byte
 	simplex  bool
+	shake    int64 // of the edge, at this tuning
+	dropped  bool
 	started  bool // the duplex transmitter; like fifo it outlives a configuration
 	sending  bool // on the air
 	sendAt   time.Time
@@ -117,6 +125,8 @@ func (m *Sim) command(cmd byte, d []byte) {
 		m.nextRX, m.nextTX = le(d[1:]), le(d[5:])
 	case modem.CmdSetConfig:
 		m.rx, m.tx = m.nextRX, m.nextTX
+		m.shake = int64(m.rng.IntN(2*m.Jitter+1) - m.Jitter)
+		m.dropped = m.rng.Float64() < m.Drop
 		m.simplex = d[0]&0x80 != 0
 		m.mode = modem.ModeIdle
 	case modem.CmdSetMode:
@@ -208,7 +218,11 @@ func (m *Sim) radio(keyed, direct bool) {
 	if direct {
 		freq = m.freqTX
 	}
-	ber, found := simBER(m.rx - freq - int64(m.RX))
+	off := m.rx - freq - int64(m.RX)
+	ber, found := simBER(off)
+	if m.Width > 0 {
+		ber, found = 0.002, max(off, -off) < int64(m.Width)+m.shake && !m.dropped
+	}
 	if !m.granted {
 		if m.sending {
 			m.granted, m.frame, m.at = true, 0, now

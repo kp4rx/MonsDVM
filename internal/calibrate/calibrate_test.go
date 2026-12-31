@@ -2,6 +2,7 @@ package calibrate
 
 import (
 	"errors"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"testing"
@@ -126,6 +127,30 @@ func (u *user) check(rx, tx int) {
 func TestSimplex(t *testing.T) {
 	u := setup(t, false, 450, 400)
 	u.check(450, 450)
+}
+
+// On a real board the signal vanishes suddenly, and not always at the same offset;
+// now and then nothing is received although the offset is good.
+func TestRepeatable(t *testing.T) {
+	low, high := 1000, -1000
+	for seed := range uint64(12) {
+		u := setup(t, false, 300, 300)
+		u.sim.Width, u.sim.Jitter, u.sim.Drop = 430, 60, 0.1
+		u.sim.rng = rand.New(rand.NewPCG(seed, 7))
+		began := u.clock
+		if err := u.s.Run(); err != nil {
+			t.Fatal(err)
+		}
+		rx := u.s.Status().NewRX
+		low, high = min(low, rx), max(high, rx)
+		if took := u.clock.Sub(began); took > 100*time.Second {
+			t.Errorf("took %v", took)
+		}
+	}
+	t.Logf("results from %+d to %+d Hz", low, high)
+	if low < 200 || high > 400 {
+		t.Errorf("results from %+d to %+d Hz, want +300", low, high)
+	}
 }
 
 func TestDuplex(t *testing.T) {
