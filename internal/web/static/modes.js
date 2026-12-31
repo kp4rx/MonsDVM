@@ -1,5 +1,6 @@
 "use strict";
-// The digital modes other than DMR: their settings and the reflector lists.
+// The digital modes: their switches, the settings of those other than DMR, and the
+// reflector lists.
 window.MonsModes = (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => {
@@ -25,12 +26,12 @@ window.MonsModes = (() => {
     {
       key: "p25", name: "P25", lists: [["p25", "P25"]], number: true,
       fields: [["nac", "NAC (hex)", "hex"]],
-      more: [["id", "P25 ID", "number", { placeholder: "Use hotspot ID", zeroBlank: true }], ["self_only", "Only my ID", "check"], ["tx_hang", "TX hang (s)", "number"], ["tx_level", "TX level (%)", "level"]],
+      more: [["self_only", "Only my P25 ID (see Station)", "check"], ["tx_hang", "TX hang (s)", "number"], ["tx_level", "TX level (%)", "level"]],
     },
     {
       key: "nxdn", name: "NXDN", lists: [["nxdn", "NXDN"]], number: true,
-      fields: [["ran", "RAN (0–63)", "number", { min: 0, max: 63 }], ["id", "NXDN ID", "number", { max: 65535, zeroBlank: true, placeholder: "From radioid.net" }]],
-      more: [["self_only", "Only my ID", "check"], ["tx_hang", "TX hang (s)", "number"], ["tx_level", "TX level (%)", "level"]],
+      fields: [["ran", "RAN (0–63)", "number", { min: 0, max: 63 }]],
+      more: [["self_only", "Only my NXDN ID (see Station)", "check"], ["tx_hang", "TX hang (s)", "number"], ["tx_level", "TX level (%)", "level"]],
     },
     {
       key: "m17", name: "M17", lists: [["m17", "M17"]], module: true,
@@ -44,7 +45,8 @@ window.MonsModes = (() => {
       more: [["port", "Port", "number"], ["white_list", "Only these pagers (RIC)", "numbers"], ["black_list", "Never these pagers (RIC)", "numbers"], ["tx_level", "TX level (%)", "level"]],
     },
   ];
-  const DVREF = ["ysf", "p25", "nxdn", "m17"];
+  // Modes with an ID of the station, which has its field under Station.
+  const STATION_IDS = ["p25", "nxdn"];
 
   // ---- reflector lists ----
   const cache = {}; // list -> promise of {reflectors, status, message}
@@ -55,6 +57,15 @@ window.MonsModes = (() => {
       cache[list].catch(() => { delete cache[list]; });
     }
     return cache[list];
+  }
+
+  // How long ago something was, given in seconds.
+  function ago(sec) {
+    const n = (v, unit) => `${v} ${unit}${v === 1 ? "" : "s"} ago`;
+    if (sec < 90) return "just now";
+    if (sec < 5400) return n(Math.round(sec / 60), "minute");
+    if (sec < 172800) return n(Math.round(sec / 3600), "hour");
+    return n(Math.round(sec / 86400), "day");
   }
 
   // Splits "REF030 C" into the list, the reflector and its module.
@@ -90,11 +101,7 @@ window.MonsModes = (() => {
     mod.value = cur.module || "A";
     field("Reflector module", mod).hidden = !mode.module;
 
-    const foot = el("div", "refl-foot");
-    const info = el("small", "hint");
-    const upd = el("button", "btn btn-secondary btn-sm", "Update list");
-    upd.type = "button";
-    foot.append(info, upd);
+    const info = el("p", "hint refl-info");
 
     let entries = [];
     let chosen = cur.id;
@@ -110,7 +117,6 @@ window.MonsModes = (() => {
     };
     const load = async (refresh) => {
       const list = listSel.value;
-      upd.disabled = true;
       info.textContent = refresh ? "Downloading the list…" : "Loading the list…";
       try {
         const r = await getList(list, refresh);
@@ -120,25 +126,21 @@ window.MonsModes = (() => {
         let t = `${entries.length.toLocaleString()} entries.`;
         const err = r.message || st.error;
         if (err) t += ` Not updated: ${err}.`;
-        else if (st.age_sec) t += ` Updated ${st.age_sec < 5400 ? `${Math.max(1, Math.round(st.age_sec / 60))} min` : st.age_sec < 172800 ? `${Math.round(st.age_sec / 3600)} h` : `${Math.round(st.age_sec / 86400)} days`} ago.`;
-        if (DVREF.includes(list)) t += " The list is from DVRef.com, which is sent your callsign when it is downloaded.";
+        else if (st.age_sec) t += ` Updated ${ago(st.age_sec)}.`;
         info.textContent = t;
       } catch (err) {
         entries = [];
         info.textContent = `The list could not be loaded: ${err.message}`;
       }
-      upd.disabled = false;
-      upd.hidden = listSel.value === "ref";
       fill();
     };
     listSel.addEventListener("change", () => { chosen = ""; search.value = ""; load(false); });
     search.addEventListener("input", fill);
     sel.addEventListener("change", () => { chosen = sel.value; });
-    upd.addEventListener("click", () => load(true));
     fill();
 
     const wrap = el("div");
-    wrap.append(box, foot);
+    wrap.append(box, info);
     return {
       node: wrap,
       load: () => load(false),
@@ -175,8 +177,7 @@ window.MonsModes = (() => {
         i.type = "number";
         i.min = extra.min ?? (type === "level" ? 1 : 0);
         i.max = extra.max ?? (type === "level" ? 100 : "");
-        i.placeholder = extra.placeholder || "";
-        i.value = extra.zeroBlank && !value ? "" : value ?? "";
+        i.value = value ?? "";
         get = () => (type === "level" ? Number(i.value) || 0 : Math.max(0, Math.round(Number(i.value) || 0)));
         break;
       case "hex":
@@ -215,22 +216,26 @@ window.MonsModes = (() => {
   }
 
   function editor(mode, cfg) {
-    const card = el("div", "cfg-net-card mode-card");
+    const card = el("section", "card mode-card");
     card.dataset.mode = mode.key;
-    const head = el("div", "cfg-net-head");
-    const lab = el("label", "check-field");
+    card.setAttribute("aria-label", mode.name);
+    const head = el("label", "mode-head");
+    const sw = el("span", "switch");
     const on = el("input", "mode-f-enable");
     on.type = "checkbox";
+    on.setAttribute("role", "switch");
     on.checked = Boolean(cfg.enable);
-    lab.append(on, el("strong", "", mode.name));
-    head.append(lab);
+    sw.append(on);
+    head.append(el("span", "mode-name", mode.name), sw);
     const body = el("div", "mode-body");
-    if (mode.note) body.append(el("p", "cfg-net-dial", mode.note));
+    if (mode.note) body.append(el("p", "card-sub", mode.note));
 
     const target = mode.number ? "talkgroup" : "reflector";
     const pick = mode.lists ? picker(mode, cfg[target]) : null;
     if (pick) {
-      body.append(el("p", "card-sub", "Link at start"), pick.node);
+      const part = el("div");
+      part.append(el("h3", "cfg-sub", "Link at start"), pick.node);
+      body.append(part);
     }
     const controls = [];
     const add = (fields, grid, checks) => {
@@ -262,6 +267,7 @@ window.MonsModes = (() => {
     return {
       card,
       show,
+      close: () => { body.hidden = !on.checked; },
       collect: () => {
         const out = { ...cfg, enable: on.checked };
         for (const [k, c] of controls) out[k] = c.get();
@@ -276,6 +282,11 @@ window.MonsModes = (() => {
     const modes = cfg.modes || {};
     editors = MODES.map((m) => [m.key, editor(m, modes[m.key] || {})]);
     $("cfg-modes-editor").replaceChildren(...editors.map(([, e]) => e.card));
+    const dmr = $("cfg-dmr-enable");
+    dmr.onchange = () => { $("cfg-dmr-body").hidden = !dmr.checked; };
+    dmr.onchange();
+    editors.forEach(([, e]) => e.close());
+    for (const k of STATION_IDS) $(`cfg-${k}-id`).value = (modes[k] || {}).id || "";
     $("cfg-modes-rfhang").value = modes.rf_hang ?? 20;
     $("cfg-modes-nethang").value = modes.net_hang ?? 20;
   }
@@ -288,6 +299,7 @@ window.MonsModes = (() => {
   function collect(base) {
     const out = { ...(base || {}) };
     for (const [k, e] of editors) out[k] = e.collect();
+    for (const k of STATION_IDS) out[k].id = Math.max(0, Math.round(Number($(`cfg-${k}-id`).value) || 0));
     out.rf_hang = Number($("cfg-modes-rfhang").value) || 0;
     out.net_hang = Number($("cfg-modes-nethang").value) || 0;
     return out;
@@ -376,5 +388,5 @@ window.MonsModes = (() => {
     return c.dst_id ? `${c.flco === "Private" ? "PC" : "TG"} ${c.dst_shown || c.dst_id}` : "—";
   }
 
-  return { render, open, collect, renderStatus, label, target };
+  return { render, open, collect, renderStatus, label, target, ago };
 })();

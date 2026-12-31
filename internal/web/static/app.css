@@ -1224,6 +1224,7 @@ a:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 22px;
 }
 
 .hw-disp-label em {
@@ -1329,6 +1330,33 @@ a:hover {
 .cfg-intro { margin: 0 0 12px; }
 .cfg-gap { margin-top: 12px; }
 
+/* A group inside a card */
+.cfg-sub {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.hw-actions-row ~ .cfg-sub {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.cfg-sub + .check-row { margin-top: 0; }
+.cfg-note { margin: 12px 0 0; }
+.cfg-foot {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.cfg-foot .hint { margin: 4px 0 0 22px; }
+.cfg-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
 .hint {
   font-size: 0.72rem;
   color: var(--text-muted);
@@ -1371,7 +1399,7 @@ a:hover {
   gap: 10px;
 }
 
-.net-add-row { margin-top: 14px; }
+.net-add { margin-top: 14px; }
 .net-add-row .field,
 .adv-toolbar .field { min-width: 200px; }
 .adv-toolbar { justify-content: space-between; }
@@ -2066,13 +2094,60 @@ body.simple-home .simple-dash-link {
   font-size: 0.95rem;
 }
 
-/* Digital modes other than DMR */
+/* Digital modes: a card each, with its switch at the top */
+.mode-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.mode-stack > .card-sub { max-width: 90ch; }
+.mode-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+.mode-name {
+  font-size: 0.96rem;
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mode-head .switch { flex: none; margin-left: auto; }
+.mode-head .pill { flex: none; }
 .mode-body {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
-.mode-body[hidden] { display: none; }
+.mode-body > .cfg-more { margin-top: 0; }
+.cfg-net-grid:empty { display: none; }
+.mode-body > .check-field { justify-self: start; }
+.mode-part {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.mode-part .cfg-intro { margin-top: -4px; }
+.slot-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  min-height: 34px;
+  align-items: center;
+  color: var(--text);
+}
+.cfg-net-card .cfg-net-head { flex-wrap: nowrap; margin: 0; }
+.cfg-net-card .cfg-net-head .btn { flex: none; }
+.cfg-net-card .mode-head { flex-wrap: wrap; gap: 4px 12px; }
+.cfg-net-card .mode-name { font-size: 0.9rem; }
+.cfg-net-body { margin-top: 12px; }
+.cfg-net-clash { margin: 0 0 12px; }
+.refl-info { margin: 8px 0 0; }
 .refl-picker {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -2080,14 +2155,6 @@ body.simple-home .simple-dash-link {
 }
 .refl-main { grid-column: span 2; min-width: 0; }
 .refl-main select { width: 100%; }
-.refl-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-}
-.refl-foot .btn { flex: none; }
 .modes-card { margin-bottom: 16px; }
 body.simple-home .modes-card { display: none; }
 .mode-row { padding: 10px 0; border-top: 1px solid var(--border); }
@@ -2103,8 +2170,8 @@ body.simple-home .modes-card { display: none; }
 }
 
 /* Telemetry and remote management */
-.link-state { flex: 1; min-width: 200px; }
-.link-server { margin: 12px 0; }
+#panel-remote .card-sub { max-width: 100ch; }
+#panel-remote .link-state { margin: 8px 0 12px; color: var(--text); }
 .link-preview {
   margin: 0;
   padding: 10px 12px;
@@ -2197,3 +2264,21 @@ body.simple-home .modes-card { display: none; }
 .cal-result { width: 100%; margin-bottom: 12px; border-collapse: collapse; }
 .cal-result th, .cal-result td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: right; }
 .cal-result th:first-child { text-align: left; }
+
+/* ==================== LISTS ==================== */
+.list-info { flex: 1; min-width: 0; }
+.list-info .save-feedback:not(:empty) { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.list-states { margin: 6px 0 0; padding: 0; list-style: none; font-size: 0.78rem; color: var(--text-muted); }
+.list-states li { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 3px 0; }
+.list-states li > :first-child { flex: 0 0 170px; color: var(--text); }
+.list-states .list-error { color: var(--red); }
+
+/* ==================== ADVANCED EDITOR ==================== */
+.adv-dialog { max-width: min(980px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+.adv-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.adv-dialog .modal-box h3 { margin: 0; }
+.adv-dialog .modal-box p { margin: 0 0 12px; font-size: 0.8rem; }
+.adv-dialog .adv-editor { height: 52vh; }
+@media (max-width: 760px) {
+  .adv-dialog .modal-box { padding: 14px; }
+}

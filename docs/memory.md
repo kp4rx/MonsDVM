@@ -38,7 +38,7 @@ choppy audio, `rx_overflow` or `tx_overflow` set to `true` in the modem status (
 in the log), or a higher load with many modes on. The new digital modes were off when this was
 measured.
 
-To go back to the old behaviour without a new build, open **Settings → Advanced**, add this to
+To go back to the old behaviour without a new build, open **Settings → General → Open the advanced editor**, add this to
 `general` and save:
 
 ```json
