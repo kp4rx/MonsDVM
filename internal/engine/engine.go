@@ -112,7 +112,7 @@ type Engine struct {
 	cal           *calibrate.Session // the newest one, also after it ended
 	calDone       chan struct{}      // closed when it released the modem
 	calProfile    string
-	lastMorse     time.Time // only for the RF goroutine
+	quietSince    time.Time // see morse; only for the RF goroutine and while it is stopped
 	flashing      bool
 	flashProgress flasher.Progress
 
@@ -257,6 +257,9 @@ func (e *Engine) releasePort() {
 	e.lifeMu.Lock()
 	defer e.lifeMu.Unlock()
 	e.portHeld = false
+	if !e.quietSince.IsZero() {
+		e.quietSince = time.Now() // a calibration counts as activity
+	}
 	if e.stopping {
 		e.stopping = false
 		return

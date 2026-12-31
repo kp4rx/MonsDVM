@@ -87,8 +87,10 @@ const MinListHours = 7 * 24
 
 // BeaconConfig is the station's callsign in Morse code, which FM radios can hear.
 type BeaconConfig struct {
-	Enable  bool `json:"enable"`
-	Minutes int  `json:"minutes"` // between two beacons, if no call is on
+	Enable bool `json:"enable"`
+	// Minutes is from versions before 1.0. It is read, so that old files and pages
+	// still work, and dropped by Normalize.
+	Minutes any `json:"minutes,omitempty"`
 }
 
 type DMRConfig struct {
@@ -473,10 +475,7 @@ func (c *Config) Normalize() {
 	}
 	c.Screen.SaverMinutes = saver
 	c.Modes.normalize()
-	if c.Beacon.Minutes <= 0 {
-		c.Beacon.Minutes = 10
-	}
-	c.Beacon.Minutes = min(c.Beacon.Minutes, 60)
+	c.Beacon.Minutes = nil
 	if c.General.Timeout <= 0 {
 		c.General.Timeout = 240
 	}
@@ -679,9 +678,7 @@ func applyMMDVMHostINI(cfg *Config, sections map[string][]iniKV) {
 	for _, kv := range sections["CW Id"] {
 		switch kv.Key {
 		case "Enable":
-			cfg.Beacon.Enable = parseBool(kv.Val)
-		case "Time":
-			cfg.Beacon.Minutes = parseInt(kv.Val, cfg.Beacon.Minutes)
+			cfg.Beacon.Enable = parseBool(kv.Val) // its interval is not taken over
 		}
 	}
 	for _, kv := range sections["Info"] {

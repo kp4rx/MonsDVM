@@ -24,7 +24,7 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
   - 180° rotation (`Rotate`), invert, contrast, marquee scrolling, anti-burn-in logo screensaver, and dirty-frame write suppression
 - **Embedded Offline Web Dashboard (`internal/web`)**
   - Served directly from the binary via `embed.FS` (no nginx, no PHP, no external CDNs)
-  - Live Server-Sent Events (SSE), TS1/TS2 live cards, **real-time Virtual OLED Mirror** (`<canvas>`), Last Heard table, Network controls + Unlink buttons, full Config & Rewrite editor, live log stream, RadioID `DMRIds.dat` updater, and system power actions
+  - Live Server-Sent Events (SSE), TS1/TS2 live cards, Last Heard table, Network controls + Unlink buttons, full Config & Rewrite editor, live log stream, RadioID `DMRIds.dat` updater, and system power actions
 - **Profiles**
   - Several complete configurations (e.g. home, mobile, field day) that can be switched from the dashboard without a reboot. A new profile takes callsign, DMR ID, frequencies, hardware and display settings from the default one, or is a full copy of another
   - With more than one profile, the name of the active one is shown on the web pages, the OLED and the HDMI screen. Login, Wi-Fi, firmware flasher, telemetry, remote management and update settings are shared by all profiles
@@ -38,7 +38,7 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
 - **Calibration with your radio (`internal/calibrate`)**
   - A guided dialog finds the receive offset by itself while you hold the talk button, and with it the transmit offset, which a test tone confirms. With a duplex hotspot, the radio is set to simplex (talkaround) meanwhile
 - **Morse beacon**, off by default
-  - The callsign in Morse code every 10 minutes (or another interval) for FM radios, when no call is on; 18 words per minute
+  - The callsign in Morse code for FM radios after 10 minutes without a call, and every 10 minutes from then on; a call in any mode ends it; 18 words per minute
 - **Read-Only SD Card & RAM-Only Logging (`internal/persist`, `alpine/`)**
   - Boots with `/media/mmcblk0p1` mounted `ro` and `/var/log` + BusyBox `syslogd -C256` strictly in RAM `tmpfs` (zero SD card wear during normal operation)
   - Saving config, Wi-Fi networks, or favorites briefly unlocks `rw`, packs the files with `lbu package`, replaces the old archive only when the new one is complete on the card (a power cut does not lose the settings), syncs, and unconditionally relocks `ro`

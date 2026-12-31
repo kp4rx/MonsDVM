@@ -171,6 +171,13 @@ func (m *Modem) HasModeSpace(id mode.ID) bool {
 	return len(m.modes[id%modeCount].tx) < modeTXQueueCap-2
 }
 
+// Waiting returns how many frames of this mode the modem has not taken yet.
+func (m *Modem) Waiting(id mode.ID) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.modes[id%modeCount].tx)
+}
+
 // Drained reports that nothing of this mode waits here and the transmitter is off.
 func (m *Modem) Drained(id mode.ID) bool {
 	m.mu.Lock()
