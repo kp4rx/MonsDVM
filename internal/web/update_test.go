@@ -116,23 +116,15 @@ func TestConfigKeepsUpdateSettings(t *testing.T) {
 				t.Error("the answer has the server")
 			}
 		}
-		// strict=1 is the Advanced editor. A console cannot use it to get around this.
-		for _, x := range []struct {
-			u    map[string]any
-			code int
-		}{{nil, 200}, {map[string]any{"check": true}, 200}, {map[string]any{"server": "http://evil.example"}, 400}, {map[string]any{"server": "https://other.example"}, 200}} {
-			if c["update"] = x.u; x.u == nil {
+		// strict=1 is the Advanced editor. It cannot change the server, and a console
+		// cannot use it to get around this.
+		for _, u := range []map[string]any{nil, {"check": true}, {"server": "http://evil.example"}, {"server": "https://other.example"}} {
+			if c["update"] = u; u == nil {
 				delete(c, "update")
 			}
 			b, _ := json.Marshal(c)
-			want, code := mine, x.code
-			if name == "here" && x.code == 200 && x.u["server"] != nil {
-				want.Server = "https://other.example"
-			} else if name == "remote" {
-				code = 200
-			}
-			if rec := do("PUT", "/api/config?strict=1", string(b)); rec.Code != code || mb.Config().Update != want {
-				t.Errorf("%s strict %v: %d %s, now %+v", name, x.u, rec.Code, rec.Body, mb.Config().Update)
+			if rec := do("PUT", "/api/config?strict=1", string(b)); rec.Code != 200 || mb.Config().Update != mine {
+				t.Errorf("%s strict %v: %d %s, now %+v", name, u, rec.Code, rec.Body, mb.Config().Update)
 			}
 		}
 		mb.cfg.Update = mine

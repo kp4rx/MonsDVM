@@ -746,10 +746,11 @@ func validateConfig(cfg *config.Config) error {
 			return errors.New("info.rx_frequency and info.tx_frequency must be non-zero")
 		}
 	}
-	if err := validateMQTT(cfg); err != nil {
-		return err
-	}
-	if err := cfg.Update.Validate(); err != nil {
+	// The servers are not checked: they come from the file, and a wrong one there
+	// must not keep the user from saving everything else.
+	update := cfg.Update
+	update.Server = ""
+	if err := update.Validate(); err != nil {
 		return fmt.Errorf("update: %w", err)
 	}
 	if cfg.OLED.Type != 0 && cfg.OLED.Type != 3 && cfg.OLED.Type != 6 {
@@ -832,7 +833,8 @@ func redactConfig(cfg *config.Config) {
 	}
 }
 
-// restoreRedactedSecrets replaces redaction masks in dst with the stored secrets.
+// restoreRedactedSecrets replaces redaction masks in dst with the stored secrets,
+// and puts back what cannot be changed over HTTP.
 // It returns an error when a masked network password cannot be tied to exactly
 // one stored network, so a mask is never saved as if it were a password.
 func restoreRedactedSecrets(dst, existing *config.Config) error {
@@ -853,21 +855,11 @@ func restoreRedactedSecrets(dst, existing *config.Config) error {
 	}
 	// The key is made and replaced only by its own request, never by an edit.
 	dst.Remote.Key = existing.Remote.Key
-	for _, p := range []struct {
-		what     string
-		new, old *config.MQTTServer
-	}{
-		{"telemetry", &dst.Telemetry.MQTTServer, &existing.Telemetry.MQTTServer},
-		{"remote management", &dst.Remote.MQTTServer, &existing.Remote.MQTTServer},
-	} {
-		if p.new.Password != redactedMask {
-			continue
-		}
-		if !strings.EqualFold(strings.TrimSpace(p.new.Server), p.old.Server) {
-			return fmt.Errorf("re-enter the password of the %s server", p.what)
-		}
-		p.new.Password = p.old.Password
-	}
+	// Which servers the hotspot talks to, and its login there, can only be changed
+	// in the file itself. Pages of older versions still send them.
+	dst.Telemetry.MQTTServer = existing.Telemetry.MQTTServer
+	dst.Remote.MQTTServer = existing.Remote.MQTTServer
+	dst.Update.Server = existing.Update.Server
 
 	sameName := func(a, b string) bool {
 		return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))

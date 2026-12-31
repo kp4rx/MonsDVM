@@ -239,8 +239,9 @@ type SystemStatus struct {
 	LoadAvg1      float64 `json:"load_avg_1"`
 	UptimeSec     uint64  `json:"uptime_sec"`
 	DMRIdCount    int     `json:"dmr_id_count"`
-	TGCount       int     `json:"tg_count"`             // talkgroup names
-	TGUpdated     string  `json:"tg_updated,omitempty"` // when they were downloaded, RFC 3339
+	DMRIdUpdated  string  `json:"dmr_id_updated,omitempty"` // when they were downloaded, RFC 3339
+	TGCount       int     `json:"tg_count"`                 // talkgroup names
+	TGUpdated     string  `json:"tg_updated,omitempty"`     // when they were downloaded, RFC 3339
 	OLEDEnabled   bool    `json:"oled_enabled"`
 	OLEDType      int     `json:"oled_type"`
 	Screen        string  `json:"screen,omitempty"` // state of the monitor output

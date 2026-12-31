@@ -837,6 +837,10 @@ func (e *Engine) Status() model.FullStatus {
 		dmrCount = lookup.Count()
 	}
 
+	dmrUpdated := ""
+	if fi, err := os.Stat(cfg.DMR.DMRIdFile); err == nil && dmrCount > 0 {
+		dmrUpdated = fi.ModTime().Format(time.RFC3339)
+	}
 	tgUpdated := ""
 	if t := tgMgr.Updated(); !t.IsZero() {
 		tgUpdated = t.Format(time.RFC3339)
@@ -854,15 +858,18 @@ func (e *Engine) Status() model.FullStatus {
 
 			UpdateVersion: e.updates.Available(),
 
-			IPAddress:   si.IPAddress,
-			Interface:   si.Interface,
-			CPUTempC:    si.CPUTempC,
-			MemUsedMB:   si.MemUsedMB,
-			MemTotalMB:  si.MemTotalMB,
-			ProcMemMB:   si.ProcMemMB,
-			LoadAvg1:    si.LoadAvg1,
-			UptimeSec:   si.UptimeSec,
-			DMRIdCount:  dmrCount,
+			IPAddress:  si.IPAddress,
+			Interface:  si.Interface,
+			CPUTempC:   si.CPUTempC,
+			MemUsedMB:  si.MemUsedMB,
+			MemTotalMB: si.MemTotalMB,
+			ProcMemMB:  si.ProcMemMB,
+			LoadAvg1:   si.LoadAvg1,
+			UptimeSec:  si.UptimeSec,
+			DMRIdCount: dmrCount,
+
+			DMRIdUpdated: dmrUpdated,
+
 			TGCount:     tgMgr.Count(),
 			TGUpdated:   tgUpdated,
 			OLEDEnabled: cfg.OLED.Enable,

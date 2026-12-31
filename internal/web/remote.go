@@ -49,6 +49,12 @@ func (s *Server) registerLinkRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/remote", s.withLink(func(w http.ResponseWriter, b LinkBackend) {
 		writeJSON(w, http.StatusOK, b.RemoteStatus())
 	}))
+	mux.HandleFunc("PUT /api/telemetry", s.linkSwitch(
+		func(c *config.Config, on bool) { c.Telemetry.Enable = on },
+		func(b LinkBackend) any { return b.TelemetryStatus() }))
+	mux.HandleFunc("PUT /api/remote", s.linkSwitch(
+		func(c *config.Config, on bool) { c.Remote.Enable = on },
+		func(b LinkBackend) any { return b.RemoteStatus() }))
 	mux.HandleFunc("POST /api/remote/new-code", s.withLink(func(w http.ResponseWriter, b LinkBackend) {
 		s.saveMu.Lock()
 		defer s.saveMu.Unlock()
@@ -58,6 +64,35 @@ func (s *Server) registerLinkRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, b.RemoteStatus())
 	}))
+}
+
+// linkSwitch turns telemetry or remote management on or off and answers with its
+// status. The body is {"enable": true}.
+func (s *Server) linkSwitch(set func(*config.Config, bool), status func(LinkBackend) any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Enable *bool `json:"enable"`
+		}
+		if err := decodeJSONBody(w, r, &body); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if body.Enable == nil {
+			writeError(w, http.StatusBadRequest, "enable is required")
+			return
+		}
+		s.withLink(func(w http.ResponseWriter, b LinkBackend) {
+			s.saveMu.Lock()
+			defer s.saveMu.Unlock()
+			cfg := cloneConfig(s.backend.Config())
+			set(cfg, *body.Enable)
+			if err := s.backend.SaveConfig(cfg); err != nil {
+				writeError(w, errorStatus(err), fmt.Sprintf("save config: %v", err))
+				return
+			}
+			writeJSON(w, http.StatusOK, status(b))
+		})(w, r)
+	}
 }
 
 func (s *Server) withLink(fn func(http.ResponseWriter, LinkBackend)) http.HandlerFunc {
@@ -153,18 +188,4 @@ func plainPath(r *http.Request) bool {
 func keepLocal(cfg, existing *config.Config) {
 	config.KeepDevice(cfg, existing)
 	config.KeepPaths(cfg, existing)
-}
-
-func validateMQTT(cfg *config.Config) error {
-	for _, e := range []struct{ name, server string }{
-		{"telemetry", cfg.Telemetry.Server}, {"remote", cfg.Remote.Server},
-	} {
-		if strings.TrimSpace(e.server) == "" {
-			continue
-		}
-		if _, _, err := config.ParseMQTTAddress(e.server); err != nil {
-			return fmt.Errorf("%s.server: %w", e.name, err)
-		}
-	}
-	return nil
 }
