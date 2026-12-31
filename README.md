@@ -107,6 +107,12 @@ MQTT_SERVER=wss://telemetry.kp4rx.com UPDATE_SERVER=https://console.kp4rx.com \
 
 For your own hotspot, `PERSONAL=1` allows `MONSDVM_CONFIG`, `WIFI_SSID` with `WIFI_PSK` and more, see the script. Never share such an image.
 
+To write a finished image (`.img`) to a card, use any of these. The compressed `.img.xz` also works in balenaEtcher and Raspberry Pi Imager.
+
+- **balenaEtcher**: Flash from file, choose the card, Flash.
+- **Raspberry Pi Imager**: Choose OS → Use custom. Answer **No** when it offers to apply OS customisation settings: those are only for Raspberry Pi OS.
+- **dd** on Linux: `sudo dd if=monsdvm.img of=/dev/sdX bs=4M conv=fsync`, on a Mac `diskutil unmountDisk /dev/diskN` and then `sudo dd if=monsdvm.img of=/dev/rdiskN bs=4m`. Check the name of the card first (`lsblk` or `diskutil list`): dd overwrites whatever you name.
+
 ### 5. First start
 
 1. Put the card into the hotspot and switch it on. After one to two minutes, the Wi-Fi `MonsDVM-Setup` appears. It has no password.
