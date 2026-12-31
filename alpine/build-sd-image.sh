@@ -14,7 +14,10 @@
 #   ./alpine/build-sd-image.sh ...
 #
 # Also: MONSDVM_BINARY=file takes a program that is built already, DMRIDS_FILE=file adds
-# the public DMR ID list.
+# the public DMR ID list, ALPINE_APKS=folder takes newer packages than those of the Alpine
+# release (alpine/fetch-packages.sh gets them).
+#
+# The image is a plain copy of a card: balenaEtcher, Raspberry Pi Imager and dd write it.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,6 +38,7 @@ SSH_PUBKEY="${SSH_PUBKEY:-}"
 ALPINE_BRANCH="${ALPINE_BRANCH:-v3.25}"
 PERSONAL="${PERSONAL:-}"
 BINARY="${MONSDVM_BINARY:-}"
+ALPINE_APKS="${ALPINE_APKS:-}"
 
 if [[ -z "${PERSONAL}" ]]; then
   for name in WIFI_SSID WIFI_PSK WPA_CONF HOTSPOT_HOSTNAME MONSDVM_CONFIG RSSI_FILE ROOT_PASSWORD SSH_PUBKEY; do
@@ -64,6 +68,12 @@ if [[ -n "${ALPINE_TAR}" && -f "${ALPINE_TAR}" ]]; then
   tar -xzf "${ALPINE_TAR}" -C "${OUT_DIR}"
 else
   echo "[2/5] Skipping Alpine tarball extraction (pass alpine-rpi-*-armhf.tar.gz as arg 1 to include base OS)."
+fi
+
+if [[ -n "${ALPINE_APKS}" ]]; then
+  [[ -f "${ALPINE_APKS}/armhf/APKINDEX.tar.gz" && -f "${ALPINE_APKS}/.boot_repository" ]] || { echo "Error: no packages in ${ALPINE_APKS}" >&2; exit 1; }
+  rm -rf "${OUT_DIR}/apks"
+  cp -R "${ALPINE_APKS}" "${OUT_DIR}/apks"
 fi
 
 echo "[3/5] Installing Pi Zero W boot configs (usercfg.txt, cmdline.txt) & read-only data..."
@@ -160,8 +170,8 @@ wpa_supplicant
 wpa_supplicant-openrc
 EOF
 
+# The boot finds the packages on the card without this file (alpine/fetch-packages.sh).
 cat > "${STAGE}/etc/apk/repositories" <<EOF
-/media/mmcblk0p1/apks
 https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}/main
 https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}/community
 EOF
