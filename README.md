@@ -31,6 +31,9 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
 - **BrandMeister API v2 & TGIF Self-Care (`internal/brandmeister`, `internal/tgif`)**
   - Live BrandMeister static/dynamic talkgroups, link/drop static TG, drop dynamic TGs, drop active QSO, persistent favorite talkgroups, and auto-import of `/etc/bmapi.key`
   - Live TGIF active TS1/TS2 talkgroups, link/unlink (TG 4000) directly from the dashboard
+- **First setup with your phone (`internal/web/setup.go`, `internal/wifi`)**
+  - Without a known Wi-Fi, the hotspot opens its own one, `MonsDVM-Setup`, with a setup page that opens by itself. The OLED and a monitor on HDMI show what to do, with a QR code that joins the Wi-Fi
+  - A short page asks for callsign, DMR ID, board and frequency. Until then the transmitter and all networks stay off
 - **Wi-Fi Manager (`internal/wifi`)**
   - Alpine/Linux `wpa_supplicant` & `wpa_cli`/`iw` status, nearby AP scanner, saved network management, connect, and regulatory country setting
 - **STM32 Modem Firmware Flasher (`internal/flasher`)**
@@ -95,13 +98,24 @@ See [`alpine/`](alpine/):
 - [`alpine/usercfg.txt`](alpine/usercfg.txt) — Enables I2C (`dtparam=i2c_arm=on`) and dedicates PL011 UART (`/dev/ttyAMA0`) to the MMDVM hat (`enable_uart=1`, `dtoverlay=miniuart-bt`).
 - [`alpine/cmdline.txt`](alpine/cmdline.txt) — Removes serial console from `ttyAMA0`.
 - [`alpine/init.d/monsdvm`](alpine/init.d/monsdvm) — OpenRC service script with elevated scheduling priority (`nice=-5`).
-- [`alpine/build-sd-image.sh`](alpine/build-sd-image.sh) — Builds a headless diskless Alpine SD card folder (`apkovl` overlay running in RAM, immune to SD card corruption on power loss):
+- [`alpine/build-sd-image.sh`](alpine/build-sd-image.sh) — Builds a diskless Alpine SD card folder (`apkovl` overlay running in RAM, immune to SD card corruption on power loss). It has no personal settings, which the build checks (`cmd/checkimage`):
 
 ```bash
-WIFI_SSID="YourWiFi" WIFI_PSK="YourPassword" \
-  MONSDVM_CONFIG=/path/to/your/monsdvm.json \
-  ./alpine/build-sd-image.sh alpine-rpi-3.21.x-armhf.tar.gz dist/sdcard
+MQTT_SERVER=wss://telemetry.kp4rx.com UPDATE_SERVER=https://console.kp4rx.com \
+  ./alpine/build-sd-image.sh alpine-rpi-3.25.1-armhf.tar.gz dist/sdcard
 ```
+
+For your own hotspot, `PERSONAL=1` allows `MONSDVM_CONFIG`, `WIFI_SSID` with `WIFI_PSK` and more, see the script. Never share such an image.
+
+### 5. First start
+
+1. Put the card into the hotspot and switch it on. After one to two minutes, the Wi-Fi `MonsDVM-Setup` appears. It has no password.
+2. Join it with your phone, by hand or with the QR code on the OLED or monitor. The setup page opens; if not, open `http://192.168.50.1/portal`. Choose your home Wi-Fi.
+3. Connect the phone to your home Wi-Fi again and open `http://monsdvm.local`, or the address on the display. Choose a password, then enter callsign, DMR ID, board and frequency.
+
+Without a phone: fill in `wifi-example.txt` on the card and save it as `wifi.txt`. The hotspot takes over the Wi-Fi and deletes the file.
+
+SSH is off, and there is no default password. To use it, put your public key into `ssh-key.txt` on the card and restart; user `root`. Delete the file to turn SSH off again.
 
 ---
 

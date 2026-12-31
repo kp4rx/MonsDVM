@@ -19,7 +19,9 @@
 | Package | Responsibility |
 |---|---|
 | `cmd/monsdvm` | Single CLI entrypoint (`-config`, `-import-mmdvm`, `-import-dmrgw`, `-import-bmapi`, `-write-config`, `-listen`, `-mock-modem`, `-no-oled`, `-version`, `SIGHUP` reload). |
-| `internal/config` | Unified JSON config + WPSD `/etc/mmdvmhost` & `/etc/dmrgateway` INI importer. `SlotList` custom JSON type marshals `[1,2]` and accepts legacy base64 `"AQI="`. `profiles.go`: the active profile is the main file, the others are complete files `profiles/<id>.json` next to it (no index); `device.go`: `KeepDevice` is what profiles share (login, Wi-Fi, flasher, telemetry, remote management, updates); `update.go`: update settings and embedded time zones. |
+| `internal/qr`, `internal/mdns` | QR code encoder (versions 1–9, byte mode) for the displays; answers for `monsdvm.local` in the local network. |
+| `cmd/checkimage` | Writes the clean configuration of a distributable image (`config.ForImage`) and refuses images with anything personal or any file that is not on its list. |
+| `internal/config` | Unified JSON config + WPSD `/etc/mmdvmhost` & `/etc/dmrgateway` INI importer. `SlotList` custom JSON type marshals `[1,2]` and accepts legacy base64 `"AQI="`. `profiles.go`: the active profile is the main file, the others are complete files `profiles/<id>.json` next to it (no index); `device.go`: `KeepDevice` is what profiles share (login, Wi-Fi, flasher, telemetry, remote management, updates); `update.go`: update settings and embedded time zones; `setup.go`: what the first setup asks for, `SetupNeeded`. |
 | `internal/model` | Shared domain structs (`DMRFrame`, `SlotActivity` with `SrcCountry`/`DstName`, `LastHeardEntry`, `ModemStatus` with `Slot1`/`Slot2`, `NetworkStatus`, `SystemStatus`, `EventBus`). |
 | `internal/modem` | Pure-Go Linux `termios` UART driver, MMDVM v1/v2 serial protocol, auto-`ModeDMR` before `WriteDMRStart(true)` (Duplex) and TX/RX (Simplex), `ProbePort`/`DetectModems`, satellite-band NAK diagnostics. |
 | `internal/dmr` | Full Duplex TS1/TS2 + Simplex DMR RF/Net controller, ETSI TS 102 361 FEC, Talker Alias (7-bit/ISO-8/UTF-8/UTF-16), Duplex BS wakeup on TS1 & TS2, Simplex TS1 hardware bridging (`DATA2` → `slots[0]`), `RefreshNames()` async startup backfill. |
@@ -109,7 +111,12 @@
    - The root part must not write to or trust files in `/etc/monsdvm`; it keeps its own in `/etc/monsdvm-update`. `handOver` runs while the worker does and must stay inside the folder (`os.Root`).
    - An update replaces only the program. The start script and `/etc/passwd` of existing hotspots stay as they are, so the split must work without changes there.
    - The tests of `internal/rootpart` need Linux and root: `docker run --rm --privileged -v "$PWD":/src:ro -w /src golang:1.25 go test -race ./internal/rootpart`.
-13. **Automatic list downloads** (DMR/NXDN IDs, talkgroups, reflectors) are at least 7 days apart (user decision, `config.MinListHours`), also across restarts and when saving fails. Otherwise only a click downloads. After a failure the wait grows up to a day.
+13. **First setup** (`internal/engine/setup.go`, `internal/web/setup.go`):
+   - While `Engine.needsSetup` is true, the modem stays closed and no network, list, telemetry or remote connection starts. `TestSilentUntilSetUp` guards it. The example callsign and ID (`N0CALL`, `1234567`) count as missing, except with `-mock-modem`.
+   - The access point and its watchdog outlive engine restarts (`startNetwork` runs once), or saving the password would disconnect the phone. `Manager.reconfigure` does nothing meanwhile for the same reason.
+   - Pages: `/` leads to `/portal` or `/setup`; `/dashboard?settings` skips the setup page.
+   - `wifi.txt` on the SD card is imported by the root part (`rootpart.ImportWiFi`), `ssh-key.txt` by `alpine/ssh-key.start`.
+14. **Automatic list downloads** (DMR/NXDN IDs, talkgroups, reflectors) are at least 7 days apart (user decision, `config.MinListHours`), also across restarts and when saving fails. Otherwise only a click downloads. After a failure the wait grows up to a day.
 
 ---
 
@@ -140,8 +147,8 @@ make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com UPDATE_SERVER=https://cons
 - **Sibling repositories** (Go, next to this one): `monsdvm-telemetry` (MQTT server, statistics, admin page) and `monsdvm-remote` (remote console). `docs/remote-protocol.md` is the contract and its master copy is here; `internal/securelink` and `internal/release` are copied to `monsdvm-remote`. Change all three together.
 - **Default server**: `config.DefaultMQTTServer` is empty, so a plain `go build` sends no telemetry. The public server is `wss://telemetry.kp4rx.com`; the units and the distributable image are built with it (`make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com UPDATE_SERVER=https://console.kp4rx.com`). `config.DefaultUpdateServer` works the same way for updates.
 - **Distributable SD image** (goal: no personal settings at all; build it only after everything else is finished). Do not build images before then, and never feed `dist/wpsd-backup` into one.
-  1. Clean defaults: no callsign, DMR ID, networks, passwords or location, including `configs/monsdvm.example.json` and tests.
-  2. First boot without Wi-Fi starts Setup AP mode and opens the setup page. The transmitter stays off until callsign, DMR ID and frequency are set.
-  3. Wi-Fi file on the FAT32 card (e.g. `wifi.txt`), editable on any computer before first boot. MonsDVM imports it, then deletes it.
-  4. Login: done for the web interface (first visit asks for a password). Still open: replace the shared default SSH password.
-  5. Build the image and test it on a spare SD card.
+  1. Done: clean defaults (`config.ForImage`, `cmd/checkimage`). Some tests still use a real callsign.
+  2. Done: setup Wi-Fi, setup page, instructions on the displays.
+  3. Done: `wifi.txt` on the card.
+  4. Done: the first visit asks for a password; SSH is off and has no password.
+  5. Open: build the image and test it on a spare SD card.
