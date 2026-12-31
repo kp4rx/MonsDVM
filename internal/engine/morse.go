@@ -59,7 +59,7 @@ type morseModem interface {
 }
 
 const (
-	morseWPM = 12
+	morseWPM = 18
 
 	morseDelay   = time.Minute // after a start
 	morseReport  = 700 * time.Millisecond

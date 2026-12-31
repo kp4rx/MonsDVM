@@ -38,7 +38,7 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
 - **Calibration with your radio (`internal/calibrate`)**
   - A guided dialog finds the receive offset by itself while you hold the talk button, and with it the transmit offset, which a test tone confirms. With a duplex hotspot, the radio is set to simplex (talkaround) meanwhile
 - **Morse beacon**, off by default
-  - The callsign in Morse code every 10 minutes (or another interval) for FM radios, when no call is on; 12 words per minute
+  - The callsign in Morse code every 10 minutes (or another interval) for FM radios, when no call is on; 18 words per minute
 - **Read-Only SD Card & RAM-Only Logging (`internal/persist`, `alpine/`)**
   - Boots with `/media/mmcblk0p1` mounted `ro` and `/var/log` + BusyBox `syslogd -C256` strictly in RAM `tmpfs` (zero SD card wear during normal operation)
   - Saving config, Wi-Fi networks, or favorites briefly unlocks `rw`, packs the files with `lbu package`, replaces the old archive only when the new one is complete on the card (a power cut does not lose the settings), syncs, and unconditionally relocks `ro`
