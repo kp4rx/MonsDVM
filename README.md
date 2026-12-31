@@ -27,7 +27,7 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
   - Live Server-Sent Events (SSE), TS1/TS2 live cards, **real-time Virtual OLED Mirror** (`<canvas>`), Last Heard table, Network controls + Unlink buttons, full Config & Rewrite editor, live log stream, RadioID `DMRIds.dat` updater, and system power actions
 - **Profiles**
   - Several complete configurations (e.g. home, mobile, field day) that can be switched from the dashboard without a reboot. A new profile takes callsign, DMR ID, frequencies, hardware and display settings from the default one, or is a full copy of another
-  - With more than one profile, the name of the active one is shown on the web pages, the OLED and the HDMI screen. Login, Wi-Fi, firmware flasher, telemetry and remote management are shared by all profiles
+  - With more than one profile, the name of the active one is shown on the web pages, the OLED and the HDMI screen. Login, Wi-Fi, firmware flasher, telemetry, remote management and update settings are shared by all profiles
 - **BrandMeister API v2 & TGIF Self-Care (`internal/brandmeister`, `internal/tgif`)**
   - Live BrandMeister static/dynamic talkgroups, link/drop static TG, drop dynamic TGs, drop active QSO, persistent favorite talkgroups, and auto-import of `/etc/bmapi.key`
   - Live TGIF active TS1/TS2 talkgroups, link/unlink (TG 4000) directly from the dashboard
@@ -42,6 +42,8 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
   - Manage the hotspot from a remote console through an MQTT server, end to end encrypted with a pairing code. It cannot change the login, Wi-Fi or modem firmware ([`docs/remote-protocol.md`](docs/remote-protocol.md))
 - **Telemetry with opt-out (`internal/telemetry`)**
   - Callsign, version, hardware and counters; never your DMR ID, location or frequencies. The settings show exactly what is sent ([`docs/telemetry.md`](docs/telemetry.md))
+- **Software Updates (`internal/update`)**
+  - Tells you when there is a new version. Install it from the dashboard, or automatically at a day and time you choose. Releases are signed, and a version that does not work is replaced by the previous one ([`docs/updates.md`](docs/updates.md))
 - **WPSD Drop-in Migration**
   - Directly import your existing `/etc/mmdvmhost`, `/etc/dmrgateway`, and `/etc/bmapi.key` INI files!
 
@@ -54,6 +56,8 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
 ```bash
 make build-rpi0
 # Output: dist/monsdvm-linux-armv6 (100% static ELF, zero libc deps)
+# With built-in servers for telemetry, remote management and updates:
+make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com UPDATE_SERVER=https://console.kp4rx.com
 ```
 
 ### 2. Import Your Existing WPSD Config

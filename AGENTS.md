@@ -19,7 +19,7 @@
 | Package | Responsibility |
 |---|---|
 | `cmd/monsdvm` | Single CLI entrypoint (`-config`, `-import-mmdvm`, `-import-dmrgw`, `-import-bmapi`, `-write-config`, `-listen`, `-mock-modem`, `-no-oled`, `-version`, `SIGHUP` reload). |
-| `internal/config` | Unified JSON config + WPSD `/etc/mmdvmhost` & `/etc/dmrgateway` INI importer. `SlotList` custom JSON type marshals `[1,2]` and accepts legacy base64 `"AQI="`. `profiles.go`: the active profile is the main file, the others are complete files `profiles/<id>.json` next to it (no index); `device.go`: `KeepDevice` is what profiles share (login, Wi-Fi, flasher, telemetry, remote management). |
+| `internal/config` | Unified JSON config + WPSD `/etc/mmdvmhost` & `/etc/dmrgateway` INI importer. `SlotList` custom JSON type marshals `[1,2]` and accepts legacy base64 `"AQI="`. `profiles.go`: the active profile is the main file, the others are complete files `profiles/<id>.json` next to it (no index); `device.go`: `KeepDevice` is what profiles share (login, Wi-Fi, flasher, telemetry, remote management, updates); `update.go`: update settings and embedded time zones. |
 | `internal/model` | Shared domain structs (`DMRFrame`, `SlotActivity` with `SrcCountry`/`DstName`, `LastHeardEntry`, `ModemStatus` with `Slot1`/`Slot2`, `NetworkStatus`, `SystemStatus`, `EventBus`). |
 | `internal/modem` | Pure-Go Linux `termios` UART driver, MMDVM v1/v2 serial protocol, auto-`ModeDMR` before `WriteDMRStart(true)` (Duplex) and TX/RX (Simplex), `ProbePort`/`DetectModems`, satellite-band NAK diagnostics. |
 | `internal/dmr` | Full Duplex TS1/TS2 + Simplex DMR RF/Net controller, ETSI TS 102 361 FEC, Talker Alias (7-bit/ISO-8/UTF-8/UTF-16), Duplex BS wakeup on TS1 & TS2, Simplex TS1 hardware bridging (`DATA2` → `slots[0]`), `RefreshNames()` async startup backfill. |
@@ -38,13 +38,15 @@
 | `internal/device` | The hotspot's identity for MQTT servers: ID from the serial number or MAC address, secret in `device.json` (written only when telemetry or remote management is really used), MQTT login and connection options. |
 | `internal/telemetry` | Usage statistics, on by default, idle without a server (`docs/telemetry.md`). `Report` lists every field; `TestNothingPersonalIsSent` guards it. |
 | `internal/remote` | Remote management through MQTT, off by default: sessions, replay protection, one request at a time. Keeps running while the engine restarts. `internal/securelink` has the encryption and pairing code. `internal/engine/link.go` connects both to the engine. |
+| `internal/release`, `cmd/release` | Signed update format with the public key, and the tool that makes the key and the `.mdvm` files. Copied to `monsdvm-remote`. |
+| `internal/update` | Software updates (`docs/updates.md`). `Manager` checks, schedules, waits for the end of calls and watches a new version on trial; `System` (interface `Root`) does what needs root rights and verifies the release itself. `internal/engine/update.go` connects it to the engine. |
 | `internal/mqtttest` | Small MQTT server for tests; not in the program. |
 | `internal/flasher` | Wraps `stm32flash` with WPSD GPIO 20/21 BOOT0/NRST sequence, swapped-polarity fallback, Linux `gpiochip*` base offset detection, `.bin`/`.hex` validation, live SSE progress. |
 | `internal/hardware` | 53 Pi-Star/WPSD board presets (Simplex & Duplex) + 8 LCD/OLED presets, firmware auto-matching, per-board default LCD with override. |
-| `internal/persist` | Detects `alpine-ram-ro` / `root-ro` / `rw`; `WithWrite(fn)` unlocks `remount,rw` before running `fn()`, runs `lbu commit -d`, syncs, and unconditionally relocks `remount,ro`. |
+| `internal/persist` | Detects `alpine-ram-ro` / `root-ro` / `rw`; `WithWrite(fn)` unlocks `remount,rw` before running `fn()`, runs `lbu commit -d`, syncs, and unconditionally relocks `remount,ro`. `Exclusive` and `GuardCommit` are for the updater. |
 | `internal/sysinfo` | Host telemetry (IP, CPU temp, system RAM, process memory (RSS) MB, loadavg, uptime). |
 | `internal/engine` | Coordinates all subsystems; dedicated 5ms real-time RF goroutine isolated from 150ms I2C OLED ticks and disk/network I/O. `arbiter.go` decides which mode has the modem (hang times `rf_hang`/`net_hang`); with only DMR enabled it is not used and the modem stays in DMR mode. `profiles.go`: create, switch, rename and delete profiles. |
-| `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = tabs Dashboard, Self-Care, Settings (Station, Radio, Networks, Wi-Fi, Display, General, Telemetry & remote, Advanced JSON editor) and System (Logs, Maintenance, Firmware), linked as `#tab/section`; rewrite rules are edited only in Advanced, and `config.NetworkPresets()` holds the WPSD-compatible prefixes (BM none, SystemX 4, TGIF 5, FreeDMR 8, other 9); profiles in Settings → Profiles and the drop-down in the page header; pages and displays name the active profile only if there are others (`Engine.countProfiles`; `profiles.go`, `static/profiles.js`; the API is in `docs/remote-protocol.md`); `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
+| `internal/web` | Embedded SPA + REST + SSE server. `/` = simple home view (minimal header with ham radio tower link, stacked TS cards, Last 10 Heard, `Open Dashboard →` link); `/dashboard` = tabs Dashboard, Self-Care, Settings (Station, Radio, Networks, Wi-Fi, Display, General, Telemetry & remote, Advanced JSON editor) and System (Logs, Updates, Maintenance, Firmware), linked as `#tab/section`; rewrite rules are edited only in Advanced, and `config.NetworkPresets()` holds the WPSD-compatible prefixes (BM none, SystemX 4, TGIF 5, FreeDMR 8, other 9); profiles in Settings → Profiles and the drop-down in the page header; pages and displays name the active profile only if there are others (`Engine.countProfiles`; `profiles.go`, `static/profiles.js`; the API is in `docs/remote-protocol.md`); `/portal` = standalone mobile-first Captive Portal Wi-Fi setup page + Apple/Android/Windows/Firefox probe redirects. |
 | `alpine/` | Diskless Alpine 3.25.1 `armhf` Raspberry Pi Zero W image builder (`build-sd-image.sh`, `usercfg.txt`, `cmdline.txt`, `init.d/monsdvm`). |
 
 ---
@@ -86,6 +88,12 @@
    - The pairing code and `remote.key` must never reach a log, the config API or a console.
    - The callsign is always in the telemetry report (user decision). Never put other text that a user typed, or a firmware or board name as is, into telemetry.
    - `Engine.saveConfig` applies telemetry and remote settings before writing to the SD card, so that turning them off works at once, and does not restart the radio for them.
+11. **Software updates** (`docs/updates.md`; the contract is in `docs/remote-protocol.md`):
+   - `VERSION` holds the version. `-version` must print `MonsDVM <version>` first: the running version asks the new one before it installs it, with the same arguments that the service uses, so do not remove command line options.
+   - A new version is on trial until `Confirm`; until then nothing may commit it to the SD card. Commit only through `persist`, never by calling `lbu` elsewhere: `persist.GuardCommit` puts the previous program in place meanwhile.
+   - `System.Boot` stays the first thing in `main` after the flags, so that a new version that fails later is still counted and rolled back.
+   - The radio must be held (`holdPort`) before the program is replaced, so that no firmware flash is interrupted.
+   - `update` settings are saved with `PUT /api/update/settings`; `PUT /api/config` ignores them except from the Advanced editor (`strict=1`). Consoles never see or change `update.server`, also not in error texts.
 
 ---
 
@@ -102,7 +110,9 @@ node -e 'const vm=require("vm"), fs=require("fs"); new vm.Script(fs.readFileSync
 
 # Build static ARMv6 binary for Raspberry Pi Zero W
 CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" -o dist/monsdvm-linux-armv6 ./cmd/monsdvm
-# With a built-in MQTT server: make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com
+# As above, but with version, commit and servers built in (use this for the units):
+make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com UPDATE_SERVER=https://console.kp4rx.com
+# Signed update for the console, from a clean working tree: make release with both servers and NOTES=notes.txt
 ```
 
 - **Note**: Loopback HTTP/UDP tests (`internal/brandmeister`, `internal/tgif`, `internal/network`), live SSH deploy, and macOS `hdiutil` `.img` packing require network / DiskArbitration access outside the sandbox.
@@ -111,8 +121,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" 
 ---
 
 ## 5. Planned / Future Roadmap Items
-- **Sibling repositories** (Go, next to this one): `monsdvm-telemetry` (MQTT server, statistics, admin page) and `monsdvm-remote` (remote console). `docs/remote-protocol.md` is the contract and its master copy is here; `internal/securelink` is copied to `monsdvm-remote`. Change all three together.
-- **Default server**: `config.DefaultMQTTServer` is empty, so a plain `go build` sends no telemetry. The public server is `wss://telemetry.kp4rx.com`; the units and the distributable image are built with it (`make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com`).
+- **Sibling repositories** (Go, next to this one): `monsdvm-telemetry` (MQTT server, statistics, admin page) and `monsdvm-remote` (remote console). `docs/remote-protocol.md` is the contract and its master copy is here; `internal/securelink` and `internal/release` are copied to `monsdvm-remote`. Change all three together.
+- **Default server**: `config.DefaultMQTTServer` is empty, so a plain `go build` sends no telemetry. The public server is `wss://telemetry.kp4rx.com`; the units and the distributable image are built with it (`make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com UPDATE_SERVER=https://console.kp4rx.com`). `config.DefaultUpdateServer` works the same way for updates.
 - **Distributable SD image** (goal: no personal settings at all; build it only after everything else is finished). Do not build images before then, and never feed `dist/wpsd-backup` into one.
   1. Clean defaults: no callsign, DMR ID, networks, passwords or location, including `configs/monsdvm.example.json` and tests.
   2. First boot without Wi-Fi starts Setup AP mode and opens the setup page. The transmitter stays off until callsign, DMR ID and frequency are set.

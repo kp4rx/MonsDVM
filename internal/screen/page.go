@@ -115,7 +115,7 @@ func (p *page) draw(v View, now time.Time) []rect {
 	gap := p.px(10)
 	head := rect{0, 0, p.c.w, p.px(58)}
 	sys, mod := st.System, st.Modem
-	p.part(&changed, "header", fmt.Sprint(sys.Callsign, sys.DMRId, sys.Profile, mod.Duplex, mod.ColorCode, mod.RXFreqHz, mod.TXFreqHz, mod.Connected), head,
+	p.part(&changed, "header", fmt.Sprint(sys.Callsign, sys.DMRId, sys.Profile, sys.UpdateVersion, mod.Duplex, mod.ColorCode, mod.RXFreqHz, mod.TXFreqHz, mod.Connected), head,
 		func(r rect) { p.header(r, st) })
 
 	left, width := p.px(20), p.c.w-2*p.px(20)
@@ -288,9 +288,6 @@ func (p *page) header(r rect, st model.FullStatus) {
 	}
 	end = p.pill(end, p.px(19), mode, p.t.accent, mix(p.t.card, p.t.accent, 0.14))
 	end = p.pill(end, p.px(19), fmt.Sprintf("CC %d", st.Modem.ColorCode), p.t.muted, p.t.surface)
-	c.text(p.mono, p.px(13), x, p.px(46),
-		fmt.Sprintf("ID %d  ·  RX %s / TX %s MHz", st.System.DMRId, mhz(st.Modem.RXFreqHz), mhz(st.Modem.TXFreqHz)), p.t.muted)
-
 	state, col := "MODEM READY", p.t.green
 	if !st.Modem.Connected {
 		state, col = "MODEM OFFLINE", p.t.red
@@ -298,6 +295,27 @@ func (p *page) header(r rect, st model.FullStatus) {
 	w := p.bold.width(state, p.px(12)) + p.px(18)
 	stateX := r.w - p.px(20) - w
 	p.pill(stateX, mid, state, col, mix(p.t.card, col, 0.16))
+
+	// So does an available update on the second line. Small displays leave out
+	// the DMR ID for it, and then the frequencies.
+	freqs := fmt.Sprintf("RX %s / TX %s MHz", mhz(st.Modem.RXFreqHz), mhz(st.Modem.TXFreqHz))
+	line := fmt.Sprintf("ID %d  ·  %s", st.System.DMRId, freqs)
+	if v := st.System.UpdateVersion; v != "" {
+		note := "Update available: " + v
+		size, need := p.px(13), p.bold.width(note, p.px(12))+p.px(18+12+12)
+		for _, s := range []string{line, freqs, ""} {
+			if line = s; x+p.mono.width(s, size)+need <= stateX {
+				break
+			}
+		}
+		at := x
+		if line != "" {
+			at += p.mono.width(line, size) + p.px(12)
+		}
+		note = fit(p.bold, p.px(12), note, stateX-at-p.px(18+12))
+		p.pill(at, p.px(42), note, p.t.accent, mix(p.t.card, p.t.accent, 0.14))
+	}
+	c.text(p.mono, p.px(13), x, p.px(46), line, p.t.muted)
 
 	// The profile gets the room that is left, without its label if that is little.
 	room := stateX - end - p.px(18+16)

@@ -95,13 +95,22 @@ func (p *page) saver(v View, now time.Time) []rect {
 	for _, r := range rows {
 		w = max(w, labelW+p.mono.width(r.value, mid))
 	}
+	note := "" // an available update, small and dim below the rest
+	if u := st.System.UpdateVersion; u != "" {
+		note = "Update available: " + u
+		w = max(w, p.regular.width(note, small))
+	}
 	w = min(w+p.px(4), c.w)
 	top, step := icon+p.px(26), p.px(34)
-	h := min(top+len(rows)*step, c.h)
+	h := top + len(rows)*step
+	if note != "" {
+		h += p.px(28)
+	}
+	h = min(h, c.h)
 	n := int(now.Sub(p.idleSince) / saverStep)
 	at := rect{bounce(n*p.px(14), c.w-w), bounce(n*p.px(9), c.h-h), w, h}
 
-	key := fmt.Sprint(at, call, sub, rows, v.Light)
+	key := fmt.Sprint(at, call, sub, rows, note, v.Light)
 	if p.saving && p.drawn["saver"] == key {
 		return nil
 	}
@@ -125,6 +134,9 @@ func (p *page) saver(v View, now time.Time) []rect {
 		y := at.y + top + i*step + p.px(24)
 		c.text(p.bold, small, at.x, y, r.label, mix(soft, 0, 0.25))
 		c.text(p.mono, mid, at.x+labelW, y, fit(p.mono, mid, r.value, w-labelW), soft)
+	}
+	if note != "" {
+		c.text(p.regular, small, at.x, at.y+top+len(rows)*step+p.px(20), fit(p.regular, small, note, w), mix(soft, 0, 0.25))
 	}
 	return changed
 }

@@ -41,7 +41,7 @@ func renderIndexHTML() ([]byte, error) {
 			return
 		}
 		h := sha256.New()
-		for _, p := range []string{"static/app.css", "static/modes.js", "static/remote.js", "static/profiles.js", "static/app.js"} {
+		for _, p := range []string{"static/app.css", "static/modes.js", "static/remote.js", "static/profiles.js", "static/updates.js", "static/app.js"} {
 			if b, err := staticFS.ReadFile(p); err == nil {
 				_, _ = h.Write(b)
 			}
@@ -52,6 +52,7 @@ func renderIndexHTML() ([]byte, error) {
 		html = strings.ReplaceAll(html, `"/static/modes.js"`, fmt.Sprintf(`"/static/modes.js?v=%s"`, ver))
 		html = strings.ReplaceAll(html, `"/static/remote.js"`, fmt.Sprintf(`"/static/remote.js?v=%s"`, ver))
 		html = strings.ReplaceAll(html, `"/static/profiles.js"`, fmt.Sprintf(`"/static/profiles.js?v=%s"`, ver))
+		html = strings.ReplaceAll(html, `"/static/updates.js"`, fmt.Sprintf(`"/static/updates.js?v=%s"`, ver))
 		indexHTMLData = []byte(html)
 	})
 	if loadErr != nil {
@@ -181,6 +182,11 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	s.listener = ln
 	s.httpSrv = srv
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.listener = nil
+		s.mu.Unlock()
+	}()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -200,6 +206,13 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	case err := <-errCh:
 		return err
 	}
+}
+
+// Listening reports whether the web interface accepts connections.
+func (s *Server) Listening() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listener != nil
 }
 
 // Shutdown gracefully stops a running server.
@@ -259,6 +272,7 @@ func (s *Server) buildRouter() http.Handler {
 	s.registerExtensionRoutes(mux)
 	s.registerLinkRoutes(mux)
 	s.registerProfileRoutes(mux)
+	s.registerUpdateRoutes(mux)
 
 	return s.securityHeaders(s.captivePortalMiddleware(rejectCrossSiteWrites(s.requireLogin(mux))))
 }
@@ -504,6 +518,9 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	// Secrets are write-only over HTTP: clients get masks, and PUT restores them.
 	redactConfig(cfg)
+	if isRemote(r) {
+		cfg.Update.Server = ""
+	}
 	writeJSON(w, http.StatusOK, cfg)
 }
 
@@ -516,8 +533,12 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	// instead of being dropped silently.
 	var cfg config.Config
 	decode := decodeJSONBody
-	if r.URL.Query().Get("strict") == "1" {
+	strict := r.URL.Query().Get("strict") == "1"
+	if strict {
 		decode = decodeStrictJSONBody
+		if c := s.backend.Config(); c != nil {
+			cfg.Update = c.Update // stays if the text does not mention it
+		}
 	}
 	if err := decode(w, r, &cfg); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -536,6 +557,11 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	if err := useActiveProfile(&cfg, existing); err != nil {
 		writeError(w, errorStatus(err), err.Error())
 		return
+	}
+	if !strict && existing != nil {
+		// The other pages save these with PUT /api/update/settings. A page that was
+		// opened earlier, or an older one, must not undo that.
+		cfg.Update = existing.Update
 	}
 	if isRemote(r) {
 		keepLocal(&cfg, existing)
@@ -565,6 +591,9 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	saved := cloneConfig(&cfg)
 	redactConfig(saved)
+	if isRemote(r) {
+		saved.Update.Server = ""
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"config": saved,
@@ -707,6 +736,9 @@ func validateConfig(cfg *config.Config) error {
 	}
 	if err := validateMQTT(cfg); err != nil {
 		return err
+	}
+	if err := cfg.Update.Validate(); err != nil {
+		return fmt.Errorf("update: %w", err)
 	}
 	if cfg.OLED.Type != 0 && cfg.OLED.Type != 3 && cfg.OLED.Type != 6 {
 		return errors.New("oled.type must be 3 (SSD1306) or 6 (SH1106)")

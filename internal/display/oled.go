@@ -17,6 +17,7 @@ const (
 	defaultScreensaverTimeout = 60 * time.Second
 	defaultMessageTimeout     = 5 * time.Second
 	dualSlotSwitchInterval    = 3 * time.Second
+	updateTurnSeconds         = 4 // how long the idle screen shows the IP address and an available update in turn
 	scrollStepPixels          = 2
 	screensaverStepTicks      = 20 // ~3s at 150ms Tick() interval
 )
@@ -60,6 +61,9 @@ type OLED struct {
 	// Network status
 	netConnected int
 	netTotal     int
+
+	update     string // newer version that is available, "" if none
+	updateTurn bool   // the idle screen shows it instead of the IP address
 
 	// Optional CPU temperature telemetry
 	hasCPUTemp bool
@@ -362,6 +366,23 @@ func (o *OLED) SetNetworks(connectedCount, totalCount int) {
 	}
 }
 
+// SetUpdate sets the newer version that is available, "" for none. It takes turns with the
+// IP address on the idle screen and with the last line of the screensaver.
+func (o *OLED) SetUpdate(version string) {
+	o.mu.Lock()
+	if version == o.update {
+		o.mu.Unlock()
+		return
+	}
+	o.update = version
+	cb, frame, fire, _ := o.renderAndFlushLocked()
+	o.mu.Unlock()
+
+	if fire && cb != nil {
+		cb(frame)
+	}
+}
+
 // SetCPUTemp sets the optional host CPU temperature (in Celsius) displayed in
 // the idle bottom status bar.
 func (o *OLED) SetCPUTemp(tempC float64) {
@@ -528,6 +549,11 @@ func (o *OLED) Tick() {
 			o.scrollOffset = 0
 			needsRender = true
 		}
+	}
+
+	if turn := o.update != "" && now.Unix()/updateTurnSeconds%2 == 1; turn != o.updateTurn {
+		o.updateTurn = turn
+		needsRender = true
 	}
 
 	// Advance horizontal scrolling only when visible text actually overflows.
@@ -698,7 +724,7 @@ func (o *OLED) renderMessageLocked() {
 // renderIdleLocked renders the Idle / Listening screen:
 //   - Top bar (y=0..15): Callsign + DMR badge + Network indicator
 //   - Middle (y=18..45): RX/TX frequencies + Duplex/CC badge, "Listening" or profile name
-//   - Bottom bar (y=48..63): IP address + optional CPU temp
+//   - Bottom bar (y=48..63): IP address, taking turns with an available update, + optional CPU temp
 func (o *OLED) renderIdleLocked() {
 	c := &o.canvas
 
@@ -764,7 +790,10 @@ func (o *OLED) renderIdleLocked() {
 	c.DrawHLine(0, 47, ScreenWidth, true)
 
 	// Bottom bar (y=48..63): IP address + optional CPU temp
-	ipStr := o.ipLabel()
+	ipStr, ip := o.ipLabel(), o.ip
+	if o.updateTurn && o.update != "" {
+		ipStr, ip = o.updateLabel(), ""
+	}
 	if o.hasCPUTemp {
 		tempStr := fmt.Sprintf("%.0fC", o.cpuTempC)
 		tempW := MeasureText(tempStr)
@@ -774,9 +803,9 @@ func (o *OLED) renderIdleLocked() {
 			return
 		}
 		// The longest addresses fit with a narrower space after the label.
-		if x := 2 + MeasureText("IP") + 3; o.ip != "" && x+MeasureText(o.ip)+4+tempW <= ScreenWidth-2 {
+		if x := 2 + MeasureText("IP") + 3; ip != "" && x+MeasureText(ip)+4+tempW <= ScreenWidth-2 {
 			c.DrawText(2, 52, "IP", true)
-			c.DrawText(x, 52, o.ip, true)
+			c.DrawText(x, 52, ip, true)
 			c.DrawText(ScreenWidth-2-tempW, 52, tempStr, true)
 			return
 		}
@@ -809,13 +838,15 @@ func (o *OLED) ipLabel() string {
 	return "IP " + o.ip
 }
 
+func (o *OLED) updateLabel() string { return "UPDATE " + o.update }
+
 // renderScreensaverLocked draws the anti-burn-in screensaver, which drifts slowly:
 //
 //	logo  CALLSIGN
 //	      profile name, or MonsDVM if there is only one profile
 //	RX frequency   CC
 //	TX frequency   DUP/SIM
-//	IP address, taking turns with the modes if there are others than DMR
+//	IP address, taking turns with an available update and with the modes if there are others than DMR
 func (o *OLED) renderScreensaverLocked() {
 	c := &o.canvas
 	off := screensaverOffsets[o.screensaverPhase%len(screensaverOffsets)]
@@ -856,6 +887,9 @@ func (o *OLED) renderScreensaverLocked() {
 	c.DrawText(right-MeasureText(modeTag)+dx, 40+dy, modeTag, true)
 
 	bottom := []string{o.ipLabel()}
+	if o.update != "" {
+		bottom = append(bottom, o.updateLabel())
+	}
 	if len(o.modes) > 1 || (len(o.modes) == 1 && o.modes[0] != "DMR") {
 		bottom = append(bottom, wrapText(strings.Join(o.modes, " "), right-2)...)
 	}

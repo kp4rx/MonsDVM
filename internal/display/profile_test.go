@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"monsdvm/internal/config"
+	"monsdvm/internal/model"
 )
 
 // Set OLED_PNG to a folder to look at the result.
@@ -112,6 +113,73 @@ func TestIdleAndScreensaverLayout(t *testing.T) {
 		}
 		if len(names) != tc.names || len(bottoms) != tc.bottoms {
 			t.Errorf("%s: %d names and %d last lines, want %d and %d", tc.file, len(names), len(bottoms), tc.names, tc.bottoms)
+		}
+	}
+}
+
+func TestUpdateTakesTurns(t *testing.T) {
+	for _, version := range []string{"0.9.1", "100.200.300", "1234567890.1234567890"} {
+		now := time.Unix(1_800_000_000, 0) // the turn of the IP address
+		o := New(config.OLEDConfig{Enable: true, LogoScreensaver: true}, NopBus{})
+		o.now = func() time.Time { return now }
+		o.lastActivity = now
+		o.SetInfo("KP4RXX", 439450000, 434450000, 1, true, "192.168.100.123", "fw")
+		o.SetCPUTemp(47)
+		o.Tick()
+		plain := o.Snapshot()
+		step := func() [BufferSize]byte {
+			now = now.Add(updateTurnSeconds * time.Second)
+			o.Tick()
+			return o.Snapshot()
+		}
+		if step() != plain {
+			t.Fatal("the idle screen changes without an update")
+		}
+		step()
+		o.SetUpdate(version)
+		if o.Snapshot() != plain {
+			t.Error("the update is shown at once, not in its turn")
+		}
+		with := Canvas{Buf: step()}
+		savePNG(t, "idle-update-"+version, with.Buf)
+		old := Canvas{Buf: plain}
+		changed := false
+		for y := 0; y < ScreenHeight; y++ {
+			for x := 0; x < ScreenWidth; x++ {
+				if with.GetPixel(x, y) != old.GetPixel(x, y) {
+					changed = true
+					if y < 48 {
+						t.Fatalf("the update changed pixel %d,%d", x, y)
+					}
+				}
+			}
+		}
+		if !changed {
+			t.Error("the update is not on the idle screen")
+		}
+		if step() != plain {
+			t.Error("the IP address does not come back")
+		}
+
+		// Never during a call.
+		o.SetSlot(model.SlotActivity{Slot: 1, Active: true, SrcCallsign: "W1AW", DstID: 91})
+		call := o.Snapshot()
+		if step() != call || step() != call {
+			t.Error("the update is shown during a call")
+		}
+		o.SetSlot(model.SlotActivity{Slot: 1})
+
+		now = now.Add(time.Hour)
+		o.Tick()
+		bottoms := map[string]bool{}
+		for i := range screensaverOffsets[:2] {
+			o.screensaverPhase = i
+			o.renderLocked()
+			bottoms[string(o.canvas.Buf[6*ScreenWidth:])] = true
+			savePNG(t, "saver-update-"+version+string(rune('0'+i)), o.canvas.Buf)
+		}
+		if !o.screensaverActive || len(bottoms) != 2 {
+			t.Error("the screensaver does not show the update")
 		}
 	}
 }

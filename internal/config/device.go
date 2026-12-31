@@ -12,24 +12,6 @@ var DefaultMQTTServer = ""
 // other server, e.g. "https://host". Set at build time like DefaultMQTTServer.
 var DefaultUpdateServer = ""
 
-// UpdateConfig controls software updates (docs/updates.md).
-type UpdateConfig struct {
-	Check    bool   `json:"check"` // look for updates regularly
-	Auto     bool   `json:"auto"`  // install them at Day and Time
-	Day      string `json:"day"`   // "daily" or "monday" to "sunday"
-	Time     string `json:"time"`  // "HH:MM" in TimeZone
-	TimeZone string `json:"time_zone"`
-	Server   string `json:"server"` // "" for DefaultUpdateServer
-}
-
-// Address returns the server to use, "" for none.
-func (u UpdateConfig) Address() string {
-	if u.Server != "" {
-		return u.Server
-	}
-	return DefaultUpdateServer
-}
-
 // The profile that new profiles take their station data from. It always exists.
 const (
 	BasicProfileID   = "basic"

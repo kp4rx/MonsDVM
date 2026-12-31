@@ -66,6 +66,8 @@
       </div>
     </dl>
 
+    <a class="update-pill" id="hdr-update" href="/dashboard#system/updates" hidden></a>
+
     <div class="topbar-controls">
       <span class="fs-pill mono" id="fs-badge" data-ro="false" title="Filesystem mode">RW</span>
       <div class="sse-pill" id="sse-badge" role="status" aria-live="polite" title="Server-Sent Events connection">
@@ -1275,7 +1277,72 @@
         <button type="button" class="subnav-btn" data-goto="system/logs">Logs</button>
         <button type="button" class="subnav-btn" data-goto="system/maintenance">Maintenance</button>
         <button type="button" class="subnav-btn" data-goto="system/firmware">Firmware</button>
+        <button type="button" class="subnav-btn" data-goto="system/updates">Updates</button>
       </nav>
+      <div class="subpanel" id="panel-updates" data-sec="updates">
+        <div class="alert-banner alert-warn update-reload" id="upd-reload" hidden>
+          <span>The hotspot runs a new version, but this page is still the old one. You have unsaved settings, which a reload discards.</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="upd-reload-btn">Reload the page</button>
+        </div>
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>MonsDVM Updates</h2>
+              <span class="card-sub">New versions of the MonsDVM program on this hotspot. The firmware of the modem board is separate: see <button type="button" class="link-btn" data-goto="system/firmware">Firmware</button>.</span>
+            </div>
+          </div>
+          <div class="admin-actions">
+            <div class="admin-action-item">
+              <div>
+                <strong>Installed version: <span id="upd-version">—</span></strong>
+                <p class="card-sub">Last check: <span id="upd-checked">—</span></p>
+                <p class="card-sub" id="upd-none" hidden>There was no newer version.</p>
+                <span id="upd-feedback" class="save-feedback" role="status"></span>
+              </div>
+              <button type="button" class="btn btn-secondary" id="upd-check">Check now</button>
+            </div>
+            <div class="alert-banner" id="upd-result" role="status" hidden></div>
+            <div class="alert-banner" id="upd-error" role="status" hidden></div>
+            <div class="admin-action-item update-new" id="upd-available" hidden>
+              <div>
+                <strong id="upd-new"></strong>
+                <p class="card-sub" id="upd-about"></p>
+                <p class="update-notes" id="upd-notes"></p>
+              </div>
+              <button type="button" class="btn btn-primary" id="upd-install">Update now</button>
+            </div>
+            <div id="upd-progress" hidden>
+              <div class="flash-progress-wrap" id="upd-bar" aria-hidden="true">
+                <div class="flash-progress-bar"><div class="flash-progress-fill" id="upd-bar-fill"></div></div>
+              </div>
+              <div class="flash-status-msg" id="upd-step" role="status"></div>
+            </div>
+          </div>
+        </article>
+        <form class="card" id="upd-form">
+          <div class="card-header">
+            <div>
+              <h2>Automatic Updates</h2>
+              <span class="card-sub">The same for all profiles</span>
+            </div>
+          </div>
+          <div>
+            <label class="check-field"><input type="checkbox" id="upd-regular"> <span>Look for updates regularly</span></label>
+            <p class="hint">Asks the update server about every 6 hours and shows a notice here and on the displays.</p>
+            <label class="check-field cfg-gap"><input type="checkbox" id="upd-auto"> <span>Install updates automatically</span></label>
+            <fieldset class="form-grid form-grid-3 update-times" id="upd-times">
+              <label class="field"><span>Day</span><select id="upd-day"></select></label>
+              <label class="field"><span>Time</span><input type="time" id="upd-time"></label>
+              <label class="field"><span>Time zone</span><select id="upd-zone"></select></label>
+            </fieldset>
+            <p class="card-sub" id="upd-next"></p>
+            <div class="update-save">
+              <button type="submit" class="btn btn-primary" id="upd-save">Save</button>
+              <span id="upd-save-feedback" class="save-feedback" role="status"></span>
+            </div>
+          </div>
+        </form>
+      </div>
       <div class="subpanel" data-sec="maintenance logs">
         <article class="card admin-card" data-sec="maintenance">
           <div class="card-header">
@@ -1464,6 +1531,7 @@
   <script src="/static/modes.js" defer></script>
   <script src="/static/remote.js" defer></script>
   <script src="/static/profiles.js" defer></script>
+  <script src="/static/updates.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

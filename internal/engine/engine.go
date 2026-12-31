@@ -32,6 +32,7 @@ import (
 	"monsdvm/internal/sysinfo"
 	"monsdvm/internal/tgif"
 	"monsdvm/internal/tglist"
+	"monsdvm/internal/update"
 	"monsdvm/internal/web"
 	"monsdvm/internal/wifi"
 )
@@ -46,6 +47,7 @@ type Options struct {
 	DisableI2C bool
 	ModemTx    modem.Transport // Optional custom modem transport (for tests)
 	OLEDBus    display.Bus     // Optional custom OLED I2C bus (for tests)
+	Updater    update.Root     // Replaces this program; nil if it cannot be updated
 }
 
 // Engine coordinates the MMDVM modem, DMR RF controller, multi-network DMR
@@ -75,6 +77,7 @@ type Engine struct {
 	screenOnce sync.Once
 	started    bool
 	link       link
+	updates    *update.Manager
 
 	// cfgMu serializes everything that changes the configuration, from reading
 	// the old one until the new one is on the SD card, so that nothing ends up in
@@ -126,6 +129,7 @@ func New(cfg *config.Config, opts Options) *Engine {
 	e.hosts.OnFirst = e.linkDefaults
 	e.countProfiles()
 	e.initLink()
+	e.initUpdates()
 	e.screen = &screen.Screen{
 		Bus:  e.bus,
 		View: e.screenView,
@@ -303,6 +307,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 	si := sysinfo.Collect()
 	oled.SetProfile(e.shownProfile(cfg))
 	oled.SetModes(enabledModes(cfg))
+	oled.SetUpdate(e.updates.Available())
 	oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, "Starting...")
 	oled.SetCPUTemp(si.CPUTempC)
 	oled.ShowSplash(3 * time.Second)
@@ -861,13 +866,16 @@ func (e *Engine) Status() model.FullStatus {
 
 	return model.FullStatus{
 		System: model.SystemStatus{
-			Hostname:    si.Hostname,
-			Callsign:    cfg.General.Callsign,
-			DMRId:       cfg.General.ID,
-			Profile:     cfg.Profile.Name,
-			ProfileID:   cfg.Profile.ID,
-			Profiles:    int(e.profileCount.Load()),
-			Version:     e.opts.Version,
+			Hostname:  si.Hostname,
+			Callsign:  cfg.General.Callsign,
+			DMRId:     cfg.General.ID,
+			Profile:   cfg.Profile.Name,
+			ProfileID: cfg.Profile.ID,
+			Profiles:  int(e.profileCount.Load()),
+			Version:   e.opts.Version,
+
+			UpdateVersion: e.updates.Available(),
+
 			IPAddress:   si.IPAddress,
 			Interface:   si.Interface,
 			CPUTempC:    si.CPUTempC,
@@ -908,7 +916,7 @@ func calledFrom(dir model.CallDirection, network string) string {
 
 // onlyDisplayDiffers reports whether two configurations are the same apart from
 // what does not concern the radio: what the displays show, the profile's name,
-// telemetry and remote management.
+// telemetry, remote management and updates.
 func onlyDisplayDiffers(a, b *config.Config) bool {
 	if a == b {
 		return false // changed in place: what changed is unknown
@@ -918,6 +926,7 @@ func onlyDisplayDiffers(a, b *config.Config) bool {
 	x.Screen, y.Screen = config.ScreenConfig{}, config.ScreenConfig{}
 	x.Telemetry, y.Telemetry = config.TelemetryConfig{}, config.TelemetryConfig{}
 	x.Remote, y.Remote = config.RemoteConfig{}, config.RemoteConfig{}
+	x.Update, y.Update = config.UpdateConfig{}, config.UpdateConfig{}
 	for _, c := range []*config.Config{&x, &y} {
 		c.Networks = append([]config.NetworkConfig(nil), c.Networks...)
 		for i := range c.Networks {
@@ -948,7 +957,7 @@ func (e *Engine) saveConfig(cfg *config.Config) error {
 	cfg.Normalize()
 	ensureRemoteKey(cfg)
 
-	// Display settings do not need a restart, nor do telemetry and remote
+	// Display settings do not need a restart, nor do telemetry, updates and remote
 	// management, where turning off must work at once. Apply them before
 	// writing to the SD card, which can take 20 seconds on a Pi Zero.
 	e.mu.Lock()
@@ -965,7 +974,7 @@ func (e *Engine) saveConfig(cfg *config.Config) error {
 		use(cfg)
 	} else if cfg != old {
 		early := *old
-		early.Telemetry, early.Remote = cfg.Telemetry, cfg.Remote
+		early.Telemetry, early.Remote, early.Update = cfg.Telemetry, cfg.Remote, cfg.Update
 		e.cfg = &early
 	}
 	live := e.cfg

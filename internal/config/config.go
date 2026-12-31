@@ -363,6 +363,7 @@ func DefaultConfig() *Config {
 			AutoSwapPolarity: true,
 		},
 		Telemetry: TelemetryConfig{Enable: true}, // the user can opt out
+		Update:    UpdateConfig{Check: true, Day: "sunday", Time: "04:00", TimeZone: "UTC"},
 		Log: LogConfig{
 			Level: "info",
 		},
@@ -443,6 +444,7 @@ func (c *Config) Normalize() {
 	c.Profile.normalize()
 	c.Telemetry.Server = strings.TrimSpace(c.Telemetry.Server)
 	c.Remote.Server = strings.TrimSpace(c.Remote.Server)
+	c.Update.normalize()
 	if g := &c.General; g.GCPercent < 0 {
 		g.GCPercent = 0
 	} else if g.GCPercent > 0 {

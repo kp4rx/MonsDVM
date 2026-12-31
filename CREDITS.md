@@ -179,6 +179,8 @@ publishes an image must also meet the source-offer terms of the GPL packages in 
 | [FreeSTAR SystemX](https://freestar.network/systemx-dmr/) | DMR network, server names built in |
 | [TGIF Network](https://tgif.network/) | DMR network, sessions, talkgroup names |
 | [FreeDMR](https://www.freedmr.uk/) | DMR network, talkgroup names, hotspot server name |
+| MonsDVM update server (address set at build time) | Signed new versions. Receives nothing about the hotspot |
+| [IANA time zone database](https://www.iana.org/time-zones) | Time zones for automatic updates, built in through Go's `time/tzdata` (public domain) |
 | [QRZ.com](https://www.qrz.com/) | Callsign links only |
 | [DVRef](https://dvref.com/) | YSF, P25, NXDN and M17 reflector lists. Receives the station's callsign |
 | [XLX registry](http://xlxapi.rlx.lu/) | XLX, DCS and XRF reflector lists |

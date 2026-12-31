@@ -13,10 +13,24 @@ import (
 	"monsdvm/internal/brandmeister"
 	"monsdvm/internal/config"
 	"monsdvm/internal/engine"
+	"monsdvm/internal/update"
 	"monsdvm/internal/web"
 )
 
-var version = "0.1.0-dev"
+// Set by the Makefile. The version decides about updates; the commit is only shown.
+var (
+	version = "0.9"
+	commit  = ""
+)
+
+// versionText starts with "MonsDVM <version>": the updater of the running version
+// reads that before it installs this one.
+func versionText() string {
+	if commit == "" {
+		return "MonsDVM " + version
+	}
+	return fmt.Sprintf("MonsDVM %s (%s)", version, commit)
+}
 
 func main() {
 	var (
@@ -33,11 +47,20 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("MonsDVM %s\n", version)
+		fmt.Println(versionText())
 		return
 	}
 
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+
+	// Before anything that could fail in a new version: this puts the previous
+	// one back if the new one keeps failing.
+	var updater *update.System
+	if *writeConfig == "" {
+		updater = update.NewSystem(version, *configPath)
+		updater.Boot()
+		log.Print(versionText())
+	}
 
 	var (
 		cfg *config.Config
@@ -91,6 +114,7 @@ func main() {
 		Version:    version,
 		MockModem:  *mockModem,
 		DisableI2C: *noOLED,
+		Updater:    updater,
 	})
 
 	if err := eng.Start(ctx); err != nil {
@@ -108,6 +132,16 @@ func main() {
 		}()
 	}
 
+	shutdown := func() {
+		cancel()
+		shCtx, shCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = webSrv.Shutdown(shCtx)
+		shCancel()
+		eng.Stop()
+	}
+	updater.Shutdown = shutdown
+	eng.StartUpdates(ctx, func() bool { return !cfg.Web.Enable || webSrv.Listening() })
+
 	go limitLog(ctx, os.Stderr, maxLogBytes)
 
 	sigCh := make(chan os.Signal, 2)
@@ -122,11 +156,7 @@ func main() {
 			}
 		case syscall.SIGINT, syscall.SIGTERM:
 			log.Printf("Received %s; shutting down MonsDVM gracefully...", sig)
-			cancel()
-			shCtx, shCancel := context.WithTimeout(context.Background(), 3*time.Second)
-			_ = webSrv.Shutdown(shCtx)
-			shCancel()
-			eng.Stop()
+			shutdown()
 			log.Printf("MonsDVM exited cleanly.")
 			return
 		}

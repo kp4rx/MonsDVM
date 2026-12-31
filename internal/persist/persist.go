@@ -28,6 +28,11 @@ type Status struct {
 	HasLBU     bool   `json:"has_lbu"`
 }
 
+// GuardCommit, if set, runs around every commit to the SD card and must call
+// commit. Change it only inside Exclusive. The updater uses it to keep a program
+// that is still on trial off the card.
+var GuardCommit func(commit func() error) error
+
 var (
 	persistMu sync.Mutex
 	// Hooks for unit testing.
@@ -86,6 +91,20 @@ func Detect() Status {
 	return Status{Mode: ModeReadWrite, MountPoint: "/", ReadOnly: false, HasLBU: hasLBU}
 }
 
+// Exclusive runs fn while nothing is being written or committed.
+func Exclusive(fn func() error) error {
+	persistMu.Lock()
+	defer persistMu.Unlock()
+	return fn()
+}
+
+func commit() error {
+	if out, err := execCmdFn("lbu", "commit", "-d"); err != nil {
+		return fmt.Errorf("lbu commit -d: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // WithWrite executes fn while ensuring the backing filesystem is unlocked for
 // writing, then commits (lbu commit -d on Alpine diskless) and unconditionally
 // remounts read-only. Safe for concurrent callers.
@@ -112,10 +131,10 @@ func WithWrite(fn func() error) error {
 		if !st.HasLBU {
 			return nil
 		}
-		if out, err := execCmdFn("lbu", "commit", "-d"); err != nil {
-			return fmt.Errorf("lbu commit -d: %w (%s)", err, strings.TrimSpace(string(out)))
+		if GuardCommit != nil {
+			return GuardCommit(commit)
 		}
-		return nil
+		return commit()
 
 	case ModeRootRO:
 		if out, err := execCmdFn("mount", "-o", "remount,rw", st.MountPoint); err != nil {

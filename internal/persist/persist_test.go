@@ -129,3 +129,31 @@ func TestAlpineRelocksCardFoundWritable(t *testing.T) {
 		}
 	}
 }
+
+// The updater puts another program into place around each commit.
+func TestGuardCommit(t *testing.T) {
+	mountsFile := filepath.Join(t.TempDir(), "mounts")
+	if err := os.WriteFile(mountsFile, []byte("tmpfs / tmpfs rw 0 0\n/dev/mmcblk0p1 /media/mmcblk0p1 vfat ro 0 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	origOS, origMounts, origExec, origLook := goos, procMountsLoc, execCmdFn, lookPathFn
+	defer func() {
+		goos, procMountsLoc, execCmdFn, lookPathFn = origOS, origMounts, origExec, origLook
+		GuardCommit = nil
+	}()
+	goos, procMountsLoc = "linux", mountsFile
+	lookPathFn = func(string) (string, error) { return "/sbin/lbu", nil }
+	var did []string
+	execCmdFn = func(name string, _ ...string) ([]byte, error) { did = append(did, name); return nil, nil }
+	_ = Exclusive(func() error {
+		GuardCommit = func(commit func() error) error {
+			did = append(did, "before")
+			defer func() { did = append(did, "after") }()
+			return commit()
+		}
+		return nil
+	})
+	if err := Commit(); err != nil || !reflect.DeepEqual(did, []string{"mount", "before", "lbu", "after", "sync", "mount"}) {
+		t.Errorf("%v, %v", did, err)
+	}
+}

@@ -110,7 +110,7 @@
   // A location is "tab" or "tab/section". The first section is the default.
   const SECTIONS = {
     settings: ["station", "radio", "networks", "modes", "wifi", "display", "general", "remote", "advanced", "profiles"],
-    system: ["logs", "maintenance", "firmware"],
+    system: ["logs", "maintenance", "firmware", "updates"],
   };
   // Addresses used by earlier versions.
   const OLD_LOCATIONS = {
@@ -179,6 +179,7 @@
     }
     if (tab === "system") {
       if (section === "firmware") loadFlasherStatus();
+      if (section === "updates") MonsUpdates.open();
       if (section === "logs" && state.logs.length === 0) loadLogs();
     }
   }
@@ -905,6 +906,7 @@
     if (Array.isArray(st.last_heard)) state.lastHeard = st.last_heard;
     renderHeader(st);
     MonsProfiles.onStatus(st.system || {});
+    MonsUpdates.onStatus(st.system || {});
     if (Array.isArray(st.slots)) {
       renderSlot(0, st.slots[0]);
       renderSlot(1, st.slots[1]);
@@ -1647,6 +1649,18 @@
       settingsProfile: () => ((state.config || state.advConfig || {}).profile || {}).id || "",
       busy: lockSettings,
       reload: reloadSettings,
+    });
+  }
+
+  function initUpdates() {
+    MonsUpdates.init({
+      api: apiJSON, toast: showToast, confirm: confirmModal, isHome,
+      unsaved: () => state.cfgDirty || Boolean(state.advConfig && advChanged()) || MonsUpdates.unsaved(),
+      // The settings forms send the whole configuration, so they must know.
+      settingsSaved: (s) => {
+        for (const c of [state.config, state.advConfig]) if (c) c.update = { ...c.update, ...s };
+        if (state.advConfig && !advChanged()) showAdvancedSection();
+      },
     });
   }
 
@@ -3252,6 +3266,10 @@
       try { appendLog(JSON.parse(e.data)); } catch (_) {}
     });
 
+    es.addEventListener("update", (e) => {
+      try { MonsUpdates.onUpdate(JSON.parse(e.data)); } catch (_) {}
+    });
+
     es.addEventListener("flash_progress", (e) => {
       try { renderFlashProgress(JSON.parse(e.data)); } catch (_) {}
     });
@@ -3272,6 +3290,7 @@
     initTheme();
     initDialogFallback();
     initProfiles();
+    initUpdates();
     initTabs();
     initOLEDControls();
     initLastHeardControls();

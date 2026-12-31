@@ -58,6 +58,11 @@ func TestScreensaverStartsAndStops(t *testing.T) {
 			t.Fatal("screensaver did not start again")
 		}
 	}
+	// An update is worth a line, but not a bright screen.
+	v.Status.System.UpdateVersion = "0.9.1"
+	if r := p.draw(v, now); len(r) == 0 || !p.saving {
+		t.Errorf("saving = %v, redrew %v for an update", p.saving, r)
+	}
 	// A call that ended between two updates.
 	v.Status.LastHeard = append([]model.LastHeardEntry{{ID: 999, Slot: 1, SrcCallsign: "W1AW", SrcID: 1}}, v.Status.LastHeard...)
 	p.draw(v, now)
@@ -93,6 +98,7 @@ func TestScreensaverMovesEverywhere(t *testing.T) { // a simulated half hour
 			v.Light = light
 			if light {
 				v.Status.System.Profile = "Summer holiday, Kleinöd."
+				v.Status.System.UpdateVersion = "0.9.1"
 				v.Modes = []string{"DMR", "D-Star", "YSF", "P25", "NXDN", "M17", "POCSAG"}
 			}
 			p.draw(v, now)

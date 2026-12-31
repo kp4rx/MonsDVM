@@ -43,6 +43,7 @@ func TestDrawAtCommonSizes(t *testing.T) {
 			v.Light = light
 			if !duplex {
 				v.Status.System.Profile = "Summer holiday, Kleinöd." // the longest: 24 characters
+				v.Status.System.UpdateVersion = "0.9.1"
 			}
 			if len(p.draw(v, time.Now())) == 0 {
 				t.Errorf("%v: nothing drawn", s)
@@ -105,6 +106,40 @@ func TestProfileNameIsShown(t *testing.T) {
 		if !slices.Equal(tail(""), tail("WWWWWWWWWWWWWWWWWWWWWWWW")) {
 			t.Errorf("width %d: the profile name runs into the modem state", width)
 		}
+	}
+}
+
+func TestUpdateIsShown(t *testing.T) {
+	now := time.Now()
+	for _, width := range []int{1920, 1280, 1024, 800, 640, 480, 320} {
+		// split returns the header left and right of where the modem state begins.
+		split := func(version string) (left, right []color) {
+			p, v := newPage(width, width*9/16), sampleView(true)
+			v.Status.System.Callsign, v.Status.System.UpdateVersion = "VK9/KP4RXX/P", version
+			p.draw(v, now)
+			from := width - p.px(20) - p.bold.width("MODEM READY", p.px(12)) - p.px(18)
+			for y := 0; y < p.px(58); y++ {
+				left = append(left, p.c.pix[y*width:y*width+from]...)
+				right = append(right, p.c.pix[y*width+from:(y+1)*width]...)
+			}
+			return left, right
+		}
+		left, right := split("")
+		for _, version := range []string{"0.9.1", "1234567890.1234567890.1234567890"} {
+			l, r := split(version)
+			if slices.Equal(l, left) {
+				t.Errorf("width %d: no sign of the update %s", width, version)
+			}
+			if width >= 480 && !slices.Equal(r, right) {
+				t.Errorf("width %d: the update %s runs into the modem state", width, version)
+			}
+		}
+	}
+	p, v := newPage(1280, 720), sampleView(true)
+	p.draw(v, now)
+	v.Status.System.UpdateVersion = "0.9.1"
+	if r := p.draw(v, now); len(r) != 1 || r[0].y != 0 {
+		t.Errorf("an update redrew %v, want only the header", r)
 	}
 }
 

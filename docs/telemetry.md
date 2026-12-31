@@ -64,6 +64,9 @@ The first time it sends something, the hotspot writes a small file `device.json`
 with the ID and a random secret that serves as its password. It is made again if it is deleted, but a
 server may then refuse the hotspot for a day. A card moved to another Pi gets a new ID and secret.
 
+Looking for software updates is something else and has its own switch: it sends nothing about the hotspot
+([updates.md](updates.md)).
+
 ## Checking
 
 - The page shows when a message was last sent, or why it was not.

@@ -73,8 +73,10 @@ func (e *Engine) repairRemoteKey() error {
 	return nil
 }
 
-// linkChanged makes telemetry and remote management look at the configuration.
+// linkChanged makes telemetry, remote management and updates look at the
+// configuration.
 func (e *Engine) linkChanged() {
+	e.updates.Changed()
 	e.link.telemetry.Changed()
 	e.link.remote.Changed()
 }

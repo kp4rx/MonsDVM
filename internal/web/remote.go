@@ -72,8 +72,8 @@ func (s *Server) withLink(fn func(http.ResponseWriter, LinkBackend)) http.Handle
 
 // remoteRoutes is everything a console may do (docs/remote-protocol.md). A route
 // must be listed exactly as it is registered. Never add one that shows the
-// pairing code, or that changes the login, Wi-Fi, firmware, telemetry or remote
-// management.
+// pairing code, or that changes the login, Wi-Fi, firmware, telemetry remote
+// management or the update server.
 var remoteRoutes = []string{
 	"GET /api/status",
 	"GET /api/logs",
@@ -99,6 +99,10 @@ var remoteRoutes = []string{
 	"GET /api/tgif/session",
 	"POST /api/tgif/link",
 	"POST /api/tgif/unlink",
+	"GET /api/update",
+	"POST /api/update/check",
+	"POST /api/update/install", // only what the maintainer signed
+	"PUT /api/update/settings",
 	"POST /api/system/restart",
 	"POST /api/system/power", // only "reboot"
 }

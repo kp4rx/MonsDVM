@@ -289,7 +289,7 @@ type LogEntry struct {
 
 // Event is pushed over the internal pub/sub EventBus to Display, Web SSE, etc.
 type Event struct {
-	Type string `json:"type"` // "slot", "last_heard", "modem", "network", "oled", "log"
+	Type string `json:"type"` // "slot", "last_heard", "modem", "network", "oled", "log", "update"
 	Data any    `json:"data"`
 }
 
