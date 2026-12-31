@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MonsDVM Wi-Fi Setup</title>
+<script>
+try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); } catch (_) {}
+</script>
+<style>
+  :root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    --bg:#0d1117;--card:#161b22;--line:#30363d;--text:#e6edf3;--muted:#9aa5b1;--accent:#58a6ff;--go:#238636;--ok:#132a1d;--okline:#2ea043;--oktext:#7ee787;--bad:#2d1417;--badline:#f85149;--badtext:#ffa198}
+  :root[data-theme="light"]{color-scheme:light;
+    --bg:#f1f5f9;--card:#fff;--line:#cbd5e1;--text:#0f172a;--muted:#475569;--accent:#0369a1;--go:#15803d;--ok:#ecfdf5;--okline:#059669;--oktext:#065f46;--bad:#fef2f2;--badline:#dc2626;--badtext:#991b1b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);padding:18px;display:flex;justify-content:center;line-height:1.45}
+  .wrap{width:100%;max-width:460px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+  h1{margin:0 0 4px;font-size:1.3rem}
+  h2{margin:0 0 8px;font-size:1.02rem}
+  .num{display:inline-block;min-width:1.6em;height:1.6em;line-height:1.6em;margin-right:8px;border-radius:50%;background:var(--accent);color:var(--card);text-align:center;font-size:.9em}
+  p{margin:0 0 10px;color:var(--muted);font-size:.9rem}
+  p:last-child{margin-bottom:0}
+  label{display:block;font-size:.88rem;color:var(--muted);margin:12px 0 4px}
+  input,select{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:1rem}
+  button,.btn{display:block;width:100%;margin-top:14px;padding:12px;border:0;border-radius:8px;background:var(--go);color:#fff;font-weight:700;font-size:1rem;text-align:center;cursor:pointer}
+  button.plain{background:var(--bg);color:var(--text);border:1px solid var(--line);font-weight:500}
+  button:disabled{opacity:.6;cursor:default}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .two{display:flex;gap:12px}
+  .two>div{flex:1;min-width:0}
+  .hint{margin:6px 0 0;font-size:.82rem}
+  .url{color:var(--accent);font-weight:700;font-size:1.1rem;overflow-wrap:anywhere}
+  .msg{padding:10px 12px;border-radius:8px;margin:12px 0 0;font-size:.92rem;color:var(--text)}
+  .msg.ok{background:var(--ok);border:1px solid var(--okline);color:var(--oktext)}
+  .msg.err{background:var(--bad);border:1px solid var(--badline);color:var(--badtext)}
+  .foot{text-align:center}
+  a{color:var(--accent);text-decoration:none;font-size:.9rem}
+  a.btn{color:#fff;font-size:1rem}
+  [hidden]{display:none!important}
+  .net-list{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;padding:2px}
+  .net-list button{margin:0;padding:10px 12px;font-size:.95rem;display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .net-list button[aria-pressed="true"]{border-color:var(--accent)}
+  .net-list span:first-child{overflow-wrap:anywhere;text-align:left}
+  .meta{color:var(--muted);font-size:.8rem;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>MonsDVM Wi-Fi Setup</h1>
+    <p id="sub">Connect your hotspot to your home Wi-Fi.</p>
+    <p class="msg err" id="failed" role="alert" hidden></p>
+  </div>
+  <form id="form">
+    <div class="card">
+      <h2><span class="num">1</span>Choose your Wi-Fi</h2>
+      <div class="net-list" id="list"><p>Loading…</p></div>
+      <label for="ssid">Name of the Wi-Fi</label>
+      <input id="ssid" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <label for="psk">Password (empty if it has none)</label>
+      <input id="psk" type="password" maxlength="64" autocomplete="off">
+      <label for="country">Country (two letters, for the Wi-Fi channels)</label>
+      <input id="country" value="US" maxlength="2" pattern="[A-Za-z]{2}" required autocomplete="off" style="text-transform:uppercase;width:5em">
+    </div>
+    <div class="card">
+      <h2><span class="num">2</span>Then go on here</h2>
+      <p>After you tap Connect, the Wi-Fi <strong id="ap"></strong> goes off. Connect this phone to your home Wi-Fi again and open:</p>
+      <p class="url" id="url"></p>
+      <p>If that does not open, use the address that the display of the hotspot shows, or look for the hotspot in the device list of your router.</p>
+      <button type="submit" id="go">Connect</button>
+      <p class="msg" id="msg" role="status" hidden></p>
+    </div>
+  </form>
+  <div class="foot"><a href="/dashboard?settings" id="skip">Open the dashboard →</a></div>
+</div>
+<script>
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const list = $("list");
+  let names = [], ap = "MonsDVM-Setup", url = "http://monsdvm.local";
+  try { $("country").value = new Intl.Locale(navigator.language).region || "US"; } catch (_) {}
+  const show = (ok, text) => { $("msg").className = "msg " + (ok ? "ok" : "err"); $("msg").textContent = text; $("msg").hidden = false; $("msg").scrollIntoView({ block: "nearest" }); };
+  const note = (text) => { const p = document.createElement("p"); p.textContent = text; list.replaceChildren(p); };
+  try {
+    const d = await (await fetch("/api/wifi/portal/info")).json();
+    if (d.callsign) $("sub").textContent = d.callsign + " · Connect your hotspot to your home Wi-Fi.";
+    if (d.failed_ssid) {
+      $("failed").textContent = "The hotspot could not connect to " + d.failed_ssid + ". Check the password, and that this Wi-Fi reaches the hotspot and has a 2.4 GHz channel.";
+      $("failed").hidden = false;
+      $("ssid").value = d.failed_ssid;
+    }
+    if (d.setup_needed) { $("skip").textContent = "Continue without Wi-Fi →"; $("skip").href = "/setup"; }
+    ap = d.ap_ssid || ap;
+    url = d.local_url || url;
+    names = d.networks || [];
+    if (!names.length) note("No networks found. Type the name of your Wi-Fi below.");
+    else list.replaceChildren(...names.map((n) => {
+      const b = document.createElement("button"), name = document.createElement("span"), meta = document.createElement("span");
+      b.type = "button";
+      b.className = "plain";
+      name.textContent = n.ssid;
+      meta.className = "meta";
+      meta.textContent = (n.security === "OPEN" ? "No password" : n.security || "WPA2") + " · " + (n.signal_percent || 0) + "%";
+      b.append(name, meta);
+      b.addEventListener("click", () => {
+        list.querySelectorAll("button").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+        $("ssid").value = n.ssid;
+        $("psk").focus();
+      });
+      return b;
+    }));
+  } catch (_) {
+    note("Type the name of your Wi-Fi below.");
+  }
+  $("ap").textContent = ap;
+  $("url").textContent = url;
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ssid = $("ssid").value.trim();
+    $("go").disabled = true;
+    show(true, "Saving…");
+    try {
+      const r = await fetch("/api/wifi/portal/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ssid, psk: $("psk").value, country: $("country").value.trim().toUpperCase(), priority: 10,
+          hidden: !names.some((n) => n.ssid === ssid),
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+      show(true, "Saved. The hotspot connects to " + ssid + " in a few seconds. Connect this phone to your home Wi-Fi and open " + url +
+        ". If the Wi-Fi " + ap + " comes back after a minute or two, the password was wrong: join it again.");
+    } catch (err) {
+      show(false, "That did not work: " + err.message);
+      $("go").disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

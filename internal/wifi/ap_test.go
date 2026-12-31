@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -153,5 +155,55 @@ func TestAPConfigValidationAndMockLifecycle(t *testing.T) {
 	}
 	if ap.IsActive() || changes < 2 {
 		t.Fatalf("expected AP stopped and callbacks fired, active=%v changes=%d", ap.IsActive(), changes)
+	}
+}
+
+// Saving a network must not disconnect the phone that sends it.
+func TestSavingDuringSetupKeepsTheAP(t *testing.T) {
+	old := apConfPath
+	apConfPath = filepath.Join(t.TempDir(), "ap.conf")
+	t.Cleanup(func() { apConfPath = old })
+	runner := &mockRunner{}
+	conf := filepath.Join(t.TempDir(), "wpa_supplicant.conf")
+	mgr := NewManager(Options{Interface: "wlan0", ConfPath: conf, Runner: runner})
+	if err := os.WriteFile(apConfPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := mgr.AddOrUpdateNetwork(ctx, AddNetworkRequest{SSID: "Home", PSK: "12345678"}); err != nil {
+		t.Fatal(err)
+	}
+	if runner.hasCall("wpa_cli", "-i", "wlan0", "reconfigure") {
+		t.Error("the access point is restarted")
+	}
+	if err := os.Remove(apConfPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.AddOrUpdateNetwork(ctx, AddNetworkRequest{SSID: "Home", PSK: "12345679"}); err != nil {
+		t.Fatal(err)
+	}
+	if !runner.hasCall("wpa_cli", "-i", "wlan0", "reconfigure") {
+		t.Error("the client does not get the new password")
+	}
+}
+
+func TestPortalTellsWhatDidNotWork(t *testing.T) {
+	mgr := NewManager(Options{Mock: true, ConfPath: filepath.Join(t.TempDir(), "wpa.conf")})
+	ap := NewAPController(mgr, NormalizeAPConfig(APConfig{Enabled: true}), nil, nil)
+	ctx := context.Background()
+	ap.Tried("Home")
+	if ap.Status().FailedSSID != "" || ap.Joined() != "Home" {
+		t.Error("too early")
+	}
+	if err := ap.StartAP(ctx, reasonUnreachable); err != nil {
+		t.Fatal(err)
+	}
+	if ap.Status().FailedSSID != "Home" || ap.Joined() != "" {
+		t.Errorf("%+v", ap.Status())
+	}
+	ap.Tried("Other")
+	_ = ap.StopAP(ctx)
+	if ap.Status().FailedSSID != "" || ap.Joined() != "Other" {
+		t.Error("the old failure is still shown")
 	}
 }

@@ -449,6 +449,12 @@ func (m *Manager) readCountry() string {
 }
 
 func (m *Manager) reconfigure(ctx context.Context) error {
+	// While the interface is an access point, wpa_supplicant runs with other settings.
+	// Reloading would disconnect the phone that is just sending the new ones; the client
+	// reads them when it starts.
+	if _, err := os.Stat(apConfPath); err == nil {
+		return nil
+	}
 	out, err := m.runner.Run(ctx, "wpa_cli", "-i", m.iface, "reconfigure")
 	if err != nil {
 		return err

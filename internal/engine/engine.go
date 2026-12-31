@@ -23,6 +23,7 @@ import (
 	"monsdvm/internal/dmrid"
 	"monsdvm/internal/flasher"
 	"monsdvm/internal/hosts"
+	"monsdvm/internal/mdns"
 	"monsdvm/internal/mode"
 	"monsdvm/internal/model"
 	"monsdvm/internal/modem"
@@ -88,6 +89,8 @@ type Engine struct {
 	started    bool
 	link       link
 	updates    *update.Manager
+	mdns       *mdns.Responder
+	netOnce    sync.Once
 
 	// cfgMu serializes everything that changes the configuration, from reading
 	// the old one until the new one is on the SD card, so that nothing ends up in
@@ -146,6 +149,7 @@ func New(cfg *config.Config, opts Options) *Engine {
 	e.countProfiles()
 	e.initLink()
 	e.initUpdates()
+	e.initSetup()
 	e.screen = &screen.Screen{
 		Bus:  e.bus,
 		View: e.screenView,
@@ -227,7 +231,13 @@ func (e *Engine) Start(parentCtx context.Context) error {
 		// Started once: the picture stays up while the engine restarts.
 		e.screenOnce.Do(func() { go e.screen.Run(parentCtx) })
 	}
-	return e.start(parentCtx)
+	if err := e.start(parentCtx); err != nil {
+		return err
+	}
+	// Also once: a new configuration must not disconnect a phone that is setting up
+	// the hotspot through its own Wi-Fi.
+	e.netOnce.Do(func() { e.startNetwork(parentCtx) })
+	return nil
 }
 
 // Stop gracefully shuts down modem, gateway, OLED, and background loops.
@@ -237,6 +247,7 @@ func (e *Engine) Stop() {
 	defer e.lifeMu.Unlock()
 	e.stopping = e.portHeld
 	e.stop()
+	e.wifiAPController().Stop()
 }
 
 // holdPort stops the engine and reserves the modem's serial port until
@@ -327,6 +338,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 	oled.SetUpdate(e.updates.Available())
 	oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, "Starting...")
 	oled.SetCPUTemp(si.CPUTempC)
+	oled.SetSetup(e.oledSetup(cfg))
 	oled.ShowSplash(3 * time.Second)
 	oled.Tick()
 
@@ -343,7 +355,11 @@ func (e *Engine) start(parentCtx context.Context) error {
 		}
 		e.logf(level, "modem", "%s", msg)
 	})
-	if err := m.Open(); err != nil {
+	// Until the hotspot is set up, the modem stays closed and nothing connects.
+	silent := e.needsSetup(cfg)
+	if silent {
+		e.logf("WARN", "setup", "Callsign, DMR ID and frequency are not set yet; the transmitter and all networks stay off")
+	} else if err := m.Open(); err != nil {
 		e.logf("ERROR", "modem", "Failed to open MMDVM modem on %s: %v", modemCfg.Modem.Port, err)
 		oled.SetMessage("MODEM ERROR", modemCfg.Modem.Port)
 		oled.Tick()
@@ -363,7 +379,9 @@ func (e *Engine) start(parentCtx context.Context) error {
 	gw := network.NewGateway(cfg, e.bus)
 	tgMgr := e.tgLists
 	tgMgr.UpdateNetworks(cfg.Networks)
-	go tgMgr.Run(ctx, e.logTGLists, persist.SaveFile, e.refreshDMRNames)
+	if !silent {
+		go tgMgr.Run(ctx, e.logTGLists, persist.SaveFile, e.refreshDMRNames)
+	}
 
 	// 6. DMR RF/Net Controller
 	var gate *dmrGate
@@ -392,7 +410,10 @@ func (e *Engine) start(parentCtx context.Context) error {
 	nxdnIDs := dmrid.NewLookup(modeFile(cfg, "nxdn.csv"))
 	calls := newCallLog(e.bus, lookup, nxdnIDs, callCard(cfg))
 	e.hosts.Configure(cfg)
-	modes := e.newModes(cfg, m, gate, rssiMap, calls)
+	var modes *modeSet
+	if !silent {
+		modes = e.newModes(cfg, m, gate, rssiMap, calls)
+	}
 	if modes != nil {
 		if cfg.DMR.Enable {
 			modes.arb.dmr = dmrCtrl
@@ -400,14 +421,18 @@ func (e *Engine) start(parentCtx context.Context) error {
 		go calls.run(ctx)
 		modes.start(ctx, e.logf)
 	}
-	if cfg.Modes.NXDN.Enable {
+	if cfg.Modes.NXDN.Enable && !silent {
 		go e.keepNXDNIDs(ctx, nxdnIDs, modeFile(cfg, "nxdn.csv"), cfg.DMR.DMRIdReloadHrs)
 	}
-	go e.hosts.Run(ctx, hosts.Wanted(cfg), func(level, format string, args ...any) {
-		e.logf(level, "hosts", format, args...)
-	}, persist.SaveFile)
+	if !silent {
+		go e.hosts.Run(ctx, hosts.Wanted(cfg), func(level, format string, args ...any) {
+			e.logf(level, "hosts", format, args...)
+		}, persist.SaveFile)
+	}
 
-	if !cfg.DMR.Enable && modes != nil {
+	if silent {
+		// nothing to connect yet
+	} else if !cfg.DMR.Enable && modes != nil {
 		e.logf("INFO", "network", "DMR is off; its networks are not connected")
 	} else if err := gw.Start(ctx); err != nil {
 		e.logf("ERROR", "network", "Gateway start error: %v", err)
@@ -431,19 +456,14 @@ func (e *Engine) start(parentCtx context.Context) error {
 	e.modes = modes
 	e.oled = oled
 	e.initFeatureManagersLocked(cfg)
-	apCtrl := e.wifiAP
 	e.runCtx = ctx
 	e.runStop = cancel
 	e.loopDone = loopDone
 	e.started = true
 	e.mu.Unlock()
 
-	if apCtrl != nil {
-		apCtrl.StartWatchdog(ctx)
-	}
-
-	go e.runLoops(ctx, m, dmrCtrl, modes, gw, oled, lookup, loopDone)
-	if cfg.DMR.DMRIdFile != "" && cfg.DMR.DMRIdReloadHrs > 0 {
+	go e.runLoops(ctx, silent, m, dmrCtrl, modes, gw, oled, lookup, loopDone)
+	if !silent && cfg.DMR.DMRIdFile != "" && cfg.DMR.DMRIdReloadHrs > 0 {
 		go e.autoUpdateDMRIDs(ctx, cfg.DMR.DMRIdFile, cfg.DMR.DMRIdReloadHrs, lookup)
 	}
 	return nil
@@ -451,6 +471,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 
 func (e *Engine) runLoops(
 	ctx context.Context,
+	silent bool, // the modem must stay closed
 	m *modem.Modem,
 	dmrCtrl *dmr.Controller,
 	modes *modeSet,
@@ -466,6 +487,9 @@ func (e *Engine) runLoops(
 	linkErrs := make(chan string, 4)
 	go func() {
 		defer close(rfDone)
+		if silent {
+			return
+		}
 		e.runRF(ctx, m, dmrCtrl, modes, linkErrs)
 	}()
 	defer func() { <-rfDone }()
@@ -532,6 +556,7 @@ func (e *Engine) runLoops(
 			ms.Slot2 = cfg.DMR.Slot2
 			oled.SetInfo(cfg.General.Callsign, cfg.Info.RXFrequency, cfg.Info.TXFrequency, cfg.DMR.ColorCode, cfg.General.Duplex, si.IPAddress, ms.Firmware)
 			oled.SetCPUTemp(si.CPUTempC)
+			oled.SetSetup(e.oledSetup(cfg))
 			e.updateOLEDNetworkCount(gw, oled)
 			e.bus.Publish(model.Event{Type: "modem", Data: ms})
 		}
@@ -700,13 +725,9 @@ func (e *Engine) stop() {
 	gw := e.gateway
 	modes := e.modes
 	oled := e.oled
-	apCtrl := e.wifiAP
 	e.started = false
 	e.mu.Unlock()
 
-	if apCtrl != nil {
-		apCtrl.Stop()
-	}
 	if cancel != nil {
 		cancel()
 	}
@@ -1254,8 +1275,6 @@ func (e *Engine) screenView() screen.View {
 	if p, ok := e.cpu.Percent(); ok {
 		v.CPUPercent = p
 	}
-	if ap := e.WiFiAPStatus(); ap.Active {
-		v.Notice = fmt.Sprintf("Wi-Fi setup: join the network %s, then open %s", ap.Config.SSID, ap.PortalURL)
-	}
+	v.Setup = e.screenSetup(cfg)
 	return v
 }

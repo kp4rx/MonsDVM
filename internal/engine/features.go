@@ -103,11 +103,7 @@ func (e *Engine) onWiFiAPStateChange(st wifi.APStatus) {
 	oled := e.oled
 	e.mu.RUnlock()
 	if oled != nil {
-		if st.Active {
-			oled.SetMessage("AP: "+st.Config.SSID, st.Config.IP)
-		} else {
-			oled.SetMessage("", "")
-		}
+		oled.SetSetup(e.oledSetup(e.Config()))
 	}
 	e.bus.Publish(model.Event{Type: "wifi_ap", Data: st})
 }
@@ -541,18 +537,16 @@ func (e *Engine) WiFiPortalScan(ctx context.Context) []wifi.ScanResult {
 }
 
 func (e *Engine) WiFiPortalConnect(ctx context.Context, req wifi.AddNetworkRequest) error {
-	if err := e.WiFiAddOrUpdate(ctx, req); err != nil {
+	if err := e.WiFiAddOrUpdate(ctx, req); err != nil { // also saves the country
 		return err
-	}
-	if req.Country != "" {
-		_ = e.WiFiSetCountry(ctx, req.Country)
 	}
 	ap := e.wifiAPController()
 	if ap.IsActive() {
-		// Give the HTTP response a moment to flush to the client phone before
-		// tearing down the Setup AP and joining the newly saved Wi-Fi network.
+		ap.Tried(req.SSID)
+		// The phone loses this page when the access point goes off, so leave time to
+		// read how to go on.
 		go func() {
-			time.Sleep(1500 * time.Millisecond)
+			time.Sleep(portalReadTime)
 			stopCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			_ = ap.StopAP(stopCtx)

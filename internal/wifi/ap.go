@@ -17,6 +17,8 @@ const (
 	DefaultAPChannel    = 6
 	DefaultAPIP         = "192.168.50.1"
 	DefaultAPTimeoutSec = 60
+
+	reasonUnreachable = "wifi-unreachable"
 )
 
 // In /run, where only root can write.
@@ -47,6 +49,8 @@ type APStatus struct {
 	LastError    string    `json:"last_error,omitempty"`
 	HasPassword  bool      `json:"has_password"`
 	CachedScanAt time.Time `json:"cached_scan_at,omitempty"`
+	// FailedSSID is the network that was chosen in the portal and could not be joined.
+	FailedSSID string `json:"failed_ssid,omitempty"`
 }
 
 // NormalizeAPConfig fills defaults for omitted AP fields.
@@ -120,6 +124,8 @@ type APController struct {
 	apCancel      context.CancelFunc
 	cachedScan    []ScanResult
 	cachedScanAt  time.Time
+	tried         string // the network chosen in the portal
+	failed        string // the same, once it turned out not to work
 	onStateChange func(APStatus)
 	logf          func(level, comp, format string, args ...any)
 
@@ -172,7 +178,37 @@ func (a *APController) statusLocked() APStatus {
 		LastError:    a.lastErr,
 		HasPassword:  a.cfg.Password != "",
 		CachedScanAt: a.cachedScanAt,
+		FailedSSID:   a.failed,
 	}
+}
+
+// Tried notes which network the user has chosen in the portal, so that the portal can say
+// so if the hotspot has to come back.
+func (a *APController) Tried(ssid string) {
+	a.mu.Lock()
+	a.tried, a.failed = ssid, ""
+	a.mu.Unlock()
+}
+
+// Joined returns the network that was chosen in the portal, "" if there was none or it did
+// not work.
+func (a *APController) Joined() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.failed != "" {
+		return ""
+	}
+	return a.tried
+}
+
+// firstSetupWait is the time without a connection after which the access point starts if
+// no Wi-Fi network is saved: enough for a network cable, and there is nothing else to wait for.
+const firstSetupWait = 15
+
+// noneSaved reports whether there is no network that the hotspot could join.
+func (a *APController) noneSaved() bool {
+	saved, err := a.mgr.ListSaved()
+	return err == nil && len(saved) == 0
 }
 
 // IsActive returns true when Setup AP / Captive Portal mode is currently running.
@@ -253,7 +289,7 @@ func (a *APController) StartWatchdog(parent context.Context) {
 					disconnectedSince = time.Time{}
 					// Optional periodic retry when no setup client is connected.
 					if cfg.RetryIntervalSec > 0 && leases == 0 && !startedAt.IsZero() &&
-						time.Since(startedAt) >= time.Duration(cfg.RetryIntervalSec)*time.Second {
+						time.Since(startedAt) >= time.Duration(cfg.RetryIntervalSec)*time.Second && !a.noneSaved() {
 						a.emitLog("INFO", "Retrying client Wi-Fi after %ds in Setup AP mode", cfg.RetryIntervalSec)
 						_ = a.StopAP(ctx)
 					}
@@ -275,9 +311,13 @@ func (a *APController) StartWatchdog(parent context.Context) {
 					continue
 				}
 
-				if time.Since(disconnectedSince) >= time.Duration(cfg.TimeoutSec)*time.Second {
-					a.emitLog("WARN", "No Wi-Fi connection for %ds; starting Setup AP %q (%s)", cfg.TimeoutSec, cfg.SSID, cfg.IP)
-					if err := a.StartAP(ctx, "wifi-unreachable"); err != nil {
+				wait := cfg.TimeoutSec
+				if wait > firstSetupWait && a.noneSaved() {
+					wait = firstSetupWait
+				}
+				if time.Since(disconnectedSince) >= time.Duration(wait)*time.Second {
+					a.emitLog("WARN", "No Wi-Fi connection for %ds; starting Setup AP %q (%s)", wait, cfg.SSID, cfg.IP)
+					if err := a.StartAP(ctx, reasonUnreachable); err != nil {
 						a.emitLog("ERROR", "Failed to start Setup AP: %v", err)
 					}
 					disconnectedSince = time.Time{}
@@ -330,10 +370,20 @@ func (a *APController) StartAP(ctx context.Context, reason string) error {
 
 	// Capture nearby Wi-Fi networks before taking wlan0 out of station mode so
 	// the captive portal can immediately display an SSID picker.
-	scanCtx, scanCancel := context.WithTimeout(ctx, 5*time.Second)
-	nets, err := a.mgr.Scan(scanCtx)
-	scanCancel()
-	if err == nil && len(nets) > 0 {
+	// Right after booting, the first scans can find nothing.
+	var nets []ScanResult
+	for try := 0; try < 4 && len(nets) == 0 && ctx.Err() == nil; try++ {
+		if try > 0 && !a.mock {
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			}
+		}
+		scanCtx, scanCancel := context.WithTimeout(ctx, 5*time.Second)
+		nets, _ = a.mgr.Scan(scanCtx)
+		scanCancel()
+	}
+	if len(nets) > 0 {
 		a.mu.Lock()
 		a.cachedScan = nets
 		a.cachedScanAt = time.Now()
@@ -349,6 +399,7 @@ func (a *APController) StartAP(ctx context.Context, reason string) error {
 	if a.mock {
 		a.mu.Lock()
 		a.active = true
+		a.noteFailedLocked(reason)
 		a.reason = reason
 		a.startedAt = time.Now()
 		a.lastErr = ""
@@ -394,6 +445,7 @@ func (a *APController) StartAP(ctx context.Context, reason string) error {
 
 	a.mu.Lock()
 	a.active = true
+	a.noteFailedLocked(reason)
 	a.reason = reason
 	a.startedAt = time.Now()
 	a.lastErr = ""
@@ -409,6 +461,12 @@ func (a *APController) StartAP(ctx context.Context, reason string) error {
 		cb(st)
 	}
 	return nil
+}
+
+func (a *APController) noteFailedLocked(reason string) {
+	if reason == reasonUnreachable {
+		a.failed = a.tried
+	}
 }
 
 // StopAP tears down Setup AP mode and restores normal Wi-Fi client mode.
@@ -527,6 +585,7 @@ func (m *Manager) APUp(ctx context.Context, cfg APConfig) error {
 		{"start wpa_supplicant AP", []string{"wpa_supplicant", "-B", "-i", m.iface, "-c", apConfPath, "-P", apPIDPath}},
 	} {
 		if _, err := m.runner.Run(ctx, step.cmd[0], step.cmd[1:]...); err != nil {
+			_ = os.Remove(apConfPath)
 			m.startClient(ctx) // so that the device is not stranded
 			return fmt.Errorf("%s: %w", step.what, err)
 		}

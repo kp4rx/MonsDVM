@@ -108,8 +108,8 @@ func main() {
 			log.Fatalf("Failed to load config %s: %v", *configPath, err)
 		}
 	} else {
-		log.Printf("Config %s not found; starting with defaults (Lonestar Dual Hat + SSD1306 OLED)", *configPath)
-		cfg = config.DefaultConfig()
+		log.Printf("Config %s not found; starting the first setup", *configPath)
+		cfg = config.FirstSetup()
 	}
 
 	if *listenAddr != "" {

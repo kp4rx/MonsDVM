@@ -18,8 +18,8 @@ func (e *Engine) StartCalibration() error {
 	e.calMu.Lock()
 	defer e.calMu.Unlock()
 	cfg := e.Config()
-	if cfg.Info.RXFrequency == 0 || cfg.Info.TXFrequency == 0 {
-		return refuse(http.StatusConflict, "set the frequencies first")
+	if e.needsSetup(cfg) {
+		return refuse(http.StatusConflict, "enter your callsign, DMR ID and frequency first")
 	}
 	if err := e.holdPort(); err != nil {
 		return refuse(http.StatusConflict, "%v", err)

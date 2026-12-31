@@ -4,9 +4,11 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
+	"monsdvm/internal/mdns"
 	"monsdvm/internal/wifi"
 )
 
@@ -179,6 +181,10 @@ func (s *Server) handlePortalInfo(w http.ResponseWriter, r *http.Request) {
 		"ap_ssid":   apSt.Config.SSID,
 		"ap_ip":     apSt.Config.IP,
 		"networks":  nets,
+		// Where to go on once the hotspot is connected.
+		"local_url":    s.localURL(),
+		"setup_needed": s.setupNeeded(),
+		"failed_ssid":  apSt.FailedSSID,
 	})
 }
 
@@ -199,129 +205,27 @@ func (s *Server) handlePortalConnect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "connecting",
 		"ssid":    req.SSID,
-		"message": "Wi-Fi credentials saved. Exiting Setup AP and connecting to " + req.SSID + "...",
+		"message": "Saved. The hotspot now connects to " + req.SSID + ".",
 	})
 }
 
 func (s *Server) handleCaptivePortalPage(w http.ResponseWriter, r *http.Request) {
+	page, err := staticFS.ReadFile("static/portal.html")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "portal page missing")
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(captivePortalHTML))
+	_, _ = w.Write(page)
 }
 
-const captivePortalHTML = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MonsDVM Wi-Fi Setup</title>
-<style>
-  :root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-  *{box-sizing:border-box}
-  body{margin:0;background:#0d1117;color:#e6edf3;padding:18px;display:flex;justify-content:center}
-  .wrap{width:100%;max-width:440px}
-  .card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:18px;margin-bottom:14px}
-  h1{margin:0 0 4px;font-size:1.3rem}
-  .sub{margin:0 0 12px;color:#8b949e;font-size:.88rem}
-  label{display:block;font-size:.82rem;color:#8b949e;margin:10px 0 4px}
-  input,select{width:100%;padding:10px 12px;border-radius:8px;border:1px solid #30363d;background:#0d1117;color:#e6edf3;font-size:1rem}
-  button{width:100%;margin-top:14px;padding:12px;border:0;border-radius:8px;background:#238636;color:#fff;font-weight:700;font-size:1rem;cursor:pointer}
-  button:disabled{opacity:.6;cursor:default}
-  .net-list{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;margin-top:8px}
-  .net-btn{margin:0;padding:9px 12px;background:#0d1117;border:1px solid #30363d;text-align:left;font-weight:500;font-size:.92rem;display:flex;justify-content:space-between;align-items:center}
-  .net-btn:hover{border-color:#58a6ff}
-  .meta{color:#8b949e;font-size:.78rem}
-  .msg{padding:10px 12px;border-radius:8px;margin-top:12px;font-size:.9rem;display:none}
-  .msg.ok{display:block;background:#132a1d;border:1px solid #2ea043;color:#7ee787}
-  .msg.err{display:block;background:#2d1417;border:1px solid #f85149;color:#ffa198}
-  a{color:#58a6ff;text-decoration:none;font-size:.86rem}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="card">
-    <h1>MonsDVM Wi-Fi Setup</h1>
-    <p class="sub" id="sub">Connect your hotspot to a Wi-Fi network.</p>
-    <div id="scan-wrap">
-      <div class="meta">Nearby Networks (tap to select):</div>
-      <div class="net-list" id="net-list"><div class="meta">Loading…</div></div>
-    </div>
-  </div>
-  <div class="card">
-    <form id="portal-form">
-      <label for="ssid">Wi-Fi Network Name (SSID)</label>
-      <input id="ssid" name="ssid" required autocomplete="off" placeholder="Enter SSID">
-      <label for="psk">Password (leave blank for open network)</label>
-      <input id="psk" name="psk" type="password" autocomplete="off" placeholder="WPA/WPA2 password">
-      <label for="country">Country Code</label>
-      <input id="country" name="country" value="US" maxlength="2" style="text-transform:uppercase">
-      <button type="submit" id="btn-connect">Save &amp; Connect to Wi-Fi</button>
-      <div id="msg" class="msg"></div>
-    </form>
-  </div>
-  <div style="text-align:center"><a href="/dashboard">Open Full MonsDVM Dashboard →</a></div>
-</div>
-<script>
-(async function(){
-  const list = document.getElementById("net-list");
-  const ssidEl = document.getElementById("ssid");
-  const msgEl = document.getElementById("msg");
-  try {
-    const r = await fetch("/api/wifi/portal/info");
-    const d = await r.json();
-    if (d.callsign) document.getElementById("sub").textContent = d.callsign + " · Connect your hotspot to a Wi-Fi network.";
-    list.innerHTML = "";
-    if (!d.networks || d.networks.length === 0) {
-      list.innerHTML = '<div class="meta">No cached scan results — enter SSID below.</div>';
-    } else {
-      for (const n of d.networks) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "net-btn";
-        const s1 = document.createElement("span");
-        s1.textContent = n.ssid;
-        const s2 = document.createElement("span");
-        s2.className = "meta";
-        s2.textContent = (n.security || "WPA2") + " · " + (n.signal_percent || 0) + "%";
-        b.append(s1, s2);
-        b.onclick = () => { ssidEl.value = n.ssid; document.getElementById("psk").focus(); };
-        list.appendChild(b);
-      }
-    }
-  } catch (e) {
-    list.innerHTML = '<div class="meta">Enter your Wi-Fi network below.</div>';
-  }
-
-  document.getElementById("portal-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById("btn-connect");
-    btn.disabled = true;
-    msgEl.className = "msg";
-    msgEl.textContent = "";
-    try {
-      const resp = await fetch("/api/wifi/portal/connect", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({
-          ssid: ssidEl.value.trim(),
-          psk: document.getElementById("psk").value,
-          country: document.getElementById("country").value.trim().toUpperCase(),
-          priority: 10
-        })
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || ("HTTP " + resp.status));
-      msgEl.className = "msg ok";
-      msgEl.textContent = data.message || "Saved! Connecting to Wi-Fi...";
-    } catch (err) {
-      msgEl.className = "msg err";
-      msgEl.textContent = "Error: " + err.message;
-      btn.disabled = false;
-    }
-  });
-})();
-</script>
-</body>
-</html>
-`
+// localURL is the address of this hotspot by name, which works in most home networks.
+func (s *Server) localURL() string {
+	host, _ := os.Hostname()
+	host = mdns.Label(host) + ".local"
+	if _, port, err := net.SplitHostPort(s.listenAddr); err == nil && port != "80" && port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	return "http://" + host
+}

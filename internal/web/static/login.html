@@ -65,7 +65,11 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: $("pass").value }),
       });
-      if (r.ok) { location.replace("/dashboard" + location.hash); return; }
+      if (r.ok) {
+        const next = (await r.json().catch(() => ({}))).next || "/dashboard";
+        location.replace(next === "/dashboard" ? next + location.hash : next);
+        return;
+      }
       if (r.status === 409) { location.reload(); return; }
       const d = await r.json().catch(() => ({}));
       const msg = d.error || "HTTP " + r.status;

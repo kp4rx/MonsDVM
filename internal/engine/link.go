@@ -32,7 +32,9 @@ func (e *Engine) initLink() {
 		Settings: func() config.TelemetryConfig {
 			e.mu.RLock()
 			defer e.mu.RUnlock()
-			return e.cfg.Telemetry
+			t := e.cfg.Telemetry
+			t.Enable = t.Enable && !e.needsSetup(e.cfg) // nothing is sent before the setup
+			return t
 		},
 		Identity: e.link.device.Get,
 		Report:   e.telemetryReport,
@@ -43,7 +45,9 @@ func (e *Engine) initLink() {
 		Settings: func() config.RemoteConfig {
 			e.mu.RLock()
 			defer e.mu.RUnlock()
-			return e.cfg.Remote
+			c := e.cfg.Remote
+			c.Enable = c.Enable && !e.needsSetup(e.cfg)
+			return c
 		},
 		Identity: e.link.device.Get,
 		Notice:   func(p []byte) { e.updates.Notice(p) },

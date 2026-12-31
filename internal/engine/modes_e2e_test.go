@@ -40,7 +40,7 @@ func TestModesEndToEnd(t *testing.T) {
 	defer core.Close()
 
 	cfg := config.DefaultConfig()
-	cfg.General.Callsign, cfg.General.ID = "N0CALL", 1234567
+	cfg.General.Callsign, cfg.General.ID = "T3ST", 1000001
 	cfg.DMR.DMRIdFile, cfg.Modem.RSSIMappingFile = "", ""
 	cfg.Networks = nil
 	m := &cfg.Modes
@@ -113,7 +113,7 @@ func TestModesEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if s, _ := bufio.NewReader(conn).ReadString('\n'); !strings.HasSuffix(s, " n0call test]\r\n") {
+	if s, _ := bufio.NewReader(conn).ReadString('\n'); !strings.HasSuffix(s, " t3st test]\r\n") {
 		t.Fatalf("login %q", s)
 	}
 	// All time slots, so that the page goes out as soon as the M17 call is over.
