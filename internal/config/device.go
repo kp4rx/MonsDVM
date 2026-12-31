@@ -8,6 +8,28 @@ package config
 // While it is empty and none is configured, nothing is sent.
 var DefaultMQTTServer = ""
 
+// DefaultUpdateServer offers the signed updates if the configuration names no
+// other server, e.g. "https://host". Set at build time like DefaultMQTTServer.
+var DefaultUpdateServer = ""
+
+// UpdateConfig controls software updates (docs/updates.md).
+type UpdateConfig struct {
+	Check    bool   `json:"check"` // look for updates regularly
+	Auto     bool   `json:"auto"`  // install them at Day and Time
+	Day      string `json:"day"`   // "daily" or "monday" to "sunday"
+	Time     string `json:"time"`  // "HH:MM" in TimeZone
+	TimeZone string `json:"time_zone"`
+	Server   string `json:"server"` // "" for DefaultUpdateServer
+}
+
+// Address returns the server to use, "" for none.
+func (u UpdateConfig) Address() string {
+	if u.Server != "" {
+		return u.Server
+	}
+	return DefaultUpdateServer
+}
+
 // The profile that new profiles take their station data from. It always exists.
 const (
 	BasicProfileID   = "basic"
@@ -51,7 +73,7 @@ type RemoteConfig struct {
 }
 
 // KeepDevice copies to dst what belongs to the hotspot and not to a profile:
-// login, Wi-Fi, firmware flasher, telemetry and remote management. Switching
+// login, Wi-Fi, firmware flasher, telemetry, remote management and updates. Switching
 // profiles or a remote change must never lock the owner out or change what they
 // agreed to.
 func KeepDevice(dst, src *Config) {
@@ -66,6 +88,7 @@ func KeepDevice(dst, src *Config) {
 	dst.Flasher = src.Flasher
 	dst.Telemetry = src.Telemetry
 	dst.Remote = src.Remote
+	dst.Update = src.Update
 }
 
 // KeepPaths copies the file and device paths. A remote change must not choose

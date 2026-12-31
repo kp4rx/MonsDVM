@@ -219,27 +219,29 @@ type NetworkStatus struct {
 
 // SystemStatus describes host hardware & OS telemetry (Pi Zero W / Alpine).
 type SystemStatus struct {
-	Hostname    string  `json:"hostname"`
-	Callsign    string  `json:"callsign"`
-	DMRId       uint32  `json:"dmr_id"`
-	Profile     string  `json:"profile"` // name of the active profile
-	ProfileID   string  `json:"profile_id,omitempty"`
-	Profiles    int     `json:"profiles"` // how many there are; displays name the active one only if there are others
-	Version     string  `json:"version"`
-	IPAddress   string  `json:"ip_address"`
-	Interface   string  `json:"interface"`
-	CPUTempC    float64 `json:"cpu_temp_c"`
-	MemUsedMB   float64 `json:"mem_used_mb"`
-	MemTotalMB  float64 `json:"mem_total_mb"`
-	ProcMemMB   float64 `json:"proc_mem_mb"`
-	LoadAvg1    float64 `json:"load_avg_1"`
-	UptimeSec   uint64  `json:"uptime_sec"`
-	DMRIdCount  int     `json:"dmr_id_count"`
-	OLEDEnabled bool    `json:"oled_enabled"`
-	OLEDType    int     `json:"oled_type"`
-	Screen      string  `json:"screen,omitempty"` // state of the monitor output
-	FSMode      string  `json:"fs_mode,omitempty"`
-	FSReadOnly  bool    `json:"fs_read_only"`
+	Hostname  string `json:"hostname"`
+	Callsign  string `json:"callsign"`
+	DMRId     uint32 `json:"dmr_id"`
+	Profile   string `json:"profile"` // name of the active profile
+	ProfileID string `json:"profile_id,omitempty"`
+	Profiles  int    `json:"profiles"` // how many there are; displays name the active one only if there are others
+	Version   string `json:"version"`
+	// Newer version that is available, "" if none.
+	UpdateVersion string  `json:"update_version,omitempty"`
+	IPAddress     string  `json:"ip_address"`
+	Interface     string  `json:"interface"`
+	CPUTempC      float64 `json:"cpu_temp_c"`
+	MemUsedMB     float64 `json:"mem_used_mb"`
+	MemTotalMB    float64 `json:"mem_total_mb"`
+	ProcMemMB     float64 `json:"proc_mem_mb"`
+	LoadAvg1      float64 `json:"load_avg_1"`
+	UptimeSec     uint64  `json:"uptime_sec"`
+	DMRIdCount    int     `json:"dmr_id_count"`
+	OLEDEnabled   bool    `json:"oled_enabled"`
+	OLEDType      int     `json:"oled_type"`
+	Screen        string  `json:"screen,omitempty"` // state of the monitor output
+	FSMode        string  `json:"fs_mode,omitempty"`
+	FSReadOnly    bool    `json:"fs_read_only"`
 }
 
 // FullStatus aggregates the complete live dashboard snapshot.

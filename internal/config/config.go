@@ -30,6 +30,7 @@ type Config struct {
 
 	Telemetry TelemetryConfig `json:"telemetry"`
 	Remote    RemoteConfig    `json:"remote"`
+	Update    UpdateConfig    `json:"update"`
 
 	Log LogConfig `json:"log"`
 }

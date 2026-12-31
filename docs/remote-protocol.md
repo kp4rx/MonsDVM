@@ -144,6 +144,9 @@ Allowed requests (all others: 403):
 | POST | `/api/bm/drop-dynamic`, `/api/bm/drop-qso` | `{"slot": 2}`; `drop-qso` ends the running call |
 | GET | `/api/tgif/session` | TGIF talkgroups, see below |
 | POST | `/api/tgif/link`, `/api/tgif/unlink` | `{"slot": 2, "tg": 31665}`; `unlink` needs only the slot |
+| GET | `/api/update` | software updates, see below |
+| POST | `/api/update/check`, `/api/update/install` | |
+| PUT | `/api/update/settings` | |
 | POST | `/api/system/restart` | restarts the radio part |
 | POST | `/api/system/power` | only `{"action": "reboot"}` |
 
@@ -153,7 +156,8 @@ device paths: the hotspot keeps its own values (`config.KeepDevice`, `config.Kee
 ### Status
 
 Remote consoles do not learn who talks. The answer has `system`, `modem`, `networks` and `modes` as on the hotspot's own
-page, no `last_heard`, and always two short `slots`:
+page, no `last_heard`, and always two short `slots`. `system.version` is the running version, `system.update_version`
+the newer one that is available (missing if there is none):
 
 ```json
 {"slot": 1, "active": false, "mode": "DMR", "direction": "NET", "network": "BrandMeister", "target": "TG 3100", "target_name": "USA",
@@ -192,6 +196,63 @@ the network, without the prefix that is dialed on the radio.
 - `DELETE /api/profiles/{id}` → `{"ok": true}`; 409 for the default and the active profile.
 - `PUT /api/config` carries `profile.id`. If that is not the active profile, the answer is 409 and nothing
   changes, so a page opened before a switch cannot overwrite the other profile.
+
+## Updates
+
+The maintainer signs each release on their own computer (Ed25519, `internal/release`, copied to `monsdvm-remote`) and an
+administrator uploads the resulting `.mdvm` file to the console. **The console only passes releases on**: a hotspot
+installs only what is signed with the key built into it, has the right checksum and is newer than what it runs. So nobody
+who controls the console, the MQTT server or the connection can install a program of their own or an old version.
+
+Versions are `0.9` or `0.9.1`, compared number by number; `0.9` and `0.9.0` are the same.
+
+### Files on the console
+
+Public, without login, GET and HEAD. The console stores nothing about who asks.
+
+- `/updates/latest.json` → `{"manifest": "<base64>", "signature": "<base64>"}`, `Cache-Control: no-cache`, with an `ETag`; 404 if
+  nothing was released yet. The manifest is the exact text that was signed:
+  `{"product":"monsdvm","version":"0.9.1","arch":"linux-armv6","date":"2026-12-31","notes":"…","size":10682530,"sha256":"<hex>","gz_size":4436329}`;
+  size and checksum are those of the unpacked program. The signature is over `monsdvm release v1\0` + manifest.
+- `/updates/<version>/monsdvm-linux-armv6.gz` → the program, packed with gzip, as `application/octet-stream` without `Content-Encoding`.
+
+Hotspots know the address from their build (`config.DefaultUpdateServer`, e.g. `https://console.kp4rx.com`) or `update.server`
+in their settings; https only, plain http only for the computer itself (tests). They ask 2 to 10 minutes after the start and
+then about every 6 hours, unless the owner turned that off.
+
+**Notice**: when a release is published, the console sends every paired hotspot `POST /api/update/check`, a few at a time.
+Hotspots that are away or not paired find out by themselves.
+
+### Update API
+
+`GET /api/update` →
+
+```json
+{"supported": true, "version": "0.9", "state": "idle", "progress": 0, "error": "", "checked_at": 1767200000,
+ "available": {"version": "0.9.1", "date": "2026-12-31", "notes": "…", "size": 10682530},
+ "last": {"from": "0.8", "to": "0.9", "at": 1767100000, "ok": true, "error": ""},
+ "settings": {"check": true, "auto": false, "day": "sunday", "time": "04:00", "time_zone": "America/Puerto_Rico"},
+ "next_install": 1767500000}
+```
+
+- `supported` is false, with the reason in `error`, if this program cannot update itself.
+- `state`: `idle`, `checking`, `waiting` (for the end of a call), `downloading`, `installing`, `restarting`. `progress` is 0 to
+  100 while downloading. `error` is the last failure, empty after a success. `checked_at` is 0 if never.
+- `available`, `last` and `next_install` are missing if there is none. Times are Unix seconds.
+
+`POST /api/update/check` → 200 and the same answer once the check is done (at most 30 seconds); 502 `{"error": "…"}` if the
+server cannot be reached.
+
+`POST /api/update/install` `{"version": "0.9.1"}` → 202 and the same answer; the work goes on in the background. 409 if that
+version is not the available one or an update is already running. The hotspot is off the air for about half a minute, and
+its session changes. Afterwards `last` tells whether it worked.
+
+`PUT /api/update/settings` with the five settings → 200 and the same answer; 400 for bad values. `day` is `daily` or `monday`
+to `sunday`, `time` is `HH:MM` in `time_zone` (IANA name). `check`: look for updates regularly. `auto`: check at that time
+and install what is new, once nobody is talking; needs `check`.
+
+The settings belong to the hotspot, not to a profile. `PUT /api/config` from a console does not change them. Hotspots before
+version 0.9 answer 403 to all of this.
 
 ## Test vector
 
