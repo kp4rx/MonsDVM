@@ -49,7 +49,8 @@ The hotspot asks the update server for the signed description once after an anno
 installation, and when you press **Check now**. If the server does not answer, it tries again a few times. It
 fetches the program when it is installed. These are requests like those of a browser, with no information about the hotspot,
 its owner or its version. The server sees the IP address, as every server does. Another server can be set as
-`update.server` in the file `monsdvm.json` (the web pages cannot change it); it must use `https`.
+`update.server` in the file `monsdvm.json` (the web pages cannot change it); it must use `https`. The lists of
+reflectors and network servers come from the same address ([remote-protocol.md](remote-protocol.md), Lists).
 
 ### When there are no updates
 

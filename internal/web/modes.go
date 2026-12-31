@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"net/http"
+	"strings"
+	"time"
 
 	"monsdvm/internal/hosts"
 	"monsdvm/internal/mode"
@@ -13,6 +15,8 @@ import (
 // than DMR.
 type ModesBackend interface {
 	Reflectors(ctx context.Context, kind string, refresh bool) ([]mode.Reflector, hosts.ListStatus, error)
+	Lists() []hosts.ListStatus // those in use
+	RefreshLists(ctx context.Context) ([]hosts.ListStatus, error)
 	LinkMode(key, target string) error
 	Pages() []model.Page
 }
@@ -64,6 +68,31 @@ func (s *Server) handleReflectors(w http.ResponseWriter, r *http.Request) {
 		msg = err.Error()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"reflectors": out, "status": st, "message": msg})
+}
+
+// handleLists returns the state of all lists in use. POST asks the server for new
+// ones first, also if the page is closed meanwhile.
+func (s *Server) handleLists(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.modesBackend(w)
+	if !ok {
+		return
+	}
+	list, msg := []hosts.ListStatus{}, ""
+	if r.Method == http.MethodPost {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+		defer cancel()
+		var err error
+		if list, err = b.RefreshLists(ctx); err != nil {
+			msg = strings.ReplaceAll(err.Error(), "\n", "; ")
+		}
+	} else {
+		list = b.Lists()
+	}
+	kinds := make([]mode.Kind, len(list))
+	for i, l := range list {
+		kinds[i] = l.Kind
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lists": list, "credits": hosts.Credits(kinds), "message": msg})
 }
 
 func (s *Server) handleModeLink(w http.ResponseWriter, r *http.Request) {

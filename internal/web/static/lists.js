@@ -5,7 +5,7 @@ window.MonsLists = (() => {
   const $ = (id) => document.getElementById(id);
   const NAMES = {
     ysf: "YSF reflectors", fcs: "FCS rooms", ref: "REF reflectors", xrf: "XRF reflectors", dcs: "DCS reflectors",
-    xlx: "XLX reflectors", p25: "P25 reflectors", nxdn: "NXDN reflectors", m17: "M17 reflectors",
+    xlx: "D-Star reflectors", p25: "P25 reflectors", nxdn: "NXDN reflectors", m17: "M17 reflectors",
     bm: "BrandMeister servers", tgif: "TGIF servers", freedmr: "FreeDMR servers", systemx: "SystemX servers",
   };
   let api = null, refreshStatus = null;
@@ -47,6 +47,23 @@ window.MonsLists = (() => {
     if (!lists.length) feedback("hosts", "None of the modes and networks that are on needs a list.");
   }
 
+  // The sources; DVRef's license asks for this. Links only to web pages.
+  function showCredits(list) {
+    const link = (text, url) => {
+      if (!/^https?:\/\//.test(url || "")) return document.createTextNode(text);
+      return Object.assign(document.createElement("a"), { textContent: text, href: url, target: "_blank", rel: "noopener noreferrer" });
+    };
+    const box = $("lists-credits");
+    box.replaceChildren("Sources: ");
+    list.forEach((c, i) => {
+      if (i) box.append(", ");
+      box.append(link(c.text, c.url));
+      if (c.license === "CC-BY-4.0") box.append(" (", link(c.license, "https://creativecommons.org/licenses/by/4.0/"), ")");
+      else if (c.license) box.append(` (${c.license})`);
+    });
+    box.hidden = !list.length;
+  }
+
   async function open() {
     if (busy) return;
     try {
@@ -54,6 +71,7 @@ window.MonsLists = (() => {
       if (busy) return;
       feedback("hosts", "");
       showHosts(r.lists || []);
+      showCredits(r.credits || []);
     } catch (err) {
       feedback("hosts", `Could not load the state: ${err.message}`, "err");
     }
@@ -89,7 +107,8 @@ window.MonsLists = (() => {
         const r = await post("/api/lists/refresh");
         const lists = r.lists || [];
         showHosts(lists);
-        if (r.message) return [r.message, "err"];
+        showCredits(r.credits || []);
+        if (r.message) return [r.message[0].toUpperCase() + r.message.slice(1), "err"];
         const bad = lists.filter((l) => l.error).length;
         if (bad) return [`${bad} of ${lists.length} lists could not be updated. The old ones stay in use.`, "err"];
         return ["Updated", "ok"];

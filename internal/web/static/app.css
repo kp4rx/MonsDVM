@@ -2232,3 +2232,6 @@ body.simple-home .modes-card { display: none; }
 @media (max-width: 760px) {
   .adv-dialog .modal-box { padding: 14px; }
 }
+
+.list-credits { margin-top: 12px; font-size: 12px; overflow-wrap: anywhere; }
+.list-credits a { color: inherit; }

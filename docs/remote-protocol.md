@@ -157,7 +157,8 @@ device paths: the hotspot keeps its own values (`config.KeepDevice`, `config.Kee
 
 Remote consoles do not learn who talks. The answer has `system`, `modem`, `networks` and `modes` as on the hotspot's own
 page, no `last_heard`, and always two short `slots`. `system.version` is the running version, `system.update_version`
-the newer one that is available (missing if there is none), `system.modes` the modes that are turned on, such as `["DMR", "YSF"]` (since 0.10.1):
+the newer one that is available (missing if there is none), `system.modes` the modes that are turned on, such as `["DMR", "YSF"]` (since 0.10.1),
+`system.tg_count` how many talkgroup names it knows and `system.tg_updated` when it got them (RFC 3339, missing if never):
 
 ```json
 {"slot": 1, "active": false, "mode": "DMR", "direction": "NET", "network": "BrandMeister", "target": "TG 3100", "target_name": "USA",
@@ -274,6 +275,38 @@ its session changes. Afterwards `last` tells whether it was successful.
 
 The settings belong to the hotspot, not to a profile. `PUT /api/config` from a console does not change them. Hotspots before
 version 0.9 answer 403 to all of this.
+
+## Lists
+
+The console makes the lists of reflectors and network servers that people choose from, because their operators allow few
+downloads. Hotspots get them only from the console, at the same address as updates, and need neither telemetry nor remote
+management for it. Without an address a hotspot uses the lists in its program and asks nobody.
+
+`GET /lists/<name>.json`, public, without login, also HEAD. The console stores nothing about who asks. The names and their `kinds`:
+
+| Name | Kinds | From |
+|---|---|---|
+| `ysf`, `p25`, `nxdn`, `m17` | the same | [DVRef](https://dvref.com/), CC BY 4.0 |
+| `fcs` | `fcs` | FCSRooms.txt of YSFClients |
+| `xlx` | `xlx`, `xrf`, `dcs` | XLX registry |
+| `bm` | `bm` | BrandMeister |
+| `dmr` | `tgif`, `freedmr`, `systemx` | built into the console |
+
+```json
+{"format": 1, "name": "ysf", "updated": "2027-01-03T09:00:00Z",
+ "credits": [{"text": "…", "url": "https://dvref.com/", "license": "CC-BY-4.0"}],
+ "kinds": {"ysf": [{"id": "00006", "name": "GR-Example", "description": "…", "country": "GR", "host": "ysf.example.com", "port": 42000}]}}
+```
+
+- `updated` and the `ETag` change only with the content. The answer is packed with gzip if the hotspot accepts that. `If-None-Match`
+  with either form of the tag gives 304. 404 means that the console does not have this list (yet).
+- `description`, `country` and `license` may be missing. `host` is a public IPv4 address or a name, `port` 1 to 65535. Entries are sorted by `id`,
+  which is unique in its kind. New kinds and fields can be added; hotspots ignore what they do not know.
+- The console refreshes its lists on Sundays at 3:00 in the time zone America/Chicago. An answer that is damaged, too short, or less than half of
+  the list before never replaces a good list.
+- A hotspot asks for the lists of the modes and networks that it uses: soon after the first time one is needed, then once a week, at least 7 days
+  apart, on Sundays at a random time 4 to 16 hours after the console's refresh. After a failure it waits longer and longer, up to a day.
+  Its only header about itself is `User-Agent: MonsDVM/<version>`.
 
 ## Test vector
 
