@@ -2235,3 +2235,7 @@ body.simple-home .modes-card { display: none; }
 
 .list-credits { margin-top: 12px; font-size: 12px; overflow-wrap: anywhere; }
 .list-credits a { color: inherit; }
+
+.plain-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.plain-fields:disabled { opacity: 0.6; }
+.list-info > .cfg-more { margin-top: 10px; }

@@ -366,8 +366,6 @@
   }
 
   // ==================== HEADER & SLOTS RENDERING ====================
-  // Automatic downloads are at least 7 days apart; 0 turns them off.
-  const listDays = (n) => (n > 0 ? Math.max(7, n) : 0);
 
   function renderHeader(st) {
     const sys = st.system || {};
@@ -1163,9 +1161,6 @@
     $("cfg-dmr-rftimeout").value = d.rf_timeout ?? 20;
     $("cfg-dmr-nettimeout").value = d.net_timeout ?? 20;
     $("cfg-dmr-ovcm").value = String(d.ovcm ?? 0);
-    $("cfg-dmr-idfile").value = d.dmr_id_file || "";
-    $("cfg-dmr-idurl").value = d.dmr_id_url || "https://radioid.net/static/user.csv";
-    $("cfg-dmr-reload").value = Math.round((d.dmr_id_reload_hrs ?? 168) / 24);
 
     $("cfg-oled-enable").checked = Boolean(o.enable);
     $("cfg-oled-type").value = String(o.type || 3);
@@ -1557,9 +1552,6 @@
         slot2: $("cfg-dmr-slot2").checked,
         jitter: intVal("cfg-dmr-jitter", 360),
         ovcm: intVal("cfg-dmr-ovcm", 0),
-        dmr_id_file: $("cfg-dmr-idfile").value.trim(),
-        dmr_id_url: $("cfg-dmr-idurl").value.trim(),
-        dmr_id_reload_hrs: listDays(intVal("cfg-dmr-reload", 7)) * 24,
         rf_timeout: intVal("cfg-dmr-rftimeout", 20),
         net_timeout: intVal("cfg-dmr-nettimeout", 20),
       },
@@ -1707,7 +1699,7 @@
   function initProfiles() {
     MonsProfiles.init({
       api: apiJSON, toast: showToast, confirm: confirmModal, isHome,
-      unsaved: () => state.cfgDirty || Boolean(state.advConfig && advChanged()),
+      unsaved: () => state.cfgDirty || unsavedLarge(),
       inCall: () => ((state.status && state.status.slots) || []).some((s) => s && s.active),
       settingsProfile: () => ((state.config || state.advConfig || {}).profile || {}).id || "",
       busy: lockSettings,
@@ -1724,7 +1716,10 @@
   }
 
   function initLinks() {
-    MonsLists.init({ api: apiJSON, refreshStatus });
+    MonsLists.init({
+      api: apiJSON, refreshStatus,
+      saved: (dmr) => savedElsewhere((c) => { c.dmr = { ...c.dmr, ...dmr }; }),
+    });
     MonsRemote.init({
       api: apiJSON, toast: showToast, confirmModal,
       saved: (part, on) => savedElsewhere((c) => { c[part] = { ...c[part], enable: on }; }),
@@ -1736,14 +1731,14 @@
   const typedIn = new Set();
   document.addEventListener("input", (e) => {
     if (e.target.matches("textarea, input:not([type=checkbox], [type=radio], [type=search], [type=range])")
-      && !e.target.closest("#config-form, #upd-form, #adv-editor")) typedIn.add(e.target);
+      && !e.target.closest("#config-form, #upd-form, #adv-editor, #lists-dmr-form")) typedIn.add(e.target);
   });
   const hasInput = () => [...typedIn].some((el) => el.isConnected && el.value !== "");
 
   function initUpdates() {
     MonsUpdates.init({
       api: apiJSON, toast: showToast, confirm: confirmModal, isHome,
-      unsaved: () => state.cfgDirty || Boolean(state.advConfig && advChanged()) || MonsUpdates.unsaved() || state.flashing || hasInput(),
+      unsaved: () => state.cfgDirty || unsavedLarge() || MonsUpdates.unsaved() || state.flashing || hasInput(),
       settingsSaved: (s) => savedElsewhere((c) => { c.update = { ...c.update, ...s }; }),
     });
   }
@@ -1751,7 +1746,7 @@
   function initCalibration() {
     MonsCalibrate.init({
       api: apiJSON, toast: showToast,
-      unsaved: () => state.cfgDirty || Boolean(state.advConfig && advChanged()),
+      unsaved: () => state.cfgDirty || unsavedLarge(),
       saved: reloadSettings,
     });
   }
@@ -1792,6 +1787,7 @@
     fb.className = `adv-feedback save-feedback ${kind}`;
   }
 
+  const unsavedLarge = () => Boolean(state.advConfig && advChanged()) || MonsLists.unsaved();
   const advChanged = () => $("adv-editor").value !== state.advText;
 
   function showAdvancedSection() {
@@ -2099,7 +2095,8 @@
     return "—";
   }
 
-  async function loadBMProfile(silent = false) {
+  // fresh asks BrandMeister now; otherwise the hotspot may answer from memory.
+  async function loadBMProfile(silent = false, fresh = false) {
     if (bmProfileLoading) {
       bmProfilePending = true;
       return;
@@ -2108,7 +2105,7 @@
     const btn = $("btn-bm-refresh");
     if (btn && !silent) btn.disabled = true;
     try {
-      const prof = await apiJSON("/api/bm/profile");
+      const prof = await apiJSON(`/api/bm/profile${fresh ? "?fresh=1" : ""}`);
       renderBMProfile(prof);
     } catch (err) {
       const badge = $("bm-key-badge");
@@ -2122,7 +2119,7 @@
       if (btn && !silent) btn.disabled = false;
       if (bmProfilePending) {
         bmProfilePending = false;
-        loadBMProfile(true);
+        loadBMProfile(true, true);
       }
     }
   }
@@ -2135,11 +2132,11 @@
     const notice = $("bm-key-notice");
     if (prof.has_api_key) {
       badge.className = "state-pill state-connected";
-      badge.textContent = "API Key Active";
+      badge.textContent = "API key set";
       notice.hidden = true;
     } else {
       badge.className = "state-pill state-pending";
-      badge.textContent = "Read-Only / Set Key in Config";
+      badge.textContent = "No API key: read-only";
       notice.hidden = false;
     }
 
@@ -2176,7 +2173,7 @@
               method: "DELETE",
             });
             showToast(`Dropped static TG ${item.talkgroup} on TS${item.slot}`, "ok");
-            loadBMProfile();
+            afterLinking(loadBMProfile);
           } catch (err) {
             showToast(`Drop failed: ${err.message}`, "err");
             dropBtn.disabled = false;
@@ -2272,7 +2269,7 @@
               });
               showToast(`Linked favorite TG ${item.talkgroup} (TS${item.slot})`, "ok");
             }
-            loadBMProfile();
+            afterLinking(loadBMProfile);
           } catch (err) {
             showToast(`Action failed: ${err.message}`, "err");
             toggleBtn.disabled = false;
@@ -2290,7 +2287,7 @@
               method: "DELETE",
             });
             showToast(`Removed favorite TG ${item.talkgroup} (TS${item.slot})`, "ok");
-            loadBMProfile();
+            afterLinking(loadBMProfile);
           } catch (err) {
             showToast(`Remove favorite failed: ${err.message}`, "err");
             rmBtn.disabled = false;
@@ -2305,13 +2302,13 @@
     }
   }
 
-  async function loadTGIFSession(silent = false) {
+  async function loadTGIFSession(silent = false, fresh = false) {
     if (tgifSessionLoading) return;
     tgifSessionLoading = true;
     const btn = $("btn-tgif-refresh");
     if (btn && !silent) btn.disabled = true;
     try {
-      const sess = await apiJSON("/api/tgif/session");
+      const sess = await apiJSON(`/api/tgif/session${fresh ? "?fresh=1" : ""}`);
       renderTGIFSession(sess);
     } catch (err) {
       const badge = $("tgif-status-badge");
@@ -2354,8 +2351,8 @@
   }
 
   function initSelfCare() {
-    $("btn-bm-refresh").addEventListener("click", () => loadBMProfile(false));
-    $("btn-tgif-refresh").addEventListener("click", () => loadTGIFSession(false));
+    $("btn-bm-refresh").addEventListener("click", () => loadBMProfile(false, true));
+    $("btn-tgif-refresh").addEventListener("click", () => loadTGIFSession(false, true));
 
     $("bm-link-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -2374,7 +2371,7 @@
         });
         showToast(`Linked BrandMeister static TG ${tg} on TS${slot}`, "ok");
         $("bm-tg").value = "";
-        loadBMProfile();
+        afterLinking(loadBMProfile);
       } catch (err) {
         showToast(`Link static failed: ${err.message}`, "err");
       } finally {
@@ -2398,7 +2395,7 @@
         });
         showToast(`Saved & linked favorite TG ${tg} on TS${slot}`, "ok");
         $("bm-tg").value = "";
-        loadBMProfile();
+        afterLinking(loadBMProfile);
       } catch (err) {
         showToast(`Save favorite failed: ${err.message}`, "err");
       } finally {
@@ -2416,7 +2413,7 @@
             body: JSON.stringify({ slot }),
           });
           showToast(`Dropped dynamic TGs (${label})`, "ok");
-          loadBMProfile();
+          afterLinking(loadBMProfile);
         } catch (err) {
           showToast(`Drop dynamic failed: ${err.message}`, "err");
         } finally {
@@ -2454,7 +2451,7 @@
       try {
         await apiJSON("/api/bm/favorites/link-all", { method: "POST" });
         showToast("Linked all favorite BrandMeister talkgroups", "ok");
-        loadBMProfile();
+        afterLinking(loadBMProfile);
       } catch (err) {
         showToast(`Link all favorites failed: ${err.message}`, "err");
       } finally {
@@ -2478,7 +2475,7 @@
           body: JSON.stringify({ clear_favorites: false }),
         });
         showToast("Dropped all static BrandMeister talkgroups", "ok");
-        loadBMProfile();
+        afterLinking(loadBMProfile);
       } catch (err) {
         showToast(`Drop all static failed: ${err.message}`, "err");
       } finally {
@@ -2503,7 +2500,7 @@
         });
         showToast(`Linked TGIF TG ${tg} on TS${slot}`, "ok");
         $("tgif-tg").value = "";
-        loadTGIFSession();
+        afterLinking(loadTGIFSession);
       } catch (err) {
         showToast(`TGIF link failed: ${err.message}`, "err");
       } finally {
@@ -2521,7 +2518,7 @@
             body: JSON.stringify({ slot }),
           });
           showToast(`Unlinked TGIF TS${slot} (TG 4000)`, "ok");
-          loadTGIFSession();
+          afterLinking(loadTGIFSession);
         } catch (err) {
           showToast(`TGIF unlink failed: ${err.message}`, "err");
         } finally {
@@ -3255,11 +3252,17 @@
     for (const ms of delaysMs) {
       selfcareRefreshTimers.push(setTimeout(() => {
         if (state.activeTab === "selfcare") {
-          loadBMProfile(true);
-          loadTGIFSession(true);
+          loadBMProfile(true, true);
+          loadTGIFSession(true, true);
         }
       }, ms));
     }
+  }
+
+  // Shows the result of a change now, and again when the network has caught up.
+  function afterLinking(load) {
+    load(false, true);
+    scheduleSelfCareRefresh([5000]);
   }
 
   function startSelfCareTicker() {
@@ -3280,9 +3283,9 @@
         }
       });
       pollCounter++;
-      if (anyExpired || pollCounter >= 20) {
+      if (anyExpired || pollCounter >= 60) {
         pollCounter = 0;
-        loadBMProfile(true);
+        loadBMProfile(true, anyExpired);
         loadTGIFSession(true);
       }
     }, 1000);

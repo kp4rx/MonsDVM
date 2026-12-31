@@ -126,19 +126,19 @@ type HardwareBackend interface {
 func (s *Server) registerExtensionRoutes(mux *http.ServeMux) {
 	// BrandMeister API v2 Self-Care
 	mux.HandleFunc("GET /api/bm/profile", s.handleBMProfile)
-	mux.HandleFunc("POST /api/bm/static", s.handleBMLinkStatic)
-	mux.HandleFunc("DELETE /api/bm/static/{slot}/{tg}", s.handleBMDropStatic)
-	mux.HandleFunc("POST /api/bm/drop-dynamic", s.handleBMDropDynamic)
-	mux.HandleFunc("POST /api/bm/drop-qso", s.handleBMDropQSO)
-	mux.HandleFunc("POST /api/bm/favorites", s.handleBMAddFavorite)
-	mux.HandleFunc("DELETE /api/bm/favorites/{slot}/{tg}", s.handleBMRemoveFavorite)
-	mux.HandleFunc("POST /api/bm/favorites/link-all", s.handleBMLinkAllFavorites)
-	mux.HandleFunc("POST /api/bm/static/drop-all", s.handleBMDropAllStatic)
+	mux.HandleFunc("POST /api/bm/static", s.changesSelfCare(s.handleBMLinkStatic))
+	mux.HandleFunc("DELETE /api/bm/static/{slot}/{tg}", s.changesSelfCare(s.handleBMDropStatic))
+	mux.HandleFunc("POST /api/bm/drop-dynamic", s.changesSelfCare(s.handleBMDropDynamic))
+	mux.HandleFunc("POST /api/bm/drop-qso", s.changesSelfCare(s.handleBMDropQSO))
+	mux.HandleFunc("POST /api/bm/favorites", s.changesSelfCare(s.handleBMAddFavorite))
+	mux.HandleFunc("DELETE /api/bm/favorites/{slot}/{tg}", s.changesSelfCare(s.handleBMRemoveFavorite))
+	mux.HandleFunc("POST /api/bm/favorites/link-all", s.changesSelfCare(s.handleBMLinkAllFavorites))
+	mux.HandleFunc("POST /api/bm/static/drop-all", s.changesSelfCare(s.handleBMDropAllStatic))
 
 	// TGIF API Self-Care
 	mux.HandleFunc("GET /api/tgif/session", s.handleTGIFSession)
-	mux.HandleFunc("POST /api/tgif/link", s.handleTGIFLink)
-	mux.HandleFunc("POST /api/tgif/unlink", s.handleTGIFUnlink)
+	mux.HandleFunc("POST /api/tgif/link", s.changesSelfCare(s.handleTGIFLink))
+	mux.HandleFunc("POST /api/tgif/unlink", s.changesSelfCare(s.handleTGIFUnlink))
 
 	// Wi-Fi Manager
 	mux.HandleFunc("GET /api/reflectors/{list}", s.handleReflectors)
@@ -185,12 +185,7 @@ func (s *Server) handleBMProfile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	prof, err := b.BMProfile(r.Context())
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, prof)
+	s.selfCare(w, r, &s.bmAnswer, func() (any, error) { return b.BMProfile(r.Context()) })
 }
 
 func (s *Server) handleBMLinkStatic(w http.ResponseWriter, r *http.Request) {
@@ -364,12 +359,7 @@ func (s *Server) handleTGIFSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	sess, err := b.TGIFSession(r.Context())
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, sess)
+	s.selfCare(w, r, &s.tgifAnswer, func() (any, error) { return b.TGIFSession(r.Context()) })
 }
 
 func (s *Server) handleTGIFLink(w http.ResponseWriter, r *http.Request) {

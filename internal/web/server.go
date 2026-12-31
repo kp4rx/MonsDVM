@@ -115,7 +115,10 @@ type Server struct {
 	loginDelay        time.Duration // pause after a wrong password
 	auth              authState
 	publicStreams     atomic.Int32
-	saveMu            sync.Mutex // held from reading the login and secrets until they are saved
+	bmAnswer          selfCareAnswer
+	tgifAnswer        selfCareAnswer
+	selfCareChanged   atomic.Int64 // Unix time in ns of the last change of a talkgroup
+	saveMu            sync.Mutex   // held from reading the login and secrets until they are saved
 
 	mu       sync.Mutex
 	httpSrv  *http.Server
@@ -266,8 +269,8 @@ func (s *Server) buildRouter() http.Handler {
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("PUT /api/config", s.handlePutConfig)
 	mux.HandleFunc("GET /api/network-presets", s.handleNetworkPresets)
-	mux.HandleFunc("POST /api/networks/{name}/toggle", s.handleNetworkToggle)
-	mux.HandleFunc("POST /api/networks/{name}/unlink", s.handleNetworkUnlink)
+	mux.HandleFunc("POST /api/networks/{name}/toggle", s.changesSelfCare(s.handleNetworkToggle))
+	mux.HandleFunc("POST /api/networks/{name}/unlink", s.changesSelfCare(s.handleNetworkUnlink))
 	mux.HandleFunc("POST /api/dmrids/update", s.handleUpdateDMRIDs)
 	mux.HandleFunc("POST /api/talkgroups/update", s.handleUpdateTGLists)
 	s.registerCalibrationRoutes(mux)
