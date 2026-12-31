@@ -554,17 +554,26 @@ a:hover {
   border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
 }
 
+/* Callsign and talkgroup, below them their names, then the place over the whole
+   width. A long talkgroup name wraps instead of taking the operator's space. */
 .slot-main {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
   align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  column-gap: 12px;
   min-height: 46px;
 }
 
-.slot-caller {
-  min-width: 0;
+.slot-caller,
+.slot-target {
+  display: contents;
 }
+
+.slot-callsign { grid-area: 1 / 1; }
+.slot-callsign + .slot-name { grid-area: 2 / 1; }
+.slot-place { grid-area: 3 / 1 / auto / span 2; }
+.slot-tg { grid-area: 1 / 2; }
+.slot-flco { grid-area: 2 / 2; }
 
 .slot-callsign {
   display: flex;
@@ -637,9 +646,10 @@ a:hover {
   white-space: normal;
 }
 
-.slot-target {
+.slot-tg,
+.slot-flco {
   text-align: right;
-  flex-shrink: 0;
+  overflow-wrap: anywhere;
 }
 
 .slot-tg {
