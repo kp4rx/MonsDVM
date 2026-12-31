@@ -1,11 +1,11 @@
 package hosts
 
 import (
-	"bufio"
-	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
-	"strconv"
+	"fmt"
+	"io"
 	"strings"
 	"unicode"
 
@@ -70,98 +70,66 @@ func validID(s string) bool {
 	})
 }
 
-// text accepts a JSON string, number or null.
-type text string
+// document is a file of the console (docs/remote-protocol.md, Lists).
+type document struct {
+	Format int                            `json:"format"`
+	Name   string                         `json:"name"`
+	Kinds  map[mode.Kind][]mode.Reflector `json:"kinds"`
+}
 
-func (t *text) UnmarshalJSON(b []byte) error {
-	if string(b) == "null" {
+// parse reads a file of the console. The console has checked it, but it could be
+// something else on the way here.
+func (s *source) parse(b []byte) (map[mode.Kind][]mode.Reflector, error) {
+	var doc document
+	if json.Unmarshal(b, &doc) != nil || doc.Format != 1 || doc.Name != s.name {
+		return nil, errors.New("the server for lists sent something else than a list")
+	}
+	out := map[mode.Kind][]mode.Reflector{}
+	for _, k := range s.kinds {
+		l := make([]mode.Reflector, 0, len(doc.Kinds[k]))
+		for _, r := range doc.Kinds[k] {
+			if r.ID == "" || clean(r.ID, 40) != r.ID || !validHost(r.Host) || r.Port < 1 || r.Port > 65535 {
+				continue
+			}
+			r.Name, r.Description, r.Country = clean(r.Name, 40), clean(r.Description, 60), clean(r.Country, 30)
+			l = append(l, r)
+		}
+		if len(l) < s.min {
+			return nil, fmt.Errorf("the list has only %d entries", len(l))
+		}
+		sortList(l)
+		out[k] = l
+	}
+	return out, nil
+}
+
+func readBuiltin(name string, v any) error {
+	f, err := builtin.Open("data/" + name + ".json.gz")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	b, err := io.ReadAll(zr)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+// builtinList returns the copy of a list in the program, in the format of the console.
+func builtinList(k mode.Kind) []mode.Reflector {
+	if l := dmrServers()[k]; l != nil {
+		return l
+	}
+	var doc document
+	if readBuiltin(string(k), &doc) != nil {
 		return nil
 	}
-	if b[0] == '"' {
-		return json.Unmarshal(b, (*string)(t))
-	}
-	*t = text(b)
-	return nil
-}
-
-// parseDVRef reads DVRef's JSON, with or without the outer "data" object.
-func parseDVRef(k mode.Kind, port int, b []byte) (map[mode.Kind][]mode.Reflector, error) {
-	type list struct {
-		Reflectors []struct {
-			Designator  text `json:"designator"`
-			Name        text `json:"name"`
-			Country     text `json:"country"`
-			UseXX       bool `json:"use_xx_prefix"`
-			Description text `json:"description"`
-			DNS         text `json:"dns"`
-			IPv4        text `json:"ipv4"`
-			Port        text `json:"port"`
-		} `json:"reflectors"`
-	}
-	var doc struct {
-		list
-		Data list `json:"data"`
-	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		return nil, err
-	}
-	in := doc.Data.Reflectors
-	if len(in) == 0 {
-		in = doc.Reflectors
-	}
-	if len(in) == 0 {
-		return nil, errors.New("no reflectors in it")
-	}
-	out := make([]mode.Reflector, 0, len(in))
-	for _, e := range in {
-		id := strings.ToUpper(strings.TrimSpace(string(e.Designator)))
-		if k == mode.KindM17 && !strings.HasPrefix(id, "M17-") && len(id) == 3 {
-			id = "M17-" + id
-		}
-		host := strings.TrimSpace(string(e.IPv4))
-		if host == "" {
-			host = strings.TrimSpace(string(e.DNS))
-		}
-		p := port
-		if n, err := strconv.Atoi(string(e.Port)); err == nil && n > 0 && n < 65536 {
-			p = n
-		}
-		if !validID(id) || !validHost(host) {
-			continue
-		}
-		name, country := clean(string(e.Name), 40), clean(string(e.Country), 30)
-		if k == mode.KindYSF && country != "" {
-			if e.UseXX { // the name the radio shows
-				name = "XX-" + name
-			} else if !strings.HasPrefix(strings.ToUpper(name), strings.ToUpper(country)) {
-				name = country + "-" + name
-			}
-		}
-		out = append(out, mode.Reflector{ID: id, Name: name, Description: clean(string(e.Description), 60),
-			Country: country, Host: host, Port: p})
-	}
-	return map[mode.Kind][]mode.Reflector{k: out}, nil
-}
-
-// parseFCS reads "FCS00106;USA;FCS001 - USA;;;". The server follows from the ID.
-func parseFCS(b []byte) (map[mode.Kind][]mode.Reflector, error) {
-	var out []mode.Reflector
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	for sc.Scan() {
-		f := strings.Split(sc.Text(), ";")
-		if len(f) < 2 {
-			continue
-		}
-		id := strings.ToUpper(strings.TrimSpace(f[0]))
-		if len(id) != 8 || !strings.HasPrefix(id, "FCS") || !validID(id) {
-			continue
-		}
-		out = append(out, mode.Reflector{ID: id, Name: clean(f[1], 40), Host: strings.ToLower(id[:6]) + ".xreflector.net", Port: usualPort(mode.KindFCS)})
-	}
-	if len(out) == 0 {
-		return nil, errors.New("no rooms in it")
-	}
-	return map[mode.Kind][]mode.Reflector{mode.KindFCS: out}, sc.Err()
+	return doc.Kinds[k]
 }
 
 func dstarKind(id string) (mode.Kind, bool) {
@@ -177,51 +145,24 @@ func dstarKind(id string) (mode.Kind, bool) {
 	return "", false
 }
 
-// parseXLX reads "DCS001<TAB>192.0.2.1". Every XLX reflector is listed under a
-// DCS, an XRF and a REF name. The REF ones are left out: those numbers belong
-// to other reflectors.
-func parseXLX(b []byte) (map[mode.Kind][]mode.Reflector, error) {
-	out := map[mode.Kind][]mode.Reflector{}
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) < 2 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		id := strings.ToUpper(f[0])
-		k, ok := dstarKind(id)
-		if !ok || k == mode.KindREF || !validHost(f[1]) {
-			continue
-		}
-		out[k] = append(out[k], mode.Reflector{ID: id, Name: id, Host: f[1], Port: usualPort(k)})
-		if k == mode.KindDCS {
-			x := "XLX" + id[3:]
-			out[mode.KindXLX] = append(out[mode.KindXLX], mode.Reflector{ID: x, Name: x, Host: f[1], Port: usualPort(mode.KindXLX)})
-		}
-	}
-	if len(out) == 0 {
-		return nil, errors.New("no reflectors in it")
-	}
-	return out, sc.Err()
-}
-
-// parseDStarJSON reads the host list of G4KLX's DStarGateway.
-func parseDStarJSON(b []byte) (map[mode.Kind][]mode.Reflector, error) {
+// dstarLists returns the built-in D-Star reflectors: REF, XRF and DCS from the host
+// list of DStarGateway, XLX as the console has it.
+func dstarLists() map[mode.Kind][]mode.Reflector {
+	out := map[mode.Kind][]mode.Reflector{mode.KindXLX: builtinList(mode.KindXLX)}
 	var doc struct {
 		Reflectors []struct {
 			Name string `json:"name"`
 			IPv4 string `json:"ipv4"`
 		} `json:"reflectors"`
 	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		return nil, err
+	if readBuiltin("DStar_Hosts", &doc) != nil {
+		return out
 	}
-	out := map[mode.Kind][]mode.Reflector{}
 	for _, e := range doc.Reflectors {
 		id := strings.ToUpper(e.Name)
 		if k, ok := dstarKind(id); ok && validHost(e.IPv4) {
 			out[k] = append(out[k], mode.Reflector{ID: id, Name: id, Host: e.IPv4, Port: usualPort(k)})
 		}
 	}
-	return out, nil
+	return out
 }

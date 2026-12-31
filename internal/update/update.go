@@ -251,9 +251,9 @@ func (m *Manager) Check(ctx context.Context) error {
 	return err
 }
 
-// reason explains a failed connection without the server's address, which remote
+// Reason explains a failed connection without the server's address, which remote
 // consoles must not learn.
-func reason(err error, server string) string {
+func Reason(err error, server string) string {
 	var dns *net.DNSError
 	var op *net.OpError
 	var cert *tls.CertificateVerificationError
@@ -306,7 +306,7 @@ func (m *Manager) ask(ctx context.Context, server string) (s release.Signed, _ *
 	defer cancel()
 	res, err := m.get(ctx, server+"/updates/latest.json")
 	if err != nil {
-		return s, nil, fmt.Errorf("the update server cannot be reached: %s", reason(err, server))
+		return s, nil, fmt.Errorf("the update server cannot be reached: %s", Reason(err, server))
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
@@ -318,7 +318,7 @@ func (m *Manager) ask(ctx context.Context, server string) (s release.Signed, _ *
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
 	if err != nil {
-		return s, nil, fmt.Errorf("the update server cannot be reached: %s", reason(err, server))
+		return s, nil, fmt.Errorf("the update server cannot be reached: %s", Reason(err, server))
 	}
 	if len(b) > maxResponse || json.Unmarshal(b, &s) != nil {
 		return s, nil, errors.New("the update server sent something else than a release")
@@ -466,7 +466,7 @@ func (m *Manager) download(ctx context.Context, s release.Signed, man release.Ma
 	server := m.Settings().Address()
 	res, err := m.get(ctx, server+"/updates/"+man.Version+"/monsdvm-"+release.Arch+".gz")
 	if err != nil {
-		return fmt.Errorf("the download failed: %s", reason(err, server))
+		return fmt.Errorf("the download failed: %s", Reason(err, server))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -499,7 +499,7 @@ func (p *progress) Read(b []byte) (int, error) {
 		p.m.set("downloading", pct)
 	}
 	if err != nil && err != io.EOF {
-		err = errors.New(reason(err, p.server))
+		err = errors.New(Reason(err, p.server))
 	}
 	return n, err
 }

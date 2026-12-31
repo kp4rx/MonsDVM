@@ -146,8 +146,7 @@ func (e *Engine) Pages() []model.Page {
 	return set.calls.sentPages()
 }
 
-// Reflectors returns a list and its state. If the list is empty, or refresh is
-// set, it is downloaded first.
+// Reflectors returns a list and its state. If refresh is set, it is downloaded first.
 func (e *Engine) Reflectors(ctx context.Context, kind string, refresh bool) ([]mode.Reflector, hosts.ListStatus, error) {
 	k := mode.Kind(kind)
 	known := false
@@ -162,6 +161,21 @@ func (e *Engine) Reflectors(ctx context.Context, kind string, refresh bool) ([]m
 		err = e.hosts.Refresh(ctx, k)
 	}
 	return e.hosts.List(k), e.hosts.Status(k), err
+}
+
+// Lists returns the state of all lists of reflectors and servers that are in use.
+func (e *Engine) Lists() []hosts.ListStatus {
+	out := []hosts.ListStatus{}
+	for _, k := range hosts.Wanted(e.Config()) {
+		out = append(out, e.hosts.Status(k))
+	}
+	return out
+}
+
+// RefreshLists asks the console for all lists in use.
+func (e *Engine) RefreshLists(ctx context.Context) ([]hosts.ListStatus, error) {
+	err := e.hosts.Refresh(ctx, hosts.Wanted(e.Config())...)
+	return e.Lists(), err
 }
 
 // modeFile returns the path of a data file next to the DMR ID list.
@@ -181,7 +195,7 @@ func callCard(cfg *config.Config) uint8 {
 }
 
 // linkDefaults links the modes whose reflector could not be found at the start,
-// because its list had not been downloaded yet.
+// because it is not in the built-in list and the first download had not ended yet.
 func (e *Engine) linkDefaults(k mode.Kind) {
 	e.mu.RLock()
 	set, md := e.modes, e.cfg.Modes
