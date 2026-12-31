@@ -58,6 +58,7 @@ type System interface {
 	WiFi(iface string) wifi.Control
 	Flash(ctx context.Context, image []byte, o flasher.Options) (*flasher.Result, error)
 	Power(action string) error
+	SetHostname(name string) error
 }
 
 // Engine coordinates the MMDVM modem, DMR RF controller, multi-network DMR

@@ -27,7 +27,7 @@ var group = &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
 
 // Responder answers for one name.
 type Responder struct {
-	Host    string                         // e.g. "monsdvm"
+	Host    func() string                  // e.g. "monsdvm"; asked every few seconds
 	Address func() (iface, address string) // of the hotspot; asked every few seconds
 
 	mu   sync.Mutex
@@ -62,7 +62,7 @@ func Label(host string) string {
 	return host[:min(len(host), 40)]
 }
 
-// Run answers until ctx ends. It starts again when the address changes.
+// Run answers until ctx ends. It starts again when the address or the host name changes.
 func (r *Responder) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		iface, addr := r.Address()
@@ -81,7 +81,7 @@ func (r *Responder) Run(ctx context.Context) {
 	}
 }
 
-// serve returns when the address is not addr any more.
+// serve returns when the address is not addr any more or the host name has changed.
 func (r *Responder) serve(ctx context.Context, conn *net.UDPConn, ip net.IP, addr string) {
 	defer conn.Close()
 	defer r.setName("")
@@ -90,9 +90,9 @@ func (r *Responder) serve(ctx context.Context, conn *net.UDPConn, ip net.IP, add
 			_ = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_TTL, 255)
 		})
 	}
-	name := ""
+	name, host := "", r.Host()
 	for i := 1; i <= maxName && ctx.Err() == nil; i++ {
-		try := Label(r.Host)
+		try := Label(host)
 		if i > 1 {
 			try = fmt.Sprintf("%s-%d", try, i)
 		}
@@ -111,7 +111,7 @@ func (r *Responder) serve(ctx context.Context, conn *net.UDPConn, ip net.IP, add
 	check := time.Now().Add(5 * time.Second)
 	for ctx.Err() == nil {
 		if now := time.Now(); now.After(check) {
-			if _, a := r.Address(); a != addr {
+			if _, a := r.Address(); a != addr || r.Host() != host {
 				return
 			}
 			check = now.Add(5 * time.Second)

@@ -198,6 +198,11 @@ func (c *Client) Power(action string) error {
 	return c.call(context.Background(), opPower, action, nil)
 }
 
+// SetHostname changes the name of the hotspot. It is saved with the next commit.
+func (c *Client) SetHostname(name string) error {
+	return c.call(context.Background(), opHostname, name, nil)
+}
+
 // Flash writes firmware to the modem, whose port must not be in use.
 func (c *Client) Flash(ctx context.Context, image []byte, o flasher.Options) (*flasher.Result, error) {
 	inR, inW, err := os.Pipe()

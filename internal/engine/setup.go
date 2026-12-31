@@ -4,13 +4,16 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"monsdvm/internal/config"
 	"monsdvm/internal/display"
 	"monsdvm/internal/hardware"
+	"monsdvm/internal/hostname"
 	"monsdvm/internal/mdns"
+	"monsdvm/internal/persist"
 	"monsdvm/internal/qr"
 	"monsdvm/internal/screen"
 	"monsdvm/internal/sysinfo"
@@ -28,7 +31,7 @@ var portalReadTime = 12 * time.Second
 
 func (e *Engine) initSetup() {
 	e.mdns = &mdns.Responder{
-		Host: sysinfo.Collect().Hostname,
+		Host: func() string { h, _ := os.Hostname(); return h },
 		Address: func() (string, string) {
 			if e.WiFiAPStatus().Active { // its own name server answers there
 				return "", ""
@@ -56,8 +59,9 @@ func (e *Engine) needsSetup(cfg *config.Config) bool {
 func (e *Engine) SetupStatus() web.SetupStatus {
 	cfg := e.Config()
 	st := web.SetupStatus{
-		Needed: e.needsSetup(cfg),
-		Board:  cfg.Modem.Hardware,
+		Needed:   e.needsSetup(cfg),
+		Board:    cfg.Modem.Hardware,
+		Hostname: currentHostname(),
 		Station: config.Station{
 			Callsign: cfg.General.Callsign, DMRID: cfg.General.ID, ColorCode: cfg.DMR.ColorCode,
 			RXFrequency: cfg.Info.RXFrequency, TXFrequency: cfg.Info.TXFrequency,
@@ -85,9 +89,53 @@ func (e *Engine) SaveSetup(req web.SetupRequest) error {
 	if err := req.Station.Check(cfg.General.Duplex); err != nil {
 		return refuse(http.StatusBadRequest, "%v", err)
 	}
+	if req.Hostname != "" { // saved to the SD card together with the configuration
+		if _, err := e.applyHostname(req.Hostname); err != nil {
+			return err
+		}
+	}
 	req.Station.Apply(cfg)
 	e.logf("INFO", "setup", "First setup finished; the radio starts now")
 	return e.saveConfig(cfg)
+}
+
+func currentHostname() string {
+	h, _ := os.Hostname()
+	return mdns.Label(h)
+}
+
+// SetHostname changes the name of the hotspot in the network and saves it.
+func (e *Engine) SetHostname(name string) error {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
+	changed, err := e.applyHostname(name)
+	if err != nil || !changed {
+		return err
+	}
+	return persist.Commit()
+}
+
+// applyHostname changes the name without saving it to the SD card.
+func (e *Engine) applyHostname(name string) (changed bool, err error) {
+	name, err = hostname.Clean(name)
+	if err != nil {
+		return false, refuse(http.StatusBadRequest, "%v", err)
+	}
+	if name == currentHostname() {
+		return false, nil
+	}
+	set := hostname.Set
+	if e.opts.System != nil {
+		set = e.opts.System.SetHostname
+	}
+	if e.opts.MockModem { // a test on some computer, whose name must stay
+		return false, refuse(http.StatusNotImplemented, "the name cannot be changed with the virtual modem")
+	}
+	if err := set(name); err != nil {
+		return false, err
+	}
+	e.logf("INFO", "system", "The hotspot is now called %s", name)
+	return true, nil
 }
 
 // webURL returns the address of the web interface on a host.

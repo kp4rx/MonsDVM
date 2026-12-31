@@ -418,6 +418,10 @@
       if (document.title !== title) document.title = title;
     }
     const ver = sys.version ? `MonsDVM ${sys.version}` : "MonsDVM";
+    const hostInput = $("host-name");
+    if (sys.hostname && document.activeElement !== hostInput && hostInput.value === (hostInput.dataset.now || "")) {
+      hostInput.value = hostInput.dataset.now = sys.hostname;
+    }
     $("hdr-version").textContent = sys.hostname ? `${ver} · ${sys.hostname}` : ver;
 
     const dmrCount = sys.dmr_id_count != null ? sys.dmr_id_count.toLocaleString() : "—";
@@ -2041,6 +2045,28 @@
       } catch (err) {
         showToast(`Reboot failed: ${err.message}`, "err");
       }
+    });
+
+    for (const ev of ["input", "change"]) $("host-name").addEventListener(ev, (e) => e.stopPropagation()); // has its own button
+    $("host-name").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault(); // not the form around it
+      $("host-save").click();
+    });
+    $("host-save").addEventListener("click", async (e) => {
+      const btn = e.currentTarget, input = $("host-name"), note = $("host-note");
+      btn.disabled = true;
+      note.textContent = "Saving to the SD card…";
+      try {
+        const d = await apiJSON("/api/system/hostname", { method: "POST", body: JSON.stringify({ hostname: input.value }) });
+        input.value = input.dataset.now = new URL(d.url).hostname.replace(/\.local$/, "");
+        const moved = location.hostname.endsWith(".local") && new URL(d.url).hostname !== location.hostname;
+        note.textContent = `Saved. The address is ${d.url}${moved ? "; open it and log in once more" : ""}. Your router may show the old name until the hotspot restarts.`;
+      } catch (err) {
+        note.textContent = "";
+        showToast(`Could not change the name: ${err.message}`, "err");
+      }
+      btn.disabled = false;
     });
 
     $("btn-shutdown-pi").addEventListener("click", async () => {

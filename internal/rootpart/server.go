@@ -19,6 +19,7 @@ import (
 
 	"monsdvm/internal/devfile"
 	"monsdvm/internal/flasher"
+	"monsdvm/internal/hostname"
 	"monsdvm/internal/persist"
 	"monsdvm/internal/update"
 	"monsdvm/internal/wifi"
@@ -34,6 +35,7 @@ type server struct {
 	commit  func() error
 	data    func(path string, src *os.File) error
 	power   func(action string) error
+	rename  func(hostname string) error
 	flash   func(context.Context, []byte, flasher.Options) (*flasher.Result, error)
 
 	mu       sync.Mutex
@@ -44,8 +46,9 @@ type server struct {
 func newServer(conn *net.UnixConn, updates update.Root) *server {
 	return &server{
 		conn: conn, updates: updates, commit: persist.Commit, data: persist.SaveDataFile, power: power, flash: flasher.Flash,
-		wifi:  func(iface string) wifi.Control { return wifi.NewManager(wifi.Options{Interface: iface}) },
-		radio: map[string]wifi.Control{},
+		rename: hostname.Set, // checks the name
+		wifi:   func(iface string) wifi.Control { return wifi.NewManager(wifi.Options{Interface: iface}) },
+		radio:  map[string]wifi.Control{},
 	}
 }
 
@@ -154,6 +157,12 @@ func (s *server) do(r request, files []*os.File) (res any, fd int, err error) {
 		var action string
 		if err = args(&action); err == nil {
 			err = s.power(action)
+		}
+		return nil, -1, err
+	case opHostname:
+		var name string
+		if err = args(&name); err == nil {
+			err = s.rename(name)
 		}
 		return nil, -1, err
 	case opFlash:

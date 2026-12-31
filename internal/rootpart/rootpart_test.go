@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"monsdvm/internal/flasher"
+	"monsdvm/internal/hostname"
 	"monsdvm/internal/model"
 	"monsdvm/internal/release"
 	"monsdvm/internal/wifi"
@@ -84,6 +85,9 @@ func TestRequests(t *testing.T) {
 	}
 	if err := c.Power("reboot"); err == nil || err.Error() != "power reboot" {
 		t.Errorf("power: %v", err)
+	}
+	if err := c.SetHostname("a\nb"); err == nil || err.Error() != hostname.ErrInvalid.Error() {
+		t.Errorf("hostname: %v", err)
 	}
 	if err := c.call(ctx, "shell", "id", nil); err == nil {
 		t.Error("an unknown request was accepted")

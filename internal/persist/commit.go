@@ -13,14 +13,14 @@ import (
 
 const (
 	overlayExt = ".apkovl.tar.gz"
+	// The archive always has this name. lbu names it after the host, but Alpine loads
+	// any name, and so changing the host name never touches the file.
+	overlayName = "monsdvm" + overlayExt
 	// Alpine loads *.apkovl.tar.gz* when it starts, so this name must not match.
 	partName = "monsdvm-commit.tmp"
 )
 
-var (
-	lbuConf    = "/etc/lbu/lbu.conf"
-	hostnameFn = os.Hostname
-)
+var lbuConf = "/etc/lbu/lbu.conf"
 
 // commit saves the files in RAM to the SD card, as "lbu commit -d" does. That one
 // deletes the old archive before it packs the new one for 10 to 30 seconds, and a
@@ -32,8 +32,7 @@ func commit(mountPoint string) error {
 		guard = func(pack func() error) error { return pack() }
 	}
 	dir, ok := overlayDir(mountPoint)
-	host, err := hostnameFn()
-	if !ok || err != nil || host == "" {
+	if !ok {
 		return guard(lbuCommit)
 	}
 	ram, err := os.MkdirTemp("", "monsdvm-commit")
@@ -41,7 +40,7 @@ func commit(mountPoint string) error {
 		return err
 	}
 	defer os.RemoveAll(ram)
-	packed, name := filepath.Join(ram, host+overlayExt), filepath.Join(dir, host+overlayExt)
+	packed, name := filepath.Join(ram, overlayName), filepath.Join(dir, overlayName)
 
 	done := false
 	err = guard(func() error {
@@ -63,6 +62,9 @@ func commit(mountPoint string) error {
 	if err := copySynced(part, packed); err != nil {
 		return err
 	}
+	if err := adoptArchive(dir, name); err != nil {
+		return err
+	}
 	if err := os.Rename(part, name); err != nil {
 		return err
 	}
@@ -82,6 +84,23 @@ func commit(mountPoint string) error {
 		}
 	}
 	return err
+}
+
+// adoptArchive gives an archive that lbu named after the host the fixed name. Doing this
+// before the new one takes its place means that the card has exactly one archive at any
+// moment: with two, Alpine would start without any settings after a power cut.
+func adoptArchive(dir, name string) error {
+	if _, err := os.Lstat(name); err == nil {
+		return nil
+	}
+	old, _ := filepath.Glob(filepath.Join(dir, "*"+overlayExt))
+	if len(old) != 1 {
+		return nil
+	}
+	if err := os.Rename(old[0], name); err != nil {
+		return err
+	}
+	return syncDir(dir)
 }
 
 func lbuCommit() error { return run("lbu", "commit", "-d") }

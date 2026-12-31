@@ -31,6 +31,13 @@ func (m *setupBackend) SaveSetup(req SetupRequest) error {
 	return nil
 }
 
+func (m *setupBackend) SetHostname(name string) error {
+	if name != "shack" {
+		return &StatusError{Status: http.StatusBadRequest, Msg: "bad name"}
+	}
+	return nil
+}
+
 func newSetupBackend() *setupBackend {
 	return &setupBackend{needed: true, mockAPBackend: &mockAPBackend{
 		fullMockBackend: newFullMockBackend(),
@@ -147,5 +154,19 @@ func TestPortalOnItsOwnPort(t *testing.T) {
 	if c, err := net.Dial("tcp", "127.0.0.1:"+portalPort); err == nil {
 		c.Close()
 		t.Error("the portal's port stays open")
+	}
+}
+
+func TestHostname(t *testing.T) {
+	mb := newSetupBackend()
+	s := NewServer(mb, ":8080")
+	for _, c := range []struct {
+		h    http.Handler
+		name string
+		want int
+	}{{s.Handler(), "shack", 401}, {s.RemoteHandler(), "shack", 403}, {authed(s), "a b", 400}, {authed(s), "shack", 200}} {
+		if rec := call(c.h, http.MethodPost, "/api/system/hostname", `{"hostname":"`+c.name+`"}`); rec.Code != c.want {
+			t.Errorf("%q: %d %s, want %d", c.name, rec.Code, rec.Body, c.want)
+		}
 	}
 }

@@ -217,3 +217,26 @@ func TestWebURL(t *testing.T) {
 		}
 	}
 }
+
+type renamer struct {
+	System
+	names []string
+}
+
+func (r *renamer) SetHostname(name string) error { r.names = append(r.names, name); return nil }
+
+func TestHostname(t *testing.T) {
+	sys := &renamer{}
+	e := New(config.FirstSetup(), Options{System: sys, ConfigPath: filepath.Join(t.TempDir(), "monsdvm.json")})
+	for _, bad := range []string{"", "a b", "a\nb", "-x"} {
+		if err := e.SetHostname(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if err := e.SetHostname(e.SetupStatus().Hostname); err != nil || len(sys.names) != 0 {
+		t.Errorf("the same name: %v, %v", err, sys.names)
+	}
+	if err := e.SetHostname("Test-Shack"); err != nil || len(sys.names) != 1 || sys.names[0] != "test-shack" {
+		t.Errorf("%v, %v", err, sys.names)
+	}
+}

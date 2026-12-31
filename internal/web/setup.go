@@ -11,14 +11,16 @@ import (
 
 // SetupStatus is what the page of the first setup needs.
 type SetupStatus struct {
-	Needed  bool           `json:"needed"` // the radio stays off until this is false
-	Board   string         `json:"board"`
-	Station config.Station `json:"station"`
+	Needed   bool           `json:"needed"` // the radio stays off until this is false
+	Board    string         `json:"board"`
+	Hostname string         `json:"hostname"`
+	Station  config.Station `json:"station"`
 }
 
 // SetupRequest has the answers of the first setup.
 type SetupRequest struct {
-	Board string `json:"board"` // of the hardware presets
+	Board    string `json:"board"`    // of the hardware presets
+	Hostname string `json:"hostname"` // "" keeps it
 	config.Station
 }
 
@@ -26,12 +28,14 @@ type SetupRequest struct {
 type SetupBackend interface {
 	SetupStatus() SetupStatus
 	SaveSetup(SetupRequest) error
+	SetHostname(string) error
 }
 
 func (s *Server) registerSetupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /setup", s.handleSetupPage)
 	mux.HandleFunc("GET /api/setup", s.handleSetupStatus)
 	mux.HandleFunc("POST /api/setup", s.handleSetupSave)
+	mux.HandleFunc("POST /api/system/hostname", s.handleHostname)
 }
 
 func (s *Server) setupNeeded() bool {
@@ -104,7 +108,29 @@ func (s *Server) handleSetupSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errorStatus(err), err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "url": s.localURL()})
+}
+
+func (s *Server) handleHostname(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.backend.(SetupBackend)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "the name cannot be changed")
+		return
+	}
+	var req struct {
+		Hostname string `json:"hostname"`
+	}
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	if err := b.SetHostname(req.Hostname); err != nil {
+		writeError(w, errorStatus(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "url": s.localURL()})
 }
 
 // portalPort is where phones look for a captive portal; they know no other.

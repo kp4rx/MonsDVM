@@ -2,7 +2,7 @@
 //
 //   - The root part starts first and stays small. It does only what needs root rights:
 //     open device files, save to the SD card, change the Wi-Fi, flash the modem,
-//     install signed updates, turn the Pi off.
+//     install signed updates, change the host name, turn the Pi off.
 //   - The worker is everything else: radio, networks, web interface, displays. It runs
 //     as the user UID, may additionally use ports below 1024 and nothing more.
 //
@@ -43,14 +43,15 @@ const (
 
 // The jobs of the root part. This is the complete list.
 const (
-	opDevice  = "device"  // open a serial port, I2C bus or graphics device
-	opCommit  = "commit"  // save the files in RAM to the SD card
-	opData    = "data"    // replace a list on the SD card
-	opPower   = "power"   // reboot or shutdown
-	opFlash   = "flash"   // write modem firmware
-	opWiFi    = "wifi"    // methods of wifi.Control
-	opUpdate  = "update"  // methods of update.Root
-	opRestart = "restart" // end the worker and start the program that is in place now
+	opDevice   = "device"   // open a serial port, I2C bus or graphics device
+	opCommit   = "commit"   // save the files in RAM to the SD card
+	opData     = "data"     // replace a list on the SD card
+	opPower    = "power"    // reboot or shutdown
+	opFlash    = "flash"    // write modem firmware
+	opWiFi     = "wifi"     // methods of wifi.Control
+	opUpdate   = "update"   // methods of update.Root
+	opHostname = "hostname" // change the name of the hotspot, see internal/hostname
+	opRestart  = "restart"  // end the worker and start the program that is in place now
 )
 
 type request struct {

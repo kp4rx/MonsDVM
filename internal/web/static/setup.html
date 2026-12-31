@@ -54,6 +54,9 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
       <label for="id">DMR ID</label>
       <input id="id" required inputmode="numeric" pattern="[0-9]{6,9}" maxlength="9" autocomplete="off" aria-describedby="id-hint">
       <p class="hint" id="id-hint">7 digits. You get one for free at radioid.net. For a second hotspot, add two digits, such as 01.</p>
+      <label for="host">Hotspot name</label>
+      <input id="host" required maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Letters, digits and hyphens" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="host-hint">
+      <p class="hint" id="host-hint"></p>
     </div>
     <div class="card">
       <h2><span class="num">2</span>Radio board</h2>
@@ -86,7 +89,8 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
   <div class="card" id="done" tabindex="-1" hidden>
     <h1>Your hotspot is ready</h1>
     <p>The radio starts now. Next, connect it to a DMR network such as BrandMeister. You need the hotspot password of your account there.</p>
-    <a class="btn" href="/dashboard#settings/modes">Choose networks</a>
+    <p class="msg ok" id="moved" hidden></p>
+    <a class="btn" id="networks" href="/dashboard#settings/modes">Choose networks</a>
     <p class="hint" style="margin-top:14px">Transmissions break up? Settings → Radio can calibrate the hotspot with your radio.</p>
   </div>
 </div>
@@ -104,6 +108,12 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
   }
   const mhz = (hz) => (hz ? (hz / 1e6).toFixed(4) : "");
   const hz = (s) => { const v = Number(s.trim().replace(",", ".")); return v > 0 && v < 4000 ? Math.round(v * 1e6) : 0; };
+
+  function hostChanged() {
+    const name = $("host").value.trim().toLowerCase();
+    $("host-hint").textContent = "Its name in your network: letters, digits and hyphens." +
+      (name && $("host").validity.valid ? " Its address is then http://" + name + ".local" + (location.port ? ":" + location.port : "") + "." : "");
+  }
 
   function boardChanged() {
     const duplex = Boolean(boards.get($("board").value)?.duplex);
@@ -135,6 +145,7 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
   $("board").add(new Option("Choose your board", ""));
   $("board").addEventListener("change", boardChanged);
   $("detect").addEventListener("click", detect);
+  $("host").addEventListener("input", hostChanged);
 
   (async function () {
     try {
@@ -152,6 +163,8 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
       const s = st.station;
       $("call").value = s.callsign || "";
       $("id").value = s.dmr_id || "";
+      $("host").value = st.hostname || "";
+      hostChanged();
       $("rx").value = mhz(s.rx_frequency);
       $("tx").value = mhz(s.tx_frequency);
       $("cc").value = String(s.color_code ?? 1);
@@ -170,14 +183,19 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
     $("go").disabled = true;
     $("go").textContent = "Saving…";
     try {
-      await api("/api/setup", {
+      const d = await api("/api/setup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          callsign: $("call").value, dmr_id: Number($("id").value), board: $("board").value,
+          hostname: $("host").value, callsign: $("call").value, dmr_id: Number($("id").value), board: $("board").value,
           rx_frequency: hz($("rx").value), tx_frequency: hz($(duplex ? "tx" : "rx").value), color_code: Number($("cc").value),
         }),
       });
+      if (location.hostname.endsWith(".local") && d.url && new URL(d.url).hostname !== location.hostname) {
+        $("networks").href = d.url + "/dashboard#settings/modes"; // the old name ends
+        $("moved").textContent = "The address is now " + d.url + ". You log in there once more.";
+        $("moved").hidden = false;
+      }
       $("form").hidden = true;
       $("done").hidden = false;
       $("done").focus();

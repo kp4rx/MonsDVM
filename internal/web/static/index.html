@@ -851,6 +851,22 @@
             </div>
           </fieldset>
 
+          <fieldset class="card cfg-section" data-sec="general" id="host-card">
+            <legend>Hotspot name</legend>
+            <p class="card-sub cfg-intro">Its name in your network. The radio keeps running when you change it.</p>
+            <div class="form-grid">
+              <label class="field">
+                <span>Name</span>
+                <input type="text" id="host-name" class="mono" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+                <small class="hint">Letters, digits and hyphens. The address is this name with .local.</small>
+              </label>
+            </div>
+            <div class="cfg-action">
+              <p class="card-sub" id="host-note" role="status"></p>
+              <button type="button" class="btn btn-secondary" id="host-save">Change the name</button>
+            </div>
+          </fieldset>
+
           <fieldset class="card cfg-section" data-sec="general">
             <legend>System</legend>
             <div class="form-grid">

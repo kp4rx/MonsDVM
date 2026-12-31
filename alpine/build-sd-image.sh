@@ -86,7 +86,7 @@ if [[ -n "${DMRIDS_FILE}" && -f "${DMRIDS_FILE}" ]]; then
   cp "${DMRIDS_FILE}" "${OUT_DIR}/monsdvm/DMRIds.dat"
 fi
 
-echo "[4/5] Building diskless read-only Alpine overlay (${OUT_DIR}/${HOSTNAME}.apkovl.tar.gz)..."
+echo "[4/5] Building diskless read-only Alpine overlay (${OUT_DIR}/monsdvm.apkovl.tar.gz)..."
 STAGE="$(mktemp -d)"
 chmod 0755 "${STAGE}"
 trap 'rm -rf "${STAGE}"' EXIT
@@ -329,8 +329,8 @@ done
 
 # Pack apkovl cleanly (COPYFILE_DISABLE=1 avoids macOS ._ AppleDouble metadata files!)
 # and leave out the name and the extended attributes of whoever builds the image.
-COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "${OUT_DIR}/${HOSTNAME}.apkovl.tar.gz" -C "${STAGE}" .
-ls -lh "${OUT_DIR}/${HOSTNAME}.apkovl.tar.gz"
+COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "${OUT_DIR}/monsdvm.apkovl.tar.gz" -C "${STAGE}" .
+ls -lh "${OUT_DIR}/monsdvm.apkovl.tar.gz"
 
 if [[ -n "${PERSONAL}" ]]; then
   echo "This is a PERSONAL image with your settings. Do not give it to anyone."
