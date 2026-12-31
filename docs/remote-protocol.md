@@ -215,6 +215,7 @@ Public, without login, GET and HEAD. The console stores nothing about who asks.
   `{"product":"monsdvm","version":"0.9.1","arch":"linux-armv6","date":"2026-12-31","notes":"…","size":10682530,"sha256":"<hex>","gz_size":4436329}`;
   size and checksum are those of the unpacked program. The signature is over `monsdvm release v1\0` + manifest.
 - `/updates/<version>/monsdvm-linux-armv6.gz` → the program, packed with gzip, as `application/octet-stream` without `Content-Encoding`.
+  A version number is never used again for another program, because caches keep this file.
 
 Hotspots know the address from their build (`config.DefaultUpdateServer`, e.g. `https://console.kp4rx.com`) or `update.server`
 in their settings; https only, plain http only for the computer itself (tests). They ask 2 to 10 minutes after the start and
@@ -238,6 +239,8 @@ Hotspots that are away or not paired find out by themselves.
 - `supported` is false, with the reason in `error`, if this program cannot update itself.
 - `state`: `idle`, `checking`, `waiting` (for the end of a call), `downloading`, `installing`, `restarting`. `progress` is 0 to
   100 while downloading. `error` is the last failure, empty after a success. `checked_at` is 0 if never.
+  `waiting` can come again after the download. After the restart the new version is on trial for one to five minutes: `state` is
+  `installing`, `version` is already the new one, and `last` tells the result when it ends.
 - `available`, `last` and `next_install` are missing if there is none. Times are Unix seconds.
 
 `POST /api/update/check` → 200 and the same answer once the check is done (at most 30 seconds); 502 `{"error": "…"}` if the
