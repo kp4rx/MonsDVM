@@ -169,6 +169,20 @@ func unlockCard(st Status) (lock func(), err error) {
 	}, nil
 }
 
+// OnCard runs fn while the SD card is writable, without saving the configuration.
+func OnCard(fn func() error) error {
+	persistMu.Lock()
+	defer persistMu.Unlock()
+	if st := Detect(); st.Mode == ModeAlpineDisklessRO {
+		lock, err := unlockCard(st)
+		if err != nil {
+			return err
+		}
+		defer lock()
+	}
+	return fn()
+}
+
 // Commit explicitly persists pending RAM config changes to the SD card on
 // Alpine diskless mode, unlocking the SD partition only for the duration of
 // the commit and immediately relocking it read-only.
