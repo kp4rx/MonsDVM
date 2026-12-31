@@ -111,7 +111,8 @@ type rig struct {
 	root   *fakeRoot
 	server *server
 	cfg    config.UpdateConfig
-	busy   atomic.Bool
+	busy   atomic.Bool   // somebody talks on a radio
+	net    atomic.Bool   // or on a network
 	mu     sync.Mutex    // cfg and jump
 	jump   time.Duration // of the clock
 }
@@ -123,7 +124,7 @@ func newRig(t *testing.T) *rig {
 	r.cfg = config.UpdateConfig{Check: true, Day: "daily", Time: "04:00", TimeZone: "UTC", Server: "https://console.example"}
 	r.Manager = &Manager{
 		Root: r.root, Version: "0.9", Settings: func() (c config.UpdateConfig) { r.set(func() { c = r.cfg }); return c },
-		Idle: func() bool { return !r.busy.Load() }, Connected: func() bool { return true },
+		Idle: func(network bool) bool { return !r.busy.Load() && !(network && r.net.Load()) }, Connected: func() bool { return true },
 		Hold: func() error { r.root.note("hold"); return nil }, Release: func() { r.root.note("release") },
 		Logf: func(l, f string, a ...any) { t.Logf(l+" "+f, a...) }, Transport: r.server,
 		Now: func() (n time.Time) { r.set(func() { n = time.Now().Add(r.jump).Round(0) }); return n },
@@ -304,6 +305,22 @@ func TestWaitsForTheEndOfACall(t *testing.T) {
 		if st := r.Status(); st.State != "idle" || !strings.Contains(st.Error, "in use") {
 			t.Errorf("%+v", st)
 		}
+	})
+}
+
+// A busy talkgroup is never quiet; that must not prevent updates.
+func TestInstallWithBusyNetwork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.net.Store(true)
+		r.busy.Store(true)
+		r.Check(t.Context())
+		r.Install("0.9.1")
+		pass(manualQuiet + 10*time.Second)
+		r.want(t, "") // the radio still counts
+		r.busy.Store(false)
+		pass(20 * time.Second)
+		r.want(t, "unpack, hold, replace true, restart")
 	})
 }
 

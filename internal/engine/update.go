@@ -22,7 +22,7 @@ func (e *Engine) initUpdates() {
 			defer e.mu.RUnlock()
 			return e.cfg.Update
 		},
-		Idle:      func() bool { return !e.portBusy() && !e.callActive() },
+		Idle:      func(network bool) bool { return !e.portBusy() && !e.callActive(network) },
 		Connected: e.modemConnected,
 		Hold: func() error {
 			if e.holdPort() != nil {
@@ -82,7 +82,8 @@ func (e *Engine) modemConnected() bool {
 	return m != nil && m.Status().Connected
 }
 
-func (e *Engine) callActive() bool {
+// callActive reports a call from a radio here or, if network is set, any call.
+func (e *Engine) callActive(network bool) bool {
 	e.mu.RLock()
 	ctrl, modes := e.dmrCtrl, e.modes
 	e.mu.RUnlock()
@@ -93,7 +94,12 @@ func (e *Engine) callActive() bool {
 	if modes != nil {
 		modes.calls.apply(&slots, nil)
 	}
-	return slots[0].Active || slots[1].Active
+	for _, s := range slots {
+		if s.Active && (network || s.Direction == model.DirRF) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) UpdateStatus() model.UpdateStatus { return e.updates.Status() }

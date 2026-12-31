@@ -28,12 +28,16 @@ import (
 )
 
 const (
-	checkEvery  = 6 * time.Hour
-	checkRetry  = 30 * time.Minute
-	checkLimit  = 30 * time.Second
-	stallLimit  = 2 * time.Minute // without any data
-	manualWait  = 5 * time.Minute // for the end of a call
-	autoWait    = 2 * time.Hour
+	checkEvery = 6 * time.Hour
+	checkRetry = 30 * time.Minute
+	checkLimit = 30 * time.Second
+	stallLimit = 2 * time.Minute // without any data
+	manualWait = 5 * time.Minute // for the end of a call
+	autoWait   = 2 * time.Hour
+	// For this long, calls from the networks count too. A busy talkgroup is never
+	// quiet, so after that only somebody on a radio here is waited for.
+	manualQuiet = time.Minute
+	autoQuiet   = 15 * time.Minute
 	proveFor    = time.Minute // of healthy running
 	proveLimit  = 5 * time.Minute
 	maxResponse = 2 * release.MaxManifest
@@ -56,8 +60,9 @@ type Manager struct {
 	Root     Root // nil if this program cannot update itself
 	Version  string
 	Settings func() config.UpdateConfig
-	// Idle reports whether nobody is talking and the modem is not needed otherwise.
-	Idle func() bool
+	// Idle reports whether the modem is not needed: nobody talks on a radio and, if
+	// network is set, nobody on a network either.
+	Idle func(network bool) bool
 	// Connected reports whether the modem works.
 	Connected func() bool
 	// Healthy tells what does not work, nil if everything does.
@@ -364,12 +369,12 @@ func (m *Manager) install(version string, auto bool, run func(func())) error {
 }
 
 func (m *Manager) work(ctx context.Context, s release.Signed, man release.Manifest, auto bool) error {
-	limit := manualWait
+	limit, polite := manualWait, manualQuiet
 	if auto {
-		limit = autoWait
+		limit, polite = autoWait, autoQuiet
 	}
-	until := time.Now().Add(limit)
-	if err := m.waitIdle(ctx, until, auto); err != nil {
+	until, quietUntil := time.Now().Add(limit), time.Now().Add(polite)
+	if err := m.waitIdle(ctx, until, quietUntil, auto); err != nil {
 		return err
 	}
 	m.set("downloading", 0)
@@ -379,7 +384,7 @@ func (m *Manager) work(ctx context.Context, s release.Signed, man release.Manife
 	}
 	// Somebody may be talking by now.
 	m.set("waiting", 100)
-	if err := m.waitIdle(ctx, until, auto); err != nil {
+	if err := m.waitIdle(ctx, until, quietUntil, auto); err != nil {
 		m.Root.Discard()
 		return err
 	}
@@ -400,7 +405,7 @@ func (m *Manager) work(ctx context.Context, s release.Signed, man release.Manife
 }
 
 // waitIdle returns when there was no call for a moment.
-func (m *Manager) waitIdle(ctx context.Context, until time.Time, auto bool) error {
+func (m *Manager) waitIdle(ctx context.Context, until, quietUntil time.Time, auto bool) error {
 	var since time.Time
 	for {
 		if c := m.Settings(); auto && !(c.Auto && c.Check) {
@@ -408,7 +413,7 @@ func (m *Manager) waitIdle(ctx context.Context, until time.Time, auto bool) erro
 		}
 		now := time.Now()
 		switch {
-		case !m.Idle():
+		case !m.Idle(now.Before(quietUntil)):
 			since = time.Time{}
 		case since.IsZero():
 			since = now

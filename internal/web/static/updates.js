@@ -3,7 +3,7 @@
 window.MonsUpdates = (() => {
   const $ = (id) => document.getElementById(id);
   const WORK = {
-    waiting: "waiting until nobody is talking",
+    waiting: "waiting for a quiet moment",
     downloading: "downloading",
     installing: "installing",
     restarting: "restarting",
@@ -215,7 +215,7 @@ window.MonsUpdates = (() => {
     if (lost) return `The hotspot restarts to install ${job.to}. This page connects again by itself.`;
     if (trial()) return `Version ${job.to} is running. The hotspot tests it for a minute or more and goes back to the old version if it does not work.`;
     switch (up.state) {
-      case "waiting": return `Update to ${job.to}: waiting until nobody is talking…`;
+      case "waiting": return `Update to ${job.to}: waiting for a quiet moment…`;
       case "downloading": return `Downloading ${job.to}: ${up.progress} %`;
       case "installing": return `Installing ${job.to}. Do not unplug the hotspot.`;
       case "restarting": return `The hotspot restarts with ${job.to}. This page connects again by itself.`;
@@ -258,7 +258,7 @@ window.MonsUpdates = (() => {
       const style = { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" };
       let words;
       try { words = at.toLocaleString([], { ...style, timeZone: s.time_zone }); } catch (_) { words = `${at.toLocaleString([], style)}, time of this browser`; }
-      text = `Next time: ${words} (${s.time_zone.replaceAll("_", " ")}). If there is a newer version then, it is installed once nobody is talking.`;
+      text = `Next time: ${words} (${s.time_zone.replaceAll("_", " ")}). If there is a newer version then, it is installed in a quiet moment.`;
     } else if (s.auto) {
       text = "The next time is not known yet.";
     }
@@ -321,7 +321,7 @@ window.MonsUpdates = (() => {
     const { version } = up.available;
     const ok = await app.confirm({
       title: `Update to ${version}?`,
-      message: "The hotspot waits for the end of a running call. Then it restarts and is off the air for about half a minute. All settings are kept. Do not unplug it during the update.",
+      message: "The hotspot waits a little for a quiet moment. Then it restarts and is off the air for about half a minute. All settings are kept. Do not unplug it during the update.",
       confirmLabel: "Update now",
       danger: false,
     });

@@ -237,7 +237,7 @@ Hotspots that are away or not paired find out by themselves.
 ```
 
 - `supported` is false, with the reason in `error`, if this program cannot update itself.
-- `state`: `idle`, `checking`, `waiting` (for the end of a call), `downloading`, `installing`, `restarting`. `progress` is 0 to
+- `state`: `idle`, `checking`, `waiting` (for a moment without calls, for a limited time), `downloading`, `installing`, `restarting`. `progress` is 0 to
   100 while downloading. `error` is the last failure, empty after a success. `checked_at` is 0 if never.
   `waiting` can come again after the download. After the restart the new version is on trial for one to five minutes: `state` is
   `installing`, `version` is already the new one, and `last` tells the result when it ends.

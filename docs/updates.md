@@ -8,11 +8,12 @@ dashboard, or let the hotspot do that at a time you choose.
 **System → Updates** shows the running version, a newer one if there is one, and what is new in it.
 
 - **Look for updates**: on by default. The hotspot asks 2 to 10 minutes after its start, then about every 6 hours.
-- **Install**: waits until nobody has talked for a few seconds (at most 5 minutes), downloads about 5 MB and restarts
+- **Install**: waits up to a minute for a moment without calls. If the networks are never quiet, it then waits only for
+  people who transmit on a radio at the hotspot (at most 5 minutes in all). It downloads about 5 MB and restarts
   MonsDVM. The radio is off for about half a minute. The Pi itself does not restart.
 - **Install automatically**: off by default. At the day and time you choose, the hotspot looks for a new version and
-  installs it. If somebody is talking, it waits up to 2 hours, otherwise until the next chosen time. If the hotspot is off
-  at that time, nothing is made up for.
+  installs it. It waits up to 15 minutes for a moment without calls, then only for people on a radio at the hotspot, at most
+  2 hours in all. After that it tries again at the next chosen time. If the hotspot is off at that time, nothing is made up for.
 
 The settings belong to the hotspot, not to a profile. Changing them does not interrupt the radio.
 
