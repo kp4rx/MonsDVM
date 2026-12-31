@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -60,9 +61,10 @@ func newSystem(t *testing.T, dir, version string) *System {
 	t.Cleanup(func() { persist.GuardCommit = nil })
 	return &System{
 		version: version, program: filepath.Join(dir, "monsdvm"), state: filepath.Join(dir, "state"), result: filepath.Join(dir, "etc", "update.json"),
-		args: []string{"monsdvm", "-config", "x"},
-		exec: func(p string, _, _ []string) error { panic(execed{p}) },
-		exit: func(int) { panic("exit") },
+		offer: filepath.Join(dir, "etc", "update-offer.json"),
+		args:  []string{"monsdvm", "-config", "x"},
+		exec:  func(p string, _, _ []string) error { panic(execed{p}) },
+		exit:  func(int) { panic("exit") },
 	}
 }
 
@@ -307,5 +309,67 @@ func TestVersionInstalledByHandEndsTheTrial(t *testing.T) {
 	s, again := boot(t, dir)
 	if trial, _ := s.OnTrial(); again || trial || s.Last() != nil || files(t, dir) != "monsdvm" {
 		t.Errorf("trial %v, last %+v, files %s", trial, s.Last(), files(t, dir))
+	}
+}
+
+func TestSavedOffer(t *testing.T) {
+	dir := t.TempDir()
+	key := newKey(t)
+	s := newSystem(t, dir, "0.9")
+	good, _ := pack(t, key, "0.9.1", program("0.9.1"), nil)
+	old, _ := pack(t, key, "0.9", program("0.9"), nil)
+	forged := good
+	forged.Signature = make([]byte, len(good.Signature))
+	for name, r := range map[string]release.Signed{"old": old, "forged": forged} {
+		if s.SaveOffer(&r) == nil || s.Offer() != nil {
+			t.Errorf("%s: saved", name)
+		}
+	}
+	if err := s.SaveOffer(&good); err != nil || s.Offer() == nil {
+		t.Fatalf("not saved: %v", err)
+	}
+	// The same one is not written again, also after a restart.
+	before, _ := os.Stat(s.offer)
+	s = newSystem(t, dir, "0.9")
+	if err := s.SaveOffer(&good); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.Stat(s.offer); !os.SameFile(before, after) {
+		t.Error("written again")
+	}
+	if newSystem(t, dir, "0.9.1").Offer() != nil {
+		t.Error("offers the running version")
+	}
+	b, _ := json.Marshal(forged)
+	os.WriteFile(s.offer, b, 0o644)
+	if s.Offer() != nil {
+		t.Error("the signature of the saved offer is not checked")
+	}
+	if err := errors.Join(s.SaveOffer(nil), s.SaveOffer(nil)); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(s.offer); err == nil {
+		t.Error("not forgotten")
+	}
+}
+
+// Confirm removes the offer it was made from, but not a newer one.
+func TestConfirmCleansUpTheOffer(t *testing.T) {
+	for _, v := range []string{"0.9.1", "0.9.2"} {
+		dir := t.TempDir()
+		upgrade(t, dir)
+		s, _ := boot(t, dir)
+		offer, _ := pack(t, newKey(t), v, program(v), nil)
+		s.version = "0.9"
+		if err := s.SaveOffer(&offer); err != nil {
+			t.Fatal(err)
+		}
+		s.version = "0.9.1"
+		if err := s.Confirm(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(s.offer); (err == nil) != (v == "0.9.2") {
+			t.Errorf("%s: %v", v, err)
+		}
 	}
 }

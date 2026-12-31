@@ -37,13 +37,13 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
   - Wraps `stm32flash` with WPSD's GPIO 20/21 BOOT0/NRST bootloader sequence, automatic swapped-polarity fallback, gpiochip base offset auto-detection, `.bin`/`.hex` validation, safe MMDVM pause/restart, and live SSE progress streaming
 - **Read-Only SD Card & RAM-Only Logging (`internal/persist`, `alpine/`)**
   - Boots with `/media/mmcblk0p1` mounted `ro` and `/var/log` + BusyBox `syslogd -C256` strictly in RAM `tmpfs` (zero SD card wear during normal operation)
-  - Saving config, Wi-Fi networks, or favorites briefly unlocks `rw`, commits via `lbu commit -d`, syncs, and unconditionally relocks `ro`
+  - Saving config, Wi-Fi networks, or favorites briefly unlocks `rw`, packs the files with `lbu package`, replaces the old archive only when the new one is complete on the card (a power cut does not lose the settings), syncs, and unconditionally relocks `ro`
 - **Remote Management, off by default (`internal/remote`)**
   - Manage the hotspot from a remote console through an MQTT server, end to end encrypted with a pairing code. It cannot change the login, Wi-Fi or modem firmware ([`docs/remote-protocol.md`](docs/remote-protocol.md))
 - **Telemetry with opt-out (`internal/telemetry`)**
   - Callsign, version, hardware and counters; never your DMR ID, location or frequencies. The settings show exactly what is sent ([`docs/telemetry.md`](docs/telemetry.md))
 - **Software Updates (`internal/update`)**
-  - Tells you when there is a new version. Install it from the dashboard, or automatically at a day and time you choose. Releases are signed, and a version that does not work is replaced by the previous one ([`docs/updates.md`](docs/updates.md))
+  - Shows a new version when the console announces it, without asking regularly. Install it from the dashboard, or automatically at a day and time you choose. Releases are signed, and a version that does not work is replaced by the previous one ([`docs/updates.md`](docs/updates.md))
 - **WPSD Drop-in Migration**
   - Directly import your existing `/etc/mmdvmhost`, `/etc/dmrgateway`, and `/etc/bmapi.key` INI files!
 

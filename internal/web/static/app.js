@@ -3179,6 +3179,11 @@
     }, 1000);
   }
 
+  // A page that the browser keeps for the back button must not keep its connection:
+  // there are only 6 for each hotspot.
+  window.addEventListener("pagehide", () => state.sse && state.sse.close());
+  window.addEventListener("pageshow", (e) => e.persisted && connectSSE());
+
   function connectSSE() {
     if (state.sse) {
       state.sse.close();

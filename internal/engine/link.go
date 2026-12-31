@@ -36,6 +36,7 @@ func (e *Engine) initLink() {
 		},
 		Identity: e.link.device.Get,
 		Report:   e.telemetryReport,
+		Notice:   func(p []byte) { e.updates.Notice(p) },
 		Logf:     func(level, format string, args ...any) { e.logf(level, "telemetry", format, args...) },
 	}
 	e.link.remote = &remote.Service{
@@ -45,6 +46,7 @@ func (e *Engine) initLink() {
 			return e.cfg.Remote
 		},
 		Identity: e.link.device.Get,
+		Notice:   func(p []byte) { e.updates.Notice(p) },
 		Logf:     func(level, format string, args ...any) { e.logf(level, "remote", format, args...) },
 	}
 }

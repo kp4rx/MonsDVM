@@ -14,6 +14,7 @@ import (
 	"monsdvm/internal/device"
 	"monsdvm/internal/model"
 	"monsdvm/internal/mqtttest"
+	"monsdvm/internal/securelink"
 )
 
 // fill puts a marker into every string, and a recognizable number into every
@@ -157,6 +158,7 @@ type fixture struct {
 	cfg   config.TelemetryConfig
 	asked int // for the identity: nothing may be written while off
 	err   error
+	heard []string // announcements
 }
 
 func (f *fixture) set(cfg config.TelemetryConfig) {
@@ -181,7 +183,8 @@ func start(t *testing.T, cfg config.TelemetryConfig) *fixture {
 		Report: func(id string) Report {
 			return Collect(Input{ID: id, Config: config.DefaultConfig(), Counters: &Counters{}})
 		},
-		Logf: func(string, string, ...any) {},
+		Notice: func(p []byte) { f.mu.Lock(); defer f.mu.Unlock(); f.heard = append(f.heard, string(p)) },
+		Logf:   func(string, string, ...any) {},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -217,6 +220,26 @@ func TestSendAndOptOut(t *testing.T) {
 	}
 	f.set(on)
 	b.Wait(t, "on again", func() bool { return len(b.Logins()) > n })
+}
+
+// The announced version comes with every report. If the server refuses to tell it
+// or has none, the reports go on.
+func TestAnnouncements(t *testing.T) {
+	heard := func(f *fixture) int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.heard) }
+	for _, how := range []string{"retained", "refused", "none"} {
+		b := mqtttest.New(t)
+		if how != "none" {
+			b.Retain(securelink.UpdateTopic, "news")
+		}
+		if how == "refused" {
+			b.RefuseTopic(securelink.UpdateTopic)
+		}
+		f := start(t, config.TelemetryConfig{Enable: true, MQTTServer: config.MQTTServer{Server: b.Addr}})
+		b.Wait(t, how, func() bool { return len(b.Messages(topic)) >= 2 && (how != "retained" || heard(f) >= 2) })
+		if n := heard(f); how != "retained" && n != 0 || f.Status().LastError != "" {
+			t.Errorf("%s: %d announcements, %+v", how, n, f.Status())
+		}
+	}
 }
 
 func TestOffDoesNothing(t *testing.T) {

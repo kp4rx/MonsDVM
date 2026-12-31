@@ -30,8 +30,8 @@ it can read telemetry and logins, but not remote management, which is encrypted 
 
 | Role | Username | Password | Client ID | May publish | May subscribe |
 |---|---|---|---|---|---|
-| hotspot | device ID | see above | `<id>-t` telemetry, `<id>-r` remote | `t/<id>/state`, `r/<id>/rsp`, `r/<id>/status` | `r/<id>/req` |
-| console | `console:<name>` | set by the server's administrator | anything starting with `c-` | `r/<any id>/req` | `r/<exact id>/rsp`, `r/<exact id>/status` |
+| hotspot | device ID | see above | `<id>-t` telemetry, `<id>-r` remote | `t/<id>/state`, `r/<id>/rsp`, `r/<id>/status` | `r/<id>/req`, `update` |
+| console | `console:<name>` | set by the server's administrator | anything starting with `c-` | `r/<any id>/req`, `update` | `r/<exact id>/rsp`, `r/<exact id>/status` |
 
 Topics start with `monsdvm/v1/`. A console must name an exact ID; wildcards are refused, so it cannot
 list other people's hotspots.
@@ -218,11 +218,23 @@ Public, without login, GET and HEAD. The console stores nothing about who asks.
   A version number is never used again for another program, because caches keep this file.
 
 Hotspots know the address from their build (`config.DefaultUpdateServer`, e.g. `https://console.kp4rx.com`) or `update.server`
-in their settings; https only, plain http only for the computer itself (tests). They ask 2 to 10 minutes after the start and
-then about every 6 hours, unless the owner turned that off.
+in their settings; https only, plain http only for the computer itself (tests).
 
-**Notice**: when a release is published, the console sends every paired hotspot `POST /api/update/check`, a few at a time.
-Hotspots that are away or not paired find out by themselves.
+### Notice
+
+Hotspots do not ask regularly. The console announces a release once, on the topic `monsdvm/v1/update` (QoS 1, retained, at most
+256 bytes): `{"v":1,"version":"0.9.1"}`, the current version, or `""` if there is none. It publishes that after each upload or deletion,
+and after each connect, because the MQTT server forgets it when it restarts.
+
+A hotspot subscribes to the topic on both of its connections, telemetry and remote management. So one that is connected learns it at once and
+others the next time they connect. The notice is only a hint and proves nothing. The hotspot compares it with what it knows:
+
+- the version is newer than the running one and not the one it already offers: it fetches `latest.json` once, after a random
+  0 to 20 seconds, and remembers the signed release, also over a restart of the Pi. If that fails, it tries again a few times
+  and then at the next notice;
+- otherwise it does nothing, except that it forgets an offer that is not the announced version any more.
+
+A hotspot with telemetry and remote management both off gets no notices. Its owner can press "Check now".
 
 ### Update API
 
@@ -232,16 +244,18 @@ Hotspots that are away or not paired find out by themselves.
 {"supported": true, "version": "0.9", "state": "idle", "progress": 0, "error": "", "checked_at": 1767200000,
  "available": {"version": "0.9.1", "date": "2026-12-31", "notes": "…", "size": 10682530},
  "last": {"from": "0.8", "to": "0.9", "at": 1767100000, "ok": true, "error": ""},
- "settings": {"check": true, "auto": false, "day": "sunday", "time": "04:00", "time_zone": "America/Puerto_Rico"},
- "next_install": 1767500000}
+ "settings": {"auto": false, "day": "sunday", "time": "04:00", "time_zone": "America/Puerto_Rico", "wait_idle": true},
+ "notices": true, "next_install": 1767500000}
 ```
 
 - `supported` is false, with the reason in `error`, if this program cannot update itself.
-- `state`: `idle`, `checking`, `waiting` (for a moment without calls, for a limited time), `downloading`, `installing`, `restarting`. `progress` is 0 to
+- `state`: `idle`, `checking`, `waiting` (for idle timeslots), `downloading`, `installing`, `restarting`. `progress` is 0 to
   100 while downloading. `error` is the last failure, empty after a success. `checked_at` is 0 if never.
   `waiting` can come again after the download. After the restart the new version is on trial for one to five minutes: `state` is
   `installing`, `version` is already the new one, and `last` tells the result when it ends.
-- `available`, `last` and `next_install` are missing if there is none. Times are Unix seconds.
+- `notices`: whether this hotspot can get notices (telemetry or remote management is on and has a server).
+- `next_install` is when `available` will be installed by itself; missing if `auto` is off or nothing is available.
+- `available` and `last` are missing if there is none. Times are Unix seconds.
 
 `POST /api/update/check` → 200 and the same answer once the check is done (at most 30 seconds); 502 `{"error": "…"}` if the
 server cannot be reached.
@@ -250,9 +264,13 @@ server cannot be reached.
 version is not the available one or an update is already running. The hotspot is off the air for about half a minute, and
 its session changes. Afterwards `last` tells whether it worked.
 
-`PUT /api/update/settings` with the five settings → 200 and the same answer; 400 for bad values. `day` is `daily` or `monday`
-to `sunday`, `time` is `HH:MM` in `time_zone` (IANA name). `check`: look for updates regularly. `auto`: check at that time
-and install what is new, once nobody is talking; needs `check`.
+`PUT /api/update/settings` with the five settings → 200 and the same answer; 400 for bad values.
+
+- `auto`: at `time` (`HH:MM` in `time_zone`, an IANA name) on `day` (`daily` or `monday` to `sunday`) install the release that was
+  announced. Without an announcement nothing happens at that time, not even a question to the server. With one, the hotspot
+  asks for `latest.json` once more just before, so that it does not install a release that was withdrawn.
+- `wait_idle`: wait until both timeslots are idle, for `POST /api/update/install` (at most 5 minutes) and at the chosen time (at most
+  2 hours); after that `error` says why nothing was installed. Without it the update starts at once and cuts off running calls.
 
 The settings belong to the hotspot, not to a profile. `PUT /api/config` from a console does not change them. Hotspots before
 version 0.9 answer 403 to all of this.

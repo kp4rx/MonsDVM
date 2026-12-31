@@ -19,6 +19,7 @@ const (
 	interval   = 15 * time.Minute
 	retryDelay = 5 * time.Minute // doubles with each failure
 	retryMax   = 2 * time.Hour
+	noticeWait = 2 * time.Second // for the announced version, after the report
 )
 
 // Sender sends a report from time to time while telemetry is on.
@@ -26,6 +27,7 @@ type Sender struct {
 	Settings func() config.TelemetryConfig
 	Identity func() (device.Identity, error)
 	Report   func(id string) Report
+	Notice   func(payload []byte) // an announced new version; nil if nobody wants to know
 	Logf     func(level, format string, args ...any)
 
 	once    sync.Once
@@ -183,5 +185,37 @@ func (s *Sender) deliver(ctx context.Context, cfg config.TelemetryConfig) error 
 		return err
 	}
 	defer c.Disconnect(250)
-	return device.Wait(ctx, c.Publish(securelink.TelemetryTopic(id.ID), 1, false, body), 30*time.Second)
+	heard := s.listen(ctx, c)
+	if err := device.Wait(ctx, c.Publish(securelink.TelemetryTopic(id.ID), 1, false, body), 30*time.Second); err != nil {
+		return err
+	}
+	// The server normally answers in order, so the announcement is here already.
+	select {
+	case <-heard:
+	case <-time.After(noticeWait):
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// listen asks for the announced version. The channel is closed when it has arrived
+// or will not come. Whatever goes wrong with it does not matter to the report.
+func (s *Sender) listen(ctx context.Context, c mqtt.Client) <-chan struct{} {
+	heard := make(chan struct{})
+	if s.Notice == nil {
+		close(heard)
+		return heard
+	}
+	var once sync.Once
+	end := func() { once.Do(func() { close(heard) }) }
+	wait := device.SubscribeUpdates(c, func(p []byte) { s.Notice(p); end() })
+	go func() {
+		if err := wait(ctx); err != nil {
+			if ctx.Err() == nil {
+				s.Logf("DEBUG", "No announcements of new versions: %v", err)
+			}
+			end()
+		}
+	}()
+	return heard
 }

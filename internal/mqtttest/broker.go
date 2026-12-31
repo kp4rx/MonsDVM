@@ -32,6 +32,7 @@ type Broker struct {
 	ln       net.Listener
 	mu       sync.Mutex
 	refuse   bool
+	refused  string // topic
 	logins   []Login
 	log      []Message
 	retained map[string]Message
@@ -78,6 +79,14 @@ func (b *Broker) Drop() {
 
 // Refuse makes the broker refuse logins.
 func (b *Broker) Refuse(on bool) { b.mu.Lock(); b.refuse = on; b.mu.Unlock() }
+
+// RefuseTopic makes the broker refuse subscriptions to topic.
+func (b *Broker) RefuseTopic(topic string) { b.mu.Lock(); b.refused = topic; b.mu.Unlock() }
+
+// Retain sends a message and keeps it for later subscribers.
+func (b *Broker) Retain(topic, payload string) {
+	b.publish(Message{Topic: topic, Payload: payload, Retained: true})
+}
 
 // Logins returns all login attempts.
 func (b *Broker) Logins() []Login {
@@ -207,10 +216,14 @@ func (b *Broker) serve(c *client) {
 			}
 		case *packets.SubscribePacket:
 			a := packets.NewControlPacket(packets.Suback).(*packets.SubackPacket)
-			a.MessageID, a.ReturnCodes = p.MessageID, p.Qoss
+			a.MessageID, a.ReturnCodes = p.MessageID, append([]byte(nil), p.Qoss...)
 			var kept []Message
 			b.mu.Lock()
-			for _, t := range p.Topics {
+			for i, t := range p.Topics {
+				if b.refused == t {
+					a.ReturnCodes[i] = 0x80
+					continue
+				}
 				c.subs[t] = true
 				if m, ok := b.retained[t]; ok {
 					kept = append(kept, m)

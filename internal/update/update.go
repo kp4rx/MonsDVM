@@ -1,6 +1,6 @@
-// Package update keeps the program up to date: it looks for signed releases,
-// installs them when nobody is talking, and goes back to the old version if the
-// new one does not work. docs/remote-protocol.md has the protocol, docs/updates.md
+// Package update keeps the program up to date: it fetches the signed releases that
+// the console announces, installs them at the chosen time or on request, and goes
+// back to the old version if the new one does not work. docs/remote-protocol.md has the protocol, docs/updates.md
 // the explanation.
 //
 // SPDX-License-Identifier: GPL-2.0-only
@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -28,22 +27,16 @@ import (
 )
 
 const (
-	checkEvery = 6 * time.Hour
-	checkRetry = 30 * time.Minute
-	checkLimit = 30 * time.Second
-	stallLimit = 2 * time.Minute // without any data
-	manualWait = 5 * time.Minute // for the end of a call
-	autoWait   = 2 * time.Hour
-	// For this long, calls from the networks count too. A busy talkgroup is never
-	// quiet, so after that only somebody on a radio here is waited for.
-	manualQuiet = time.Minute
-	autoQuiet   = 15 * time.Minute
+	checkLimit  = 30 * time.Second
+	stallLimit  = 2 * time.Minute // without any data
+	manualWait  = 5 * time.Minute // for idle timeslots
+	autoWait    = 2 * time.Hour
 	proveFor    = time.Minute // of healthy running
 	proveLimit  = 5 * time.Minute
 	maxResponse = 2 * release.MaxManifest
 )
 
-// quiet is how long nobody must have talked before the radio goes off.
+// quiet is how long both timeslots must have been idle.
 var quiet = 4 * time.Second
 
 var (
@@ -60,9 +53,13 @@ type Manager struct {
 	Root     Root // nil if this program cannot update itself
 	Version  string
 	Settings func() config.UpdateConfig
-	// Idle reports whether the modem is not needed: nobody talks on a radio and, if
-	// network is set, nobody on a network either.
-	Idle func(network bool) bool
+	Notices  func() bool // whether announcements can arrive
+	// NoticeDelay spreads the requests of all hotspots after an announcement.
+	NoticeDelay time.Duration
+	// Idle reports whether nobody talks, on a radio or a network.
+	Idle func() bool
+	// Held reports whether something else has the modem, such as the flasher.
+	Held func() bool
 	// Connected reports whether the modem works.
 	Connected func() bool
 	// Healthy tells what does not work, nil if everything does.
@@ -87,9 +84,13 @@ type Manager struct {
 	checkErr  error             // of the last check
 	ctx       context.Context   // of Run
 	started   time.Time
-	nextCheck time.Time
 	done      time.Time // see due
 	cur       config.UpdateConfig
+	announced string        // by the last notice
+	settled   string        // the announced version that was dealt with
+	noticed   bool          // a notice came since watch looked
+	news      chan struct{} // wakes watch
+	saveMu    sync.Mutex
 }
 
 func (m *Manager) now() time.Time {
@@ -122,10 +123,13 @@ func (m *Manager) Status() model.UpdateStatus {
 	defer m.mu.Unlock()
 	st := model.UpdateStatus{
 		Supported: unsupported == nil, Version: m.Version, State: m.state, Progress: m.progress, Error: m.err,
-		Settings: model.UpdateSettings{Check: c.Check, Auto: c.Auto, Day: c.Day, Time: c.Time, TimeZone: c.TimeZone},
+		Settings: model.UpdateSettings{Auto: c.Auto, Day: c.Day, Time: c.Time, TimeZone: c.TimeZone, WaitIdle: c.WaitIdle},
 	}
 	if st.State == "" {
 		st.State = "idle"
+	}
+	if m.Notices != nil {
+		st.Notices = m.Notices()
 	}
 	if m.Root != nil {
 		st.Last = m.Root.Last()
@@ -143,7 +147,8 @@ func (m *Manager) Status() model.UpdateStatus {
 	if a := m.available; a != nil {
 		st.Available = &model.UpdateAvailable{Version: a.Version, Date: a.Date, Notes: a.Notes, Size: a.Size}
 	}
-	if now := m.now(); c.Auto && c.Check && clockSet(now) && !m.started.IsZero() {
+	failed := st.Available != nil && st.Last != nil && !st.Last.OK && st.Last.To == st.Available.Version
+	if now := m.now(); c.Auto && st.Available != nil && !failed && clockSet(now) && !m.started.IsZero() {
 		st.NextInstall = due(c, now, m.done, time.Since(m.started)).Unix()
 	}
 	return st
@@ -181,11 +186,10 @@ func (m *Manager) Changed() {
 	m.cur = c
 	if !m.started.IsZero() && c != old {
 		m.done = m.now()
-		if c.Check && !old.Check || c.Address() != old.Address() {
-			m.nextCheck = time.Now()
-		}
 		if c.Address() != old.Address() {
-			m.available = nil
+			m.available, m.settled = nil, ""
+			go m.keep()
+			m.wakeLocked()
 		}
 	}
 	m.mu.Unlock()
@@ -238,6 +242,9 @@ func (m *Manager) Check(ctx context.Context) error {
 	}
 	m.mu.Unlock()
 	m.changed()
+	if err == nil {
+		go m.keep() // writing to the SD card takes long
+	}
 	if news != "" {
 		m.Logf("INFO", "Update: version %s is available", news)
 	}
@@ -369,12 +376,12 @@ func (m *Manager) install(version string, auto bool, run func(func())) error {
 }
 
 func (m *Manager) work(ctx context.Context, s release.Signed, man release.Manifest, auto bool) error {
-	limit, polite := manualWait, manualQuiet
+	limit := manualWait
 	if auto {
-		limit, polite = autoWait, autoQuiet
+		limit = autoWait
 	}
-	until, quietUntil := time.Now().Add(limit), time.Now().Add(polite)
-	if err := m.waitIdle(ctx, until, quietUntil, auto); err != nil {
+	until := time.Now().Add(limit)
+	if err := m.waitIdle(ctx, man.Version, until, auto); err != nil {
 		return err
 	}
 	m.set("downloading", 0)
@@ -384,7 +391,10 @@ func (m *Manager) work(ctx context.Context, s release.Signed, man release.Manife
 	}
 	// Somebody may be talking by now.
 	m.set("waiting", 100)
-	if err := m.waitIdle(ctx, until, quietUntil, auto); err != nil {
+	if soon := time.Now().Add(time.Minute); until.Before(soon) {
+		until = soon // the download took long
+	}
+	if err := m.waitIdle(ctx, man.Version, until, auto); err != nil {
 		m.Root.Discard()
 		return err
 	}
@@ -404,16 +414,23 @@ func (m *Manager) work(ctx context.Context, s release.Signed, man release.Manife
 	return nil
 }
 
-// waitIdle returns when there was no call for a moment.
-func (m *Manager) waitIdle(ctx context.Context, until, quietUntil time.Time, auto bool) error {
+// waitIdle returns when both timeslots have been idle for a moment. If the owner
+// does not want to wait, only something else that has the modem is waited for.
+func (m *Manager) waitIdle(ctx context.Context, version string, until time.Time, auto bool) error {
 	var since time.Time
 	for {
-		if c := m.Settings(); auto && !(c.Auto && c.Check) {
-			return errors.New("automatic updates were turned off")
-		}
-		now := time.Now()
+		c, now := m.Settings(), time.Now()
+		held := m.Held()
 		switch {
-		case !m.Idle(now.Before(quietUntil)):
+		case auto && !c.Auto:
+			return errors.New("automatic updates were turned off")
+		case m.Available() != version:
+			return errors.New("this version was withdrawn")
+		case held:
+			since = time.Time{}
+		case !c.WaitIdle:
+			return nil
+		case !m.Idle():
 			since = time.Time{}
 		case since.IsZero():
 			since = now
@@ -421,7 +438,10 @@ func (m *Manager) waitIdle(ctx context.Context, until, quietUntil time.Time, aut
 			return nil
 		}
 		if now.After(until) {
-			return errors.New("the radio was in use all the time; try again later")
+			if held {
+				return ErrModemHeld
+			}
+			return errors.New(`the timeslots were never idle; try again later, or turn off "Wait for idle channels"`)
 		}
 		if err := sleep(ctx, time.Second); err != nil {
 			return err
@@ -489,47 +509,44 @@ func (m *Manager) Run(ctx context.Context) {
 	start := time.Now()
 	m.mu.Lock()
 	m.ctx, m.started, m.cur = ctx, start, m.Settings()
-	m.nextCheck = start.Add(2*time.Minute + rand.N(8*time.Minute))
 	m.mu.Unlock()
 	if m.Root == nil || m.Root.Usable() != nil {
 		return
 	}
+	m.load()
 	if trial, modem := m.Root.OnTrial(); trial {
 		m.prove(ctx, modem)
 	} else if err := m.Root.Settle(); err != nil {
 		m.Logf("WARN", "Update: could not save that the last update failed: %v", err)
 	}
+	go m.watch(ctx)
 	for sleep(ctx, 20*time.Second) == nil {
 		c, now := m.Settings(), m.now()
-		if !c.Check || !clockSet(now) || m.supported() != nil {
+		if !c.Auto || !clockSet(now) || m.supported() != nil {
 			continue
 		}
 		m.mu.Lock()
-		check := !time.Now().Before(m.nextCheck)
 		install := false
-		if c.Auto && c == m.cur {
+		if c == m.cur {
 			if d := due(c, now, m.done, time.Since(start)); !d.After(now) {
-				install, m.done = true, d
+				// Also without an offer: one that comes later has to wait for the next time.
+				install, m.done = m.available != nil, d
 			}
 		}
 		m.mu.Unlock()
 		if install {
 			m.auto(ctx)
-		} else if check {
-			wait := checkEvery - 30*time.Minute + rand.N(time.Hour)
-			if err := m.Check(ctx); err != nil && ctx.Err() == nil {
-				wait = checkRetry + rand.N(checkRetry)
-				m.Logf("INFO", "Update: %v", err)
-			}
-			m.mu.Lock()
-			m.nextCheck = time.Now().Add(wait)
-			m.mu.Unlock()
 		}
 	}
 }
 
-// auto is the update at the chosen time.
+// auto installs the release on offer at the chosen time. It asks the server once
+// more, because the release could have been withdrawn.
 func (m *Manager) auto(ctx context.Context) {
+	if v := m.Available(); m.failedBefore(v) {
+		m.Logf("INFO", "Update: version %s failed before and is not installed again by itself", v)
+		return
+	}
 	for try := 1; ; try++ {
 		err := m.Check(ctx)
 		if err == nil {
@@ -541,16 +558,17 @@ func (m *Manager) auto(ctx context.Context) {
 		}
 	}
 	v := m.Available()
-	if v == "" {
-		return
-	}
-	if l := m.Root.Last(); l != nil && !l.OK && l.To == v {
-		m.Logf("INFO", "Update: version %s failed before and is not installed again by itself", v)
+	if v == "" || m.failedBefore(v) {
 		return
 	}
 	if err := m.install(v, true, func(f func()) { f() }); err != nil {
 		m.Logf("INFO", "Update: version %s was not installed: %v", v, err)
 	}
+}
+
+func (m *Manager) failedBefore(version string) bool {
+	l := m.Root.Last()
+	return l != nil && !l.OK && l.To == version
 }
 
 // prove watches a new version that is on trial. If it works for a minute, it is

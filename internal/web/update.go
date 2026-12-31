@@ -33,7 +33,7 @@ func (s *Server) registerUpdateRoutes(mux *http.ServeMux) {
 		return b.InstallUpdate(body.Version)
 	}))
 	mux.HandleFunc("PUT /api/update/settings", s.updateHandler(http.StatusOK, func(b UpdateBackend, w http.ResponseWriter, r *http.Request) error {
-		var body model.UpdateSettings
+		body := b.UpdateStatus().Settings // what is missing stays
 		if err := decodeJSONBody(w, r, &body); err != nil {
 			return &StatusError{http.StatusBadRequest, err.Error()}
 		}

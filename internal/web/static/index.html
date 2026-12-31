@@ -1295,12 +1295,14 @@
             <div class="admin-action-item">
               <div>
                 <strong>Installed version: <span id="upd-version">—</span></strong>
-                <p class="card-sub">Last check: <span id="upd-checked">—</span></p>
+                <p class="card-sub" id="upd-checked">—</p>
                 <p class="card-sub" id="upd-none" hidden>There was no newer version.</p>
                 <span id="upd-feedback" class="save-feedback" role="status"></span>
               </div>
               <button type="button" class="btn btn-secondary" id="upd-check">Check now</button>
             </div>
+            <p class="card-sub" id="upd-how">New versions are announced to this hotspot once, when they are released. It does not ask for them by itself.</p>
+            <div class="alert-banner alert-warn" id="upd-deaf" hidden>This hotspot gets no announcements of new versions, because telemetry and remote management are both off or have no server. Turn one of them on in <button type="button" class="link-btn" data-goto="settings/remote">Settings → Telemetry &amp; remote</button>, or press Check now from time to time: that still works.</div>
             <div class="alert-banner" id="upd-result" role="status" hidden></div>
             <div class="alert-banner" id="upd-error" role="status" hidden></div>
             <div class="admin-action-item update-new" id="upd-available" hidden>
@@ -1322,20 +1324,20 @@
         <form class="card" id="upd-form">
           <div class="card-header">
             <div>
-              <h2>Automatic Updates</h2>
+              <h2>Update Settings</h2>
               <span class="card-sub">The same for all profiles</span>
             </div>
           </div>
           <div>
-            <label class="check-field"><input type="checkbox" id="upd-regular"> <span>Look for updates regularly</span></label>
-            <p class="hint">Asks the update server about every 6 hours and shows a notice here and on the displays.</p>
-            <label class="check-field cfg-gap"><input type="checkbox" id="upd-auto"> <span>Install updates automatically</span></label>
+            <label class="check-field"><input type="checkbox" id="upd-auto"> <span>Install updates automatically</span></label>
             <fieldset class="form-grid form-grid-3 update-times" id="upd-times">
               <label class="field"><span>Day</span><select id="upd-day"></select></label>
               <label class="field"><span>Time</span><input type="time" id="upd-time"></label>
               <label class="field"><span>Time zone</span><select id="upd-zone"></select></label>
             </fieldset>
             <p class="card-sub" id="upd-next"></p>
+            <label class="check-field cfg-gap"><input type="checkbox" id="upd-idle" aria-describedby="upd-idle-hint"> <span>Wait for idle channels</span></label>
+            <p class="hint" id="upd-idle-hint">For Update now and for automatic updates. On: the update waits until nobody is talking on either timeslot, at most 5 minutes after Update now and at most 2 hours at the chosen time. If the channels are never idle, nothing is installed. Off: it starts right away and cuts off running calls.</p>
             <div class="update-save">
               <button type="submit" class="btn btn-primary" id="upd-save">Save</button>
               <span id="upd-save-feedback" class="save-feedback" role="status"></span>

@@ -3,12 +3,13 @@
 window.MonsUpdates = (() => {
   const $ = (id) => document.getElementById(id);
   const WORK = {
-    waiting: "waiting for a quiet moment",
+    waiting: "waiting for idle channels",
     downloading: "downloading",
     installing: "installing",
     restarting: "restarting",
   };
   const DAYS = ["daily", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+  const dayName = (d) => d[0].toUpperCase() + d.slice(1);
   const KEEP = "monsdvm_update"; // survives the reload of the page and a login
 
   // From app.js: api, toast, confirm, isHome, unsaved() and
@@ -166,7 +167,9 @@ window.MonsUpdates = (() => {
     if (!up) return;
     const busy = Boolean(job);
     $("upd-version").textContent = up.version;
-    $("upd-checked").textContent = up.checked_at ? when(up.checked_at) : "Never";
+    $("upd-checked").textContent = up.checked_at ? `Last check: ${when(up.checked_at)}` : "Not checked for a newer version yet";
+    $("upd-how").hidden = !up.supported || up.notices === false;
+    $("upd-deaf").hidden = !up.supported || up.notices !== false;
     $("upd-check").hidden = !up.supported;
     $("upd-check").disabled = busy || checking;
     $("upd-check").textContent = checking || up.state === "checking" ? "Checking…" : "Check now";
@@ -215,7 +218,7 @@ window.MonsUpdates = (() => {
     if (lost) return `The hotspot restarts to install ${job.to}. This page connects again by itself.`;
     if (trial()) return `Version ${job.to} is running. The hotspot tests it for a minute or more and goes back to the old version if it does not work.`;
     switch (up.state) {
-      case "waiting": return `Update to ${job.to}: waiting for a quiet moment…`;
+      case "waiting": return `Update to ${job.to}: waiting for idle channels…`;
       case "downloading": return `Downloading ${job.to}: ${up.progress} %`;
       case "installing": return `Installing ${job.to}. Do not unplug the hotspot.`;
       case "restarting": return `The hotspot restarts with ${job.to}. This page connects again by itself.`;
@@ -236,31 +239,33 @@ window.MonsUpdates = (() => {
       sel.replaceChildren(...[...zones].sort().map((z) => new Option(z.replaceAll("_", " "), z)));
     }
     sel.value = zone;
-    $("upd-regular").checked = s.check;
     $("upd-auto").checked = s.auto;
     $("upd-day").value = s.day;
     $("upd-time").value = s.time;
+    $("upd-idle").checked = s.wait_idle;
     lockTimes();
   }
 
-  // Installing by itself needs looking for updates.
   function lockTimes() {
     $("upd-times").disabled = !$("upd-auto").checked;
   }
 
   function renderNext() {
     const s = up.settings;
+    const zone = s.time_zone === "UTC" ? "UTC" : `${s.time_zone.split("/").pop().replaceAll("_", " ")} time`;
     let text = "Updates are only installed when you press Update now.";
     if (edited) {
-      text = "Save to see the next planned time.";
+      text = "Save your changes to see when updates will be installed.";
     } else if (s.auto && up.next_install) {
       const at = new Date(up.next_install * 1000);
-      const style = { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" };
+      const style = { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
       let words;
-      try { words = at.toLocaleString([], { ...style, timeZone: s.time_zone }); } catch (_) { words = `${at.toLocaleString([], style)}, time of this browser`; }
-      text = `Next time: ${words} (${s.time_zone.replaceAll("_", " ")}). If there is a newer version then, it is installed in a quiet moment.`;
+      try { words = `${at.toLocaleString([], { ...style, timeZone: s.time_zone })} (${zone})`; } catch (_) { words = `${at.toLocaleString([], style)} (time of this browser)`; }
+      text = `Next installation: version ${(up.available || {}).version || ""}, ${words}.`;
     } else if (s.auto) {
-      text = "The next time is not known yet.";
+      const day = s.day === "daily" ? "every day" : `on ${dayName(s.day)}`;
+      const found = up.notices === false ? "Check now finds a new version" : "a new version is announced";
+      text = `When ${found}, it is installed ${day} at ${s.time} (${zone}).`;
     }
     $("upd-next").textContent = text;
   }
@@ -274,11 +279,11 @@ window.MonsUpdates = (() => {
     e.preventDefault();
     const btn = $("upd-save");
     const settings = {
-      check: $("upd-regular").checked,
       auto: $("upd-auto").checked,
       day: $("upd-day").value,
       time: $("upd-time").value.slice(0, 5),
       time_zone: $("upd-zone").value,
+      wait_idle: $("upd-idle").checked,
     };
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(settings.time)) {
       settingsFeedback("Enter the time as hours and minutes, for example 04:00", "err");
@@ -319,9 +324,15 @@ window.MonsUpdates = (() => {
 
   async function install() {
     const { version } = up.available;
+    const wait = up.settings.wait_idle;
+    const start = wait
+      ? "The hotspot waits until nobody is talking on either timeslot, at most 5 minutes. Then it restarts"
+      : "The update starts right away and cuts off running calls. The hotspot restarts";
+    const unsaved = edited && $("upd-idle").checked !== wait
+      ? ` You changed "Wait for idle channels" but did not save it, so the saved setting (${wait ? "on" : "off"}) is used.` : "";
     const ok = await app.confirm({
       title: `Update to ${version}?`,
-      message: "The hotspot waits a little for a quiet moment. Then it restarts and is off the air for about half a minute. All settings are kept. Do not unplug it during the update.",
+      message: `${start} and is off the air for about half a minute. All settings are kept. Do not unplug it during the update.${unsaved}`,
       confirmLabel: "Update now",
       danger: false,
     });
@@ -344,14 +355,12 @@ window.MonsUpdates = (() => {
     if (app.isHome) return;
     $("hdr-version").before($("hdr-update")); // the row of the tabs has room for it
     try { job = JSON.parse(sessionStorage.getItem(KEEP)); } catch (_) {}
-    $("upd-day").replaceChildren(...DAYS.map((d) => new Option(d === "daily" ? "Every day" : d[0].toUpperCase() + d.slice(1), d)));
+    $("upd-day").replaceChildren(...DAYS.map((d) => new Option(d === "daily" ? "Every day" : dayName(d), d)));
     $("upd-check").addEventListener("click", check);
     $("upd-install").addEventListener("click", install);
     $("upd-reload-btn").addEventListener("click", () => location.reload());
     $("upd-form").addEventListener("submit", save);
     $("upd-form").addEventListener("input", (e) => {
-      if (e.target === $("upd-auto") && e.target.checked) $("upd-regular").checked = true;
-      if (e.target === $("upd-regular") && !e.target.checked) $("upd-auto").checked = false;
       edited = true;
       lockTimes();
       settingsFeedback("");

@@ -1,19 +1,24 @@
 # Software updates
 
-MonsDVM looks for new versions of itself and shows on its pages and displays when there is one. You install it from the
+The console announces new versions of MonsDVM, and the hotspot shows on its pages and displays when there is one. You install it from the
 dashboard, or let the hotspot do that at a time you choose.
 
 ## For owners
 
 **System → Updates** shows the running version, a newer one if there is one, and what is new in it.
 
-- **Look for updates**: on by default. The hotspot asks 2 to 10 minutes after its start, then about every 6 hours.
-- **Install**: waits up to a minute for a moment without calls. If the networks are never quiet, it then waits only for
-  people who transmit on a radio at the hotspot (at most 5 minutes in all). It downloads about 5 MB and restarts
-  MonsDVM. The radio is off for about half a minute. The Pi itself does not restart.
-- **Install automatically**: off by default. At the day and time you choose, the hotspot looks for a new version and
-  installs it. It waits up to 15 minutes for a moment without calls, then only for people on a radio at the hotspot, at most
-  2 hours in all. After that it tries again at the next chosen time. If the hotspot is off at that time, nothing is made up for.
+- **How it learns of one**: through its connection for telemetry or remote management. The hotspot does not ask by itself.
+  With remote management it knows at once, with telemetry at the next report. With both turned off it is not told; press
+  **Check now**, which always works. A new version is remembered over a restart of the Pi.
+- **Install**: downloads about 5 MB and restarts MonsDVM. The radio is off for some seconds, at most about half a minute.
+  The Pi itself does not restart.
+- **Install automatically**: off by default. At the day and time you choose, the hotspot installs the version that was
+  announced before. It asks the server once more, in case the version was withdrawn. If none was announced, nothing
+  happens. If the hotspot is off at that time, it waits for the next one.
+- **Wait for idle channels**: on by default. The update waits until nobody has talked on either timeslot for some
+  seconds, including calls from the networks: at most 5 minutes after you press Install, at most 2 hours at the chosen
+  time. If the timeslots were never idle, nothing is installed and the page says so. On a busy talkgroup, turn this off:
+  then the update starts at once and cuts off a running call. A firmware flash is never interrupted.
 
 The settings belong to the hotspot, not to a profile. Changing them does not interrupt the radio.
 
@@ -34,9 +39,14 @@ once, so after a power cut during the trial it stays.
 
 ### What the hotspot sends
 
-It asks the update server for two files, like a browser, with no information about the hotspot, its owner or its version.
-The server sees the IP address, as every server does. Turn off **Look for updates** and it asks only when you press the
-button. Another server can be set as `update.server` in Settings → Advanced; it must use `https`.
+Without an announcement: nothing. The announcement is a message with a version number that the MQTT server sends to all
+hotspots; it needs no answer.
+
+The hotspot asks the update server for the signed description once after an announcement, once more before an automatic
+installation, and when you press **Check now**. If the server does not answer, it tries again a few times. It
+fetches the program when it is installed. These are requests like those of a browser, with no information about the hotspot,
+its owner or its version. The server sees the IP address, as every server does. Another server can be set as
+`update.server` in Settings → Advanced; it must use `https`.
 
 ### When there are no updates
 
@@ -52,6 +62,7 @@ The page says why:
   refuses everything else. It also checks size and checksum, and that the version is newer than the running one.
 - So somebody who controls the console, the network or the server cannot install a program of their own, and cannot bring
   back an old version with a known fault. They can only keep updates from you.
+- An announcement proves nothing. It only makes the hotspot look at the signed release, at most 4 times an hour.
 - A paired console can start an update or change its schedule, but cannot choose another server or program.
 
 Not protected: whoever has the maintainer's key can sign anything. Whoever is logged in on the hotspot as `root` can
@@ -70,7 +81,8 @@ replace the program anyway.
 
    This writes `dist/monsdvm-0.9.1.mdvm`. Both servers are needed: a version without `UPDATE_SERVER` would be the last one
    that hotspots install by themselves.
-5. Install that version on a test hotspot of your own, then upload the `.mdvm` file at the console.
+5. Install that version on a test hotspot of your own, then upload the `.mdvm` file at the console. The console announces it
+   to all hotspots.
 
 A faulty release cannot be taken back from hotspots that already have it. Release a higher number with the fix.
 
@@ -88,7 +100,7 @@ The private key is `~/.config/monsdvm/release.key` (or the file named in `MONSDV
 ## How it works inside
 
 `internal/release` is the signed format, `cmd/release` the tool, [remote-protocol.md](remote-protocol.md) the protocol.
-`internal/update` has two parts: `Manager` (looking, waiting, schedule, trial) and `System`, which does everything that needs
+`internal/update` has two parts: `Manager` (announcements in `notice.go`, waiting, schedule, trial) and `System`, which does everything that needs
 root rights and checks the release itself instead of trusting the manager.
 
 | File | |
@@ -96,7 +108,8 @@ root rights and checks the release itself instead of trusting the manager.
 | `/usr/local/bin/monsdvm.new`, `.previous`, `.trial` | during an update, in RAM |
 | `/run/monsdvm-update.json` | state of the trial, in RAM |
 | `/etc/monsdvm/update.json` | result of the last update |
+| `/etc/monsdvm/update-offer.json` | the signed release on offer, written once per release |
 
-While a version is on trial, saving settings puts the previous program in place for as long as the SD card is written, so
+While a version is on trial, saving settings puts the previous program in place while the files for the SD card are packed, so
 that the card never has a program that has not proved itself. Somebody who runs `lbu commit` by hand during the trial gets
 around that.

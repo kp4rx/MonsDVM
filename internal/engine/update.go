@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"monsdvm/internal/config"
 	"monsdvm/internal/model"
@@ -22,8 +23,16 @@ func (e *Engine) initUpdates() {
 			defer e.mu.RUnlock()
 			return e.cfg.Update
 		},
-		Idle:      func(network bool) bool { return !e.portBusy() && !e.callActive(network) },
-		Connected: e.modemConnected,
+		Idle: func() bool { return !e.callActive() },
+		Held: e.portBusy,
+		Notices: func() bool {
+			e.mu.RLock()
+			defer e.mu.RUnlock()
+			t, r := e.cfg.Telemetry, e.cfg.Remote
+			return t.Enable && t.Address() != "" || r.Enable && r.Address() != ""
+		},
+		NoticeDelay: 20 * time.Second,
+		Connected:   e.modemConnected,
 		Hold: func() error {
 			if e.holdPort() != nil {
 				return update.ErrModemHeld
@@ -36,7 +45,7 @@ func (e *Engine) initUpdates() {
 	}
 }
 
-// StartUpdates looks for updates from now on, until ctx ends. If this version is
+// StartUpdates installs announced updates from now on, until ctx ends. If this version is
 // on trial, webOK decides together with the radio whether it is kept.
 func (e *Engine) StartUpdates(ctx context.Context, webOK func() bool) {
 	e.updates.Healthy = func(modem bool) error {
@@ -82,8 +91,8 @@ func (e *Engine) modemConnected() bool {
 	return m != nil && m.Status().Connected
 }
 
-// callActive reports a call from a radio here or, if network is set, any call.
-func (e *Engine) callActive(network bool) bool {
+// callActive reports a call on any timeslot, from a radio or a network.
+func (e *Engine) callActive() bool {
 	e.mu.RLock()
 	ctrl, modes := e.dmrCtrl, e.modes
 	e.mu.RUnlock()
@@ -94,12 +103,7 @@ func (e *Engine) callActive(network bool) bool {
 	if modes != nil {
 		modes.calls.apply(&slots, nil)
 	}
-	for _, s := range slots {
-		if s.Active && (network || s.Direction == model.DirRF) {
-			return true
-		}
-	}
-	return false
+	return slots[0].Active || slots[1].Active
 }
 
 func (e *Engine) UpdateStatus() model.UpdateStatus { return e.updates.Status() }
@@ -127,7 +131,7 @@ func (e *Engine) SetUpdateSettings(s model.UpdateSettings) error {
 	defer e.cfgMu.Unlock()
 	cfg := e.Config()
 	u := &cfg.Update
-	u.Check, u.Auto, u.Day, u.Time, u.TimeZone = s.Check, s.Auto, s.Day, s.Time, s.TimeZone
+	u.Auto, u.Day, u.Time, u.TimeZone, u.WaitIdle = s.Auto, s.Day, s.Time, s.TimeZone, s.WaitIdle
 	if err := u.Validate(); err != nil {
 		return refuse(http.StatusBadRequest, "%v", err)
 	}

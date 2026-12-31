@@ -11,6 +11,7 @@ import (
 	"github.com/eclipse/paho.mqtt.golang/packets"
 
 	"monsdvm/internal/config"
+	"monsdvm/internal/securelink"
 )
 
 const (
@@ -81,5 +82,21 @@ func Wait(ctx context.Context, t mqtt.Token, limit time.Duration) error {
 		return ctx.Err()
 	case <-timer.C:
 		return errors.New("the server did not answer")
+	}
+}
+
+// SubscribeUpdates asks for the announcements of new versions and passes them to
+// notice, which must not block. wait returns when the server has answered; one that
+// does not know the topic refuses, and the caller goes on without.
+func SubscribeUpdates(c mqtt.Client, notice func(payload []byte)) (wait func(context.Context) error) {
+	t := c.Subscribe(securelink.UpdateTopic, 1, func(_ mqtt.Client, m mqtt.Message) { notice(m.Payload()) })
+	return func(ctx context.Context) error {
+		if err := Wait(ctx, t, connectTimeout); err != nil {
+			return err
+		}
+		if t.(*mqtt.SubscribeToken).Result()[securelink.UpdateTopic] > 2 {
+			return errors.New("the server refused the subscription")
+		}
+		return nil
 	}
 }

@@ -2,6 +2,7 @@ package update
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -51,6 +52,11 @@ type Root interface {
 	Rollback(reason string) error
 	// Settle saves the result of an update that failed. It can take 20 seconds.
 	Settle() error
+	// Offer returns the release that was saved with SaveOffer, nil if there is none.
+	Offer() *release.Signed
+	// SaveOffer keeps a newer release on the SD card, over a restart of the Pi. The
+	// same one is not written again. nil forgets it, without writing to the card.
+	SaveOffer(s *release.Signed) error
 	// Last returns the result of the last update, nil if there was none.
 	Last() *model.UpdateResult
 }
@@ -83,6 +89,7 @@ type System struct {
 	program  string
 	state    string
 	result   string
+	offer    string
 	unusable error
 	args     []string
 	exec     func(program string, args, env []string) error
@@ -110,8 +117,9 @@ var _ Root = (*System)(nil)
 // NewSystem prepares updates of the running program. The result of the last one
 // is kept next to the configuration file.
 func NewSystem(version, configPath string) *System {
+	dir := filepath.Dir(configPath)
 	s := &System{
-		version: version, state: stateFile, result: filepath.Join(filepath.Dir(configPath), "update.json"),
+		version: version, state: stateFile, result: filepath.Join(dir, "update.json"), offer: filepath.Join(dir, "update-offer.json"),
 		args: os.Args, exec: syscall.Exec, exit: os.Exit,
 	}
 	var err error
@@ -250,6 +258,45 @@ func (s *System) saveResult(r *model.UpdateResult) error {
 		return err
 	}
 	return persist.WriteFileAtomic(s.result, append(b, '\n'), 0o644)
+}
+
+func (s *System) Offer() *release.Signed {
+	b, err := os.ReadFile(s.offer)
+	var r release.Signed
+	if err != nil || json.Unmarshal(b, &r) != nil || s.checkOffer(r) != nil {
+		return nil
+	}
+	return &r
+}
+
+func (s *System) checkOffer(r release.Signed) error {
+	m, err := r.Open()
+	if err == nil && !release.Newer(m.Version, s.version) {
+		err = fmt.Errorf("version %s is not newer than %s", m.Version, s.version)
+	}
+	return err
+}
+
+func (s *System) SaveOffer(r *release.Signed) error {
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	if r == nil {
+		if err := os.Remove(s.offer); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := s.checkOffer(*r); err != nil {
+		return err
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(s.offer); err == nil && bytes.Equal(old, b) {
+		return nil
+	}
+	return persist.WriteFileAtomic(s.offer, b, 0o644)
 }
 
 func (s *System) Discard() {
@@ -418,7 +465,7 @@ func (s *System) Replace(modem bool) error {
 
 // commitOld commits with the old program in place, see System. If this program
 // ends in between, the old one starts and reports a failed update.
-func (s *System) commitOld(commit func() error) error {
+func (s *System) commitOld(pack func() error) error {
 	p := s.program
 	_ = os.Remove(p + ".trial")
 	_ = os.Remove(p + ".new")
@@ -432,7 +479,7 @@ func (s *System) commitOld(commit func() error) error {
 	if err := os.Rename(p+".new", p); err != nil {
 		return err
 	}
-	return commit()
+	return pack()
 }
 
 func (s *System) Confirm() error {
@@ -448,6 +495,9 @@ func (s *System) Confirm() error {
 		_ = persist.Exclusive(func() error { persist.GuardCommit = g; return nil })
 	}
 	guard(nil)
+	if s.Offer() == nil { // it was for this version
+		_ = os.Remove(s.offer)
+	}
 	old := s.Last()
 	if err := s.saveResult(s.setLast(*t, true)); err != nil { // commits the program too
 		guard(s.commitOld)

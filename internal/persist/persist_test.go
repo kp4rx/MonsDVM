@@ -28,6 +28,9 @@ func TestAlpineDisklessUnlockCommitRelock(t *testing.T) {
 
 	var calls [][]string
 	execCmdFn = func(name string, args ...string) ([]byte, error) {
+		if name == "sh" {
+			args = nil
+		}
 		calls = append(calls, append([]string{name}, args...))
 		return []byte("ok"), nil
 	}
@@ -50,6 +53,7 @@ func TestAlpineDisklessUnlockCommitRelock(t *testing.T) {
 
 	want := [][]string{
 		{"mount", "-o", "remount,rw", "/media/mmcblk0p1"},
+		{"sh"}, // reads the settings of lbu, here without an answer
 		{"lbu", "commit", "-d"},
 		{"sync"},
 		{"mount", "-o", "remount,ro", "/media/mmcblk0p1"},
@@ -153,7 +157,7 @@ func TestGuardCommit(t *testing.T) {
 		}
 		return nil
 	})
-	if err := Commit(); err != nil || !reflect.DeepEqual(did, []string{"mount", "before", "lbu", "after", "sync", "mount"}) {
+	if err := Commit(); err != nil || !reflect.DeepEqual(did, []string{"mount", "sh", "before", "lbu", "after", "sync", "mount"}) {
 		t.Errorf("%v, %v", did, err)
 	}
 }

@@ -39,6 +39,9 @@ func RequestTopic(id string) string   { return topicBase + "r/" + id + "/req" }
 func ResponseTopic(id string) string  { return topicBase + "r/" + id + "/rsp" }
 func StatusTopic(id string) string    { return topicBase + "r/" + id + "/status" }
 
+// UpdateTopic is where the console announces new versions of MonsDVM to all hotspots.
+const UpdateTopic = topicBase + "update"
+
 var ErrMessage = errors.New("message is damaged or was made with another key")
 
 // NewSecret returns a new pairing secret in hexadecimal.

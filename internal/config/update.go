@@ -13,12 +13,16 @@ import (
 
 // UpdateConfig controls software updates (docs/updates.md).
 type UpdateConfig struct {
-	Check    bool   `json:"check"` // look for updates regularly
-	Auto     bool   `json:"auto"`  // install them at Day and Time
-	Day      string `json:"day"`   // "daily" or "monday" to "sunday"
-	Time     string `json:"time"`  // "HH:MM" in TimeZone
+	Auto     bool   `json:"auto"` // install an announced release at Day and Time
+	Day      string `json:"day"`  // "daily" or "monday" to "sunday"
+	Time     string `json:"time"` // "HH:MM" in TimeZone
 	TimeZone string `json:"time_zone"`
-	Server   string `json:"server"` // "" for DefaultUpdateServer
+	WaitIdle bool   `json:"wait_idle"` // until nobody talks on either timeslot
+	Server   string `json:"server"`    // "" for DefaultUpdateServer
+
+	// The first 0.9 had a switch for regular checks. Its files must still load, also
+	// in the Advanced editor, which refuses unknown settings.
+	OldCheck *bool `json:"check,omitempty"`
 }
 
 // Address returns the server to use, "" for none.
@@ -83,6 +87,7 @@ func UpdateURLAllowed(u *url.URL) bool {
 // using another one than the owner wanted would be a surprise.
 func (u *UpdateConfig) normalize() {
 	def := DefaultConfig().Update
+	u.OldCheck = nil
 	u.Day = strings.ToLower(strings.TrimSpace(u.Day))
 	if checkDay(u.Day) != nil {
 		u.Day = def.Day

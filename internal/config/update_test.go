@@ -3,13 +3,14 @@ package config
 import "testing"
 
 func TestUpdateDefaultsAndRepair(t *testing.T) {
-	def := UpdateConfig{Check: true, Day: "sunday", Time: "04:00", TimeZone: "UTC"}
+	def := UpdateConfig{WaitIdle: true, Day: "sunday", Time: "04:00", TimeZone: "UTC"}
 	for in, want := range map[string]UpdateConfig{
-		`{}`:                         def, // a file from before there were updates
-		`{"update":{}}`:              def,
-		`{"update":{"auto":true}}`:   {Check: true, Auto: true, Day: "sunday", Time: "04:00", TimeZone: "UTC"},
-		`{"update":{"check":false}}`: {Day: "sunday", Time: "04:00", TimeZone: "UTC"},
-		`{"update":{"day":" Monday ","time":"4:30","time_zone":"America/Puerto_Rico","server":" https://a.example/ "}}`: {Check: true, Day: "monday", Time: "04:30", TimeZone: "America/Puerto_Rico", Server: "https://a.example"},
+		`{}`:                             def, // a file from before there were updates
+		`{"update":{}}`:                  def,
+		`{"update":{"auto":true}}`:       {WaitIdle: true, Auto: true, Day: "sunday", Time: "04:00", TimeZone: "UTC"},
+		`{"update":{"check":false}}`:     def, // from the first 0.9
+		`{"update":{"wait_idle":false}}`: {Day: "sunday", Time: "04:00", TimeZone: "UTC"},
+		`{"update":{"day":" Monday ","time":"4:30","time_zone":"America/Puerto_Rico","server":" https://a.example/ "}}`: {WaitIdle: true, Day: "monday", Time: "04:30", TimeZone: "America/Puerto_Rico", Server: "https://a.example"},
 		`{"update":{"day":"someday","time":"25:00","time_zone":"Mars/Base"}}`:                                           def,
 		`{"update":{"day":"","time":"","time_zone":"Local"}}`:                                                           def,
 	} {

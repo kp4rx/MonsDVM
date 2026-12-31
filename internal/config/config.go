@@ -363,7 +363,7 @@ func DefaultConfig() *Config {
 			AutoSwapPolarity: true,
 		},
 		Telemetry: TelemetryConfig{Enable: true}, // the user can opt out
-		Update:    UpdateConfig{Check: true, Day: "sunday", Time: "04:00", TimeZone: "UTC"},
+		Update:    UpdateConfig{Day: "sunday", Time: "04:00", TimeZone: "UTC", WaitIdle: true},
 		Log: LogConfig{
 			Level: "info",
 		},

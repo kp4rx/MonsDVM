@@ -37,9 +37,9 @@ func (u *updateMock) SetUpdateSettings(s model.UpdateSettings) error {
 }
 
 func TestUpdateRoutes(t *testing.T) {
-	b := &updateMock{mockBackend: newMockBackend()}
+	b := &updateMock{mockBackend: newMockBackend(), set: model.UpdateSettings{WaitIdle: true}}
 	s := NewServer(b, ":0")
-	const settings = `{"check":true,"auto":true,"day":"daily","time":"05:00","time_zone":"UTC"}`
+	const settings = `{"auto":true,"day":"daily","time":"05:00","time_zone":"UTC"}`
 	for _, c := range []struct {
 		method, path, body, call string
 		want                     int
@@ -73,7 +73,7 @@ func TestUpdateRoutes(t *testing.T) {
 		}
 		b.calls = nil
 	}
-	if !b.set.Auto || b.set.Time != "05:00" {
+	if !b.set.Auto || b.set.Time != "05:00" || !b.set.WaitIdle { // what is missing stays
 		t.Errorf("settings %+v", b.set)
 	}
 	b.err = &StatusError{http.StatusBadGateway, "away"}
@@ -103,7 +103,7 @@ func TestConfigKeepsUpdateSettings(t *testing.T) {
 		if json.Unmarshal([]byte(body), &c); (name == "remote") == strings.Contains(body, "mine.example") {
 			t.Errorf("%s: server shown: %v", name, name != "remote")
 		}
-		for _, u := range []any{nil, map[string]any{"check": false, "day": "monday", "server": "https://evil.example"}} {
+		for _, u := range []any{nil, map[string]any{"wait_idle": false, "day": "monday", "server": "https://evil.example"}} {
 			if c["update"] = u; u == nil {
 				delete(c, "update")
 			}
@@ -120,13 +120,13 @@ func TestConfigKeepsUpdateSettings(t *testing.T) {
 		for _, x := range []struct {
 			u    map[string]any
 			code int
-		}{{nil, 200}, {map[string]any{"server": "http://evil.example"}, 400}, {map[string]any{"server": "https://other.example"}, 200}} {
+		}{{nil, 200}, {map[string]any{"check": true}, 200}, {map[string]any{"server": "http://evil.example"}, 400}, {map[string]any{"server": "https://other.example"}, 200}} {
 			if c["update"] = x.u; x.u == nil {
 				delete(c, "update")
 			}
 			b, _ := json.Marshal(c)
 			want, code := mine, x.code
-			if name == "here" && x.code == 200 && x.u != nil {
+			if name == "here" && x.code == 200 && x.u["server"] != nil {
 				want.Server = "https://other.example"
 			} else if name == "remote" {
 				code = 200

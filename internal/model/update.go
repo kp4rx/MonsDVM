@@ -12,6 +12,7 @@ type UpdateStatus struct {
 	Available   *UpdateAvailable `json:"available,omitempty"`
 	Last        *UpdateResult    `json:"last,omitempty"`
 	Settings    UpdateSettings   `json:"settings"`
+	Notices     bool             `json:"notices"` // whether new releases are announced to this hotspot
 	NextInstall int64            `json:"next_install,omitempty"`
 }
 
@@ -31,9 +32,9 @@ type UpdateResult struct {
 }
 
 type UpdateSettings struct {
-	Check    bool   `json:"check"`
 	Auto     bool   `json:"auto"`
 	Day      string `json:"day"`
 	Time     string `json:"time"`
 	TimeZone string `json:"time_zone"`
+	WaitIdle bool   `json:"wait_idle"`
 }

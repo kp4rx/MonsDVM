@@ -35,6 +35,7 @@ type fixture struct {
 	mu   sync.Mutex
 	cfg  config.RemoteConfig
 	logs []string
+	news []string // announcements
 }
 
 func (f *fixture) set(change func(*config.RemoteConfig)) {
@@ -51,7 +52,10 @@ func (f *fixture) logged(text string) int {
 }
 
 func start(t *testing.T, h http.HandlerFunc, session time.Duration) *fixture {
-	b := mqtttest.New(t)
+	return startWith(t, mqtttest.New(t), h, session)
+}
+
+func startWith(t *testing.T, b *mqtttest.Broker, h http.HandlerFunc, session time.Duration) *fixture {
 	f := &fixture{t: t, b: b, done: make(chan struct{}),
 		cfg: config.RemoteConfig{Enable: true, Key: testKey, MQTTServer: config.MQTTServer{Server: b.Addr}}}
 	f.link, _ = securelink.New(testID, testKey)
@@ -61,6 +65,7 @@ func start(t *testing.T, h http.HandlerFunc, session time.Duration) *fixture {
 		Identity: func() (device.Identity, error) {
 			return device.Identity{ID: testID, Secret: strings.Repeat("ab", 32)}, nil
 		},
+		Notice: func(p []byte) { f.mu.Lock(); defer f.mu.Unlock(); f.news = append(f.news, string(p)) },
 		Logf: func(level, format string, args ...any) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -167,6 +172,25 @@ func TestRequests(t *testing.T) {
 		if len(m.Payload) > maxMessage {
 			t.Error("message too large")
 		}
+	}
+}
+
+func TestAnnouncements(t *testing.T) {
+	b := mqtttest.New(t)
+	b.Retain(securelink.UpdateTopic, "one")
+	f := startWith(t, b, echo, time.Hour)
+	got := func() string { f.mu.Lock(); defer f.mu.Unlock(); return strings.Join(f.news, " ") }
+	b.Wait(t, "retained", func() bool { return got() == "one" })
+	b.Publish(securelink.UpdateTopic, []byte("two"))
+	b.Wait(t, "new", func() bool { return got() == "one two" })
+
+	// A server that refuses them does not disturb anything else.
+	b = mqtttest.New(t)
+	b.RefuseTopic(securelink.UpdateTopic)
+	f = startWith(t, b, echo, time.Hour)
+	b.Wait(t, "refusal", func() bool { return f.logged("DEBUG Remote: no announcements") == 1 })
+	if n := len(b.Logins()); n != 1 || b.Clients() != 1 {
+		t.Errorf("%d logins, %d clients", n, b.Clients())
 	}
 }
 

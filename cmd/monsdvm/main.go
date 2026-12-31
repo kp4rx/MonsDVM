@@ -7,12 +7,14 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"monsdvm/internal/brandmeister"
 	"monsdvm/internal/config"
 	"monsdvm/internal/engine"
+	"monsdvm/internal/persist"
 	"monsdvm/internal/update"
 	"monsdvm/internal/web"
 )
@@ -57,6 +59,7 @@ func main() {
 	// one back if the new one keeps failing.
 	var updater *update.System
 	if *writeConfig == "" {
+		persist.ConfigFile, _ = filepath.Abs(*configPath)
 		updater = update.NewSystem(version, *configPath)
 		updater.Boot()
 		log.Print(versionText())

@@ -44,7 +44,8 @@ const (
 type Service struct {
 	Settings func() config.RemoteConfig
 	Identity func() (device.Identity, error)
-	Handler  http.Handler // decides what is allowed
+	Handler  http.Handler         // decides what is allowed
+	Notice   func(payload []byte) // an announced new version; nil if nobody wants to know
 	Logf     func(level, format string, args ...any)
 
 	once    sync.Once
@@ -204,6 +205,13 @@ func (s *Service) connect(ctx context.Context, cfg config.RemoteConfig) error {
 	s.setState("connected", "")
 	s.Logf("INFO", "Remote: connected; waiting for paired consoles")
 
+	if s.Notice != nil {
+		go func() { // sending can block for long if the connection is lost right now
+			if err := device.SubscribeUpdates(c.mqtt, s.Notice)(ctx); err != nil && ctx.Err() == nil && c.mqtt.IsConnectionOpen() {
+				s.Logf("DEBUG", "Remote: no announcements of new versions: %v", err)
+			}
+		}()
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

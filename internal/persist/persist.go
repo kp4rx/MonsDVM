@@ -15,7 +15,7 @@ import (
 type Mode string
 
 const (
-	ModeAlpineDisklessRO Mode = "alpine-ram-ro" // Root in tmpfs, /media/mmcblk0p1 mounted ro, saved via lbu commit
+	ModeAlpineDisklessRO Mode = "alpine-ram-ro" // Root in tmpfs, /media/mmcblk0p1 mounted ro, saved with lbu
 	ModeRootRO           Mode = "root-ro"       // Root filesystem mounted ro, temporarily remounted rw on save
 	ModeReadWrite        Mode = "rw"            // Standard writable filesystem (or non-Linux dev host)
 )
@@ -28,10 +28,14 @@ type Status struct {
 	HasLBU     bool   `json:"has_lbu"`
 }
 
-// GuardCommit, if set, runs around every commit to the SD card and must call
-// commit. Change it only inside Exclusive. The updater uses it to keep a program
+// GuardCommit, if set, runs while the files for the SD card are collected and must
+// call pack. Change it only inside Exclusive. The updater uses it to keep a program
 // that is still on trial off the card.
-var GuardCommit func(commit func() error) error
+var GuardCommit func(pack func() error) error
+
+// ConfigFile is the active configuration. If it is in /etc, a commit without it is
+// taken for incomplete.
+var ConfigFile string
 
 var (
 	persistMu sync.Mutex
@@ -98,15 +102,8 @@ func Exclusive(fn func() error) error {
 	return fn()
 }
 
-func commit() error {
-	if out, err := execCmdFn("lbu", "commit", "-d"); err != nil {
-		return fmt.Errorf("lbu commit -d: %w (%s)", err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
 // WithWrite executes fn while ensuring the backing filesystem is unlocked for
-// writing, then commits (lbu commit -d on Alpine diskless) and unconditionally
+// writing, then commits (Alpine diskless, see commit) and unconditionally
 // remounts read-only. Safe for concurrent callers.
 func WithWrite(fn func() error) error {
 	persistMu.Lock()
@@ -131,10 +128,7 @@ func WithWrite(fn func() error) error {
 		if !st.HasLBU {
 			return nil
 		}
-		if GuardCommit != nil {
-			return GuardCommit(commit)
-		}
-		return commit()
+		return commit(st.MountPoint)
 
 	case ModeRootRO:
 		if out, err := execCmdFn("mount", "-o", "remount,rw", st.MountPoint); err != nil {
@@ -157,7 +151,7 @@ func WithWrite(fn func() error) error {
 
 // Commit explicitly persists pending RAM config changes to the SD card on
 // Alpine diskless mode, unlocking the SD partition only for the duration of
-// `lbu commit -d` and immediately relocking it read-only.
+// the commit and immediately relocking it read-only.
 func Commit() error {
 	return WithWrite(func() error { return nil })
 }
