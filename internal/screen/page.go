@@ -34,6 +34,7 @@ type View struct {
 	Status     model.FullStatus
 	CPUPercent float64       // negative if unknown
 	Notice     string        // shown instead of the system information
+	Setup      *Setup        // instructions shown instead of everything else
 	Light      bool          // light theme instead of dark
 	SaverAfter time.Duration // idle time before the screensaver; 0 = never
 }
@@ -91,6 +92,10 @@ func (p *page) draw(v View, now time.Time) []rect {
 	p.t = darkTheme
 	if v.Light {
 		p.t = lightTheme
+	}
+	if v.Setup != nil {
+		p.saving, p.idleSince = false, now
+		return p.setup(v.Setup, v.Light)
 	}
 	if p.saverDue(v, now) {
 		return p.saver(v, now)

@@ -34,7 +34,7 @@
       <input type="password" id="pass2" autocomplete="new-password" maxlength="128">
     </div>
     <button type="submit" id="go">Log in</button>
-    <p id="stats" style="margin:12px 0 0" hidden>MonsDVM sends usage statistics with your callsign. You can turn this off in Settings, under Telemetry &amp; remote.</p>
+    <p id="stats" style="margin:12px 0 0" hidden>MonsDVM sends usage statistics with your callsign. You can turn this off in System, under Telemetry &amp; remote.</p>
     <p class="err" id="err" role="alert" hidden></p>
   </form>
   <div style="text-align:center"><a href="/">← Back to the home page</a></div>
@@ -65,7 +65,11 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: $("pass").value }),
       });
-      if (r.ok) { location.replace("/dashboard" + location.hash); return; }
+      if (r.ok) {
+        const next = (await r.json().catch(() => ({}))).next || "/dashboard";
+        location.replace(next === "/dashboard" ? next + location.hash : next);
+        return;
+      }
       if (r.status === 409) { location.reload(); return; }
       const d = await r.json().catch(() => ({}));
       const msg = d.error || "HTTP " + r.status;

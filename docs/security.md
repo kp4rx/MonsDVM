@@ -22,6 +22,7 @@ The number 8610 has no entry in `/etc/passwd`. That way a software update was en
 | Save to the SD card | no choices: `lbu` packs what it always packs |
 | Replace a list on the SD card | only `DMRIds.dat`, `nxdn.csv`, `reflectors.json.gz` and `talkgroups.json.gz` in the folder `monsdvm` of the card, at most 64 MB each |
 | Wi-Fi | network name, password and country, as on the Wi-Fi page. The root part writes the file, because `wpa_supplicant` would load programs that are named in it |
+| `wifi.txt` on the SD card | only once at the start, before the worker runs: one network, with the same checks as on the Wi-Fi page. Nothing else from the file reaches `wpa_supplicant.conf`. The file is deleted once the network is saved |
 | Setup mode | the same for the access point. DHCP and DNS run in the worker |
 | Flash the modem | only `stm32flash` of the system, only on a serial port |
 | Updates | signature, checksum and version, see [updates.md](updates.md) |
@@ -39,6 +40,17 @@ ends too, and the service starts both again.
   card itself, only `monsdvm/DMRIds.dat` can be.
 - `/etc/monsdvm-update` belongs to `root`: the result of the last update and the release on offer.
 - `wifi.conf_path` and other programs in `flasher.stm32flash_path` are not used on the hotspot.
+
+## Before the setup, and SSH
+
+- Without callsign, DMR ID and frequency, the serial port of the modem stays closed, and nothing connects to a network or
+  sends telemetry.
+- The setup Wi-Fi has no password. Whoever is in range during the setup could use it, or choose the password of the web
+  interface first; then start again with a fresh card. The Wi-Fi goes off as soon as the hotspot joins a network.
+- Images built with `alpine/build-sd-image.sh` have no root password, and SSH is off. It starts if `ssh-key.txt` with a public
+  key is on the SD card, and only that key works. Each hotspot makes its own host keys; they are kept once settings are saved.
+- Cards made with older versions of the script may still have a known root password: change it with `passwd`, then save any
+  setting.
 
 ## When there is only one process
 

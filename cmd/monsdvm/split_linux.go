@@ -32,6 +32,7 @@ func split(configPath string) parts {
 	u := update.NewSystem(version, rootpart.StateDir)
 	u.Boot()
 	log.Print(versionText())
+	rootpart.ImportWiFi()
 	rootpart.Run(u, configPath, func() { limitLog(context.Background(), os.Stderr, maxLogBytes) })
 	return parts{}
 }

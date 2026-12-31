@@ -1,0 +1,23 @@
+# Wi-Fi for the first start of your MonsDVM hotspot
+#
+# You do not need this file. Without it, the hotspot opens its own Wi-Fi
+# "MonsDVM-Setup", and you set it up with your phone.
+#
+# To use it: fill in the lines below, save the file as wifi.txt in this same
+# folder, and put the card into the hotspot. The hotspot takes over the
+# network and then deletes the file. If wifi.txt is still there after the
+# first start, something in it is wrong.
+#
+# The Wi-Fi must have a 2.4 GHz channel.
+
+# Name of your Wi-Fi, exactly as on your phone (large and small letters matter)
+ssid=
+
+# Password of your Wi-Fi, 8 to 63 characters. Leave it empty if there is none.
+password=
+
+# Your country in two letters, for example US, DE or GB
+country=US
+
+# yes if your Wi-Fi does not show its name
+hidden=no

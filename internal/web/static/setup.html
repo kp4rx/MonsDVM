@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MonsDVM Setup</title>
+<script>
+try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); } catch (_) {}
+</script>
+<style>
+  :root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    --bg:#0d1117;--card:#161b22;--line:#30363d;--text:#e6edf3;--muted:#9aa5b1;--accent:#58a6ff;--go:#238636;--ok:#132a1d;--okline:#2ea043;--oktext:#7ee787;--bad:#2d1417;--badline:#f85149;--badtext:#ffa198}
+  :root[data-theme="light"]{color-scheme:light;
+    --bg:#f1f5f9;--card:#fff;--line:#cbd5e1;--text:#0f172a;--muted:#475569;--accent:#0369a1;--go:#15803d;--ok:#ecfdf5;--okline:#059669;--oktext:#065f46;--bad:#fef2f2;--badline:#dc2626;--badtext:#991b1b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);padding:18px;display:flex;justify-content:center;line-height:1.45}
+  .wrap{width:100%;max-width:460px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+  h1{margin:0 0 4px;font-size:1.3rem}
+  h2{margin:0 0 8px;font-size:1.02rem}
+  .num{display:inline-block;min-width:1.6em;height:1.6em;line-height:1.6em;margin-right:8px;border-radius:50%;background:var(--accent);color:var(--card);text-align:center;font-size:.9em}
+  p{margin:0 0 10px;color:var(--muted);font-size:.9rem}
+  p:last-child{margin-bottom:0}
+  label{display:block;font-size:.88rem;color:var(--muted);margin:12px 0 4px}
+  input,select{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:1rem}
+  button,.btn{display:block;width:100%;margin-top:14px;padding:12px;border:0;border-radius:8px;background:var(--go);color:#fff;font-weight:700;font-size:1rem;text-align:center;cursor:pointer}
+  button.plain{background:var(--bg);color:var(--text);border:1px solid var(--line);font-weight:500}
+  button:disabled{opacity:.6;cursor:default}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .two{display:flex;gap:12px}
+  .two>div{flex:1;min-width:0}
+  .hint{margin:6px 0 0;font-size:.82rem}
+  .url{color:var(--accent);font-weight:700;font-size:1.1rem;overflow-wrap:anywhere}
+  .msg{padding:10px 12px;border-radius:8px;margin:12px 0 0;font-size:.92rem;color:var(--text)}
+  .msg.ok{background:var(--ok);border:1px solid var(--okline);color:var(--oktext)}
+  .msg.err{background:var(--bad);border:1px solid var(--badline);color:var(--badtext)}
+  .foot{text-align:center}
+  a{color:var(--accent);text-decoration:none;font-size:.9rem}
+  a.btn{color:#fff;font-size:1rem}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <form id="form">
+    <div class="card">
+      <h1>Set up your hotspot</h1>
+      <p>Three short steps. The transmitter stays off until you save.</p>
+    </div>
+    <div class="card">
+      <h2><span class="num">1</span>Your station</h2>
+      <label for="call">Callsign</label>
+      <input id="call" required maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase">
+      <label for="id">DMR ID</label>
+      <input id="id" required inputmode="numeric" pattern="[0-9]{6,9}" maxlength="9" autocomplete="off" aria-describedby="id-hint">
+      <p class="hint" id="id-hint">7 digits. You get one for free at radioid.net. For a second hotspot, add two digits, such as 01.</p>
+    </div>
+    <div class="card">
+      <h2><span class="num">2</span>Radio board</h2>
+      <label for="board">Board</label>
+      <select id="board" required></select>
+      <p class="hint" id="found" role="status">Looking for your board…</p>
+      <button type="button" class="plain" id="detect">Look again</button>
+    </div>
+    <div class="card">
+      <h2><span class="num">3</span>Frequency</h2>
+      <p id="freq-text">Choose what your licence and the band plan allow, and what your radio is set to.</p>
+      <div class="two">
+        <div>
+          <label for="rx" id="rx-label">Frequency (MHz)</label>
+          <input id="rx" required inputmode="decimal" autocomplete="off" placeholder="433.4500">
+        </div>
+        <div id="tx-box" hidden>
+          <label for="tx">Hotspot transmits (MHz)</label>
+          <input id="tx" inputmode="decimal" autocomplete="off" placeholder="434.4500">
+        </div>
+      </div>
+      <label for="cc">DMR color code</label>
+      <select id="cc" aria-describedby="cc-hint"></select>
+      <p class="hint" id="cc-hint">Your radio needs the same number. 1 is usual.</p>
+      <button type="submit" id="go">Save and start</button>
+      <p class="msg err" id="err" role="alert" hidden></p>
+    </div>
+    <div class="foot"><a href="/dashboard?settings">Skip this and open all settings →</a></div>
+  </form>
+  <div class="card" id="done" tabindex="-1" hidden>
+    <h1>Your hotspot is ready</h1>
+    <p>The radio starts now. Next, connect it to a DMR network such as BrandMeister. You need the hotspot password of your account there.</p>
+    <a class="btn" href="/dashboard#settings/modes">Choose networks</a>
+    <p class="hint" style="margin-top:14px">Transmissions break up? Settings → Radio can calibrate the hotspot with your radio.</p>
+  </div>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const boards = new Map();
+  const fail = (msg) => { $("err").textContent = msg.charAt(0).toUpperCase() + msg.slice(1) + (/[.!?]$/.test(msg) ? "" : "."); $("err").hidden = false; };
+  async function api(path, options) {
+    const r = await fetch(path, options);
+    if (r.status === 401) { location.replace("/login"); throw new Error("log in again"); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+    return d;
+  }
+  const mhz = (hz) => (hz ? (hz / 1e6).toFixed(4) : "");
+  const hz = (s) => { const v = Number(s.trim().replace(",", ".")); return v > 0 && v < 4000 ? Math.round(v * 1e6) : 0; };
+
+  function boardChanged() {
+    const duplex = Boolean(boards.get($("board").value)?.duplex);
+    $("tx-box").hidden = !duplex;
+    $("tx").required = duplex;
+    $("rx-label").textContent = duplex ? "Hotspot receives (MHz)" : "Frequency (MHz)";
+    $("freq-text").textContent = "Choose what your licence and the band plan allow, and what your radio is set to." +
+      (duplex ? " This board uses two frequencies: your radio transmits on the first and receives on the second." : "");
+  }
+
+  async function detect() {
+    $("detect").disabled = true;
+    $("found").textContent = "Looking for your board…";
+    try {
+      const d = await api("/api/hardware/detect", { method: "POST" });
+      const hit = (d.detected || []).find((x) => x.matched_board);
+      if (hit) {
+        $("board").value = hit.matched_board.id;
+        boardChanged();
+        $("found").textContent = "Found: " + hit.matched_board.name + ". Several boards answer alike, so check the name.";
+      } else $("found").textContent = "No board answered. Choose yours from the list.";
+    } catch (_) {
+      $("found").textContent = "Could not look for the board. Choose yours from the list.";
+    }
+    $("detect").disabled = false;
+  }
+
+  for (let i = 0; i < 16; i++) $("cc").add(new Option(String(i), String(i)));
+  $("board").add(new Option("Choose your board", ""));
+  $("board").addEventListener("change", boardChanged);
+  $("detect").addEventListener("click", detect);
+
+  (async function () {
+    try {
+      const [st, hw] = await Promise.all([api("/api/setup"), api("/api/hardware/presets")]);
+      for (const c of hw.categories || []) {
+        const g = document.createElement("optgroup");
+        g.label = c;
+        for (const b of hw.boards) {
+          if (b.category !== c || b.id === "mock") continue;
+          boards.set(b.id, b);
+          g.append(new Option(b.name, b.id));
+        }
+        if (g.children.length) $("board").append(g);
+      }
+      const s = st.station;
+      $("call").value = s.callsign || "";
+      $("id").value = s.dmr_id || "";
+      $("rx").value = mhz(s.rx_frequency);
+      $("tx").value = mhz(s.tx_frequency);
+      $("cc").value = String(s.color_code ?? 1);
+      if (st.board) $("board").value = st.board;
+      boardChanged();
+    } catch (err) {
+      return fail(err.message);
+    }
+    detect();
+  })();
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("err").hidden = true;
+    const duplex = !$("tx-box").hidden;
+    $("go").disabled = true;
+    $("go").textContent = "Saving…";
+    try {
+      await api("/api/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callsign: $("call").value, dmr_id: Number($("id").value), board: $("board").value,
+          rx_frequency: hz($("rx").value), tx_frequency: hz($(duplex ? "tx" : "rx").value), color_code: Number($("cc").value),
+        }),
+      });
+      $("form").hidden = true;
+      $("done").hidden = false;
+      $("done").focus();
+      scrollTo(0, 0);
+    } catch (err) {
+      fail(err.message);
+    }
+    $("go").disabled = false;
+    $("go").textContent = "Save and start";
+  });
+})();
+</script>
+</body>
+</html>

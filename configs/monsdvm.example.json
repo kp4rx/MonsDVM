@@ -1,7 +1,7 @@
 {
   "general": {
-    "callsign": "KP4RX",
-    "id": 3188531,
+    "callsign": "N0CALL",
+    "id": 1234567,
     "timeout": 240,
     "duplex": true
   },
@@ -9,12 +9,12 @@
     "rx_frequency": 439450000,
     "tx_frequency": 434450000,
     "power": 1,
-    "latitude": 32.7479,
-    "longitude": -96.4719,
+    "latitude": 0,
+    "longitude": 0,
     "height": 0,
-    "location": "Forney, TX",
+    "location": "",
     "description": "MonsDVM Duplex Hotspot",
-    "url": "https://kp4rx.com"
+    "url": ""
   },
   "modem": {
     "protocol": "uart",
@@ -39,8 +39,8 @@
   },
   "dmr": {
     "enable": true,
-    "id": 3188531,
-    "color_code": 10,
+    "id": 1234567,
+    "color_code": 1,
     "self_only": true,
     "embedded_lc_only": false,
     "dump_ta_data": false,
@@ -69,11 +69,11 @@
   "networks": [
     {
       "name": "BM_3102_United_States",
-      "enabled": true,
+      "enabled": false,
       "address": "3102.master.brandmeister.network",
       "port": 62031,
       "password": "CHANGE_ME_BM_HOTSPOT_SECURITY",
-      "id": 3188531,
+      "id": 1234567,
       "location": true,
       "debug": false,
       "tg_rewrites": [
@@ -93,11 +93,11 @@
     },
     {
       "name": "TGIF_Network",
-      "enabled": true,
+      "enabled": false,
       "address": "tgif.network",
       "port": 62031,
       "password": "CHANGE_ME_TGIF_SECURITY",
-      "id": 3188531,
+      "id": 1234567,
       "location": false,
       "debug": false,
       "tg_rewrites": [

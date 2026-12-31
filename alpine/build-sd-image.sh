@@ -3,13 +3,18 @@
 # containing Alpine base OS, MonsDVM static armv6 binary, usercfg.txt, cmdline.txt,
 # DMRIds.dat (on read-only SD), and a complete diskless read-only apkovl overlay.
 #
-# Usage:
-#   MONSDVM_CONFIG=dist/wpsd-backup/monsdvm.json \
-#   WPA_CONF=dist/wpsd-backup/wpa_supplicant.conf \
-#   RSSI_FILE=dist/wpsd-backup/RSSI.dat \
-#   DMRIDS_FILE=dist/wpsd-backup/DMRIds.dat \
-#   ROOT_PASSWORD=raspberry \
+# Image for everybody. It has no settings of anyone, starts with the setup Wi-Fi and
+# without SSH; cmd/checkimage stops the build if it finds anything personal:
+#   MQTT_SERVER=wss://host UPDATE_SERVER=https://host \
 #   ./alpine/build-sd-image.sh dist/cache/alpine-rpi-3.25.1-armhf.tar.gz dist/sdcard [dist/monsdvm-rpi0w-alpine.img]
+#
+# Image for your own hotspot, never to be shared. These settings need PERSONAL=1:
+#   PERSONAL=1 MONSDVM_CONFIG=my/monsdvm.json WPA_CONF=my/wpa_supplicant.conf \
+#   RSSI_FILE=my/RSSI.dat SSH_PUBKEY="ssh-ed25519 ..." \
+#   ./alpine/build-sd-image.sh ...
+#
+# Also: MONSDVM_BINARY=file takes a program that is built already, DMRIDS_FILE=file adds
+# the public DMR ID list.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,22 +27,37 @@ WIFI_SSID="${WIFI_SSID:-}"
 WIFI_PSK="${WIFI_PSK:-}"
 WPA_CONF="${WPA_CONF:-}"
 HOSTNAME="${HOTSPOT_HOSTNAME:-monsdvm}"
-CONFIG_FILE="${MONSDVM_CONFIG:-${ROOT_DIR}/configs/monsdvm.example.json}"
+CONFIG_FILE="${MONSDVM_CONFIG:-}"
 RSSI_FILE="${RSSI_FILE:-}"
 DMRIDS_FILE="${DMRIDS_FILE:-}"
-ROOT_PASSWORD="${ROOT_PASSWORD:-raspberry}"
+ROOT_PASSWORD="${ROOT_PASSWORD:-}"
 SSH_PUBKEY="${SSH_PUBKEY:-}"
 ALPINE_BRANCH="${ALPINE_BRANCH:-v3.25}"
+PERSONAL="${PERSONAL:-}"
+BINARY="${MONSDVM_BINARY:-}"
 
-echo "[1/5] Building static armv6l MonsDVM binary..."
-mkdir -p "${ROOT_DIR}/dist"
+if [[ -z "${PERSONAL}" ]]; then
+  for name in WIFI_SSID WIFI_PSK WPA_CONF HOTSPOT_HOSTNAME MONSDVM_CONFIG RSSI_FILE ROOT_PASSWORD SSH_PUBKEY; do
+    if [[ -n "${!name:-}" ]]; then
+      echo "Error: ${name} is personal. Set PERSONAL=1 for an image that only you use." >&2
+      exit 1
+    fi
+  done
+  if [[ -z "${BINARY}" && ( -z "${MQTT_SERVER:-}" || -z "${UPDATE_SERVER:-}" ) ]]; then
+    echo "Error: MQTT_SERVER and UPDATE_SERVER are missing; hotspots with this image could not be updated." >&2
+    exit 1
+  fi
+fi
+
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
-(
-  cd "${ROOT_DIR}"
-  VERSION="$(git describe --always --dirty 2>/dev/null || echo dev)"
-  CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "${ROOT_DIR}/dist/monsdvm-linux-armv6" ./cmd/monsdvm
-)
+if [[ -n "${BINARY}" ]]; then
+  echo "[1/5] Using ${BINARY}..."
+else
+  echo "[1/5] Building static armv6l MonsDVM binary..."
+  make -C "${ROOT_DIR}" build-rpi0 MQTT_SERVER="${MQTT_SERVER:-}" UPDATE_SERVER="${UPDATE_SERVER:-}"
+  BINARY="${ROOT_DIR}/dist/monsdvm-linux-armv6"
+fi
 
 if [[ -n "${ALPINE_TAR}" && -f "${ALPINE_TAR}" ]]; then
   echo "[2/5] Extracting Alpine RPi armhf tarball into ${OUT_DIR}..."
@@ -49,6 +69,7 @@ fi
 echo "[3/5] Installing Pi Zero W boot configs (usercfg.txt, cmdline.txt) & read-only data..."
 cp "${ROOT_DIR}/alpine/usercfg.txt" "${OUT_DIR}/usercfg.txt"
 cp "${ROOT_DIR}/alpine/cmdline.txt" "${OUT_DIR}/cmdline.txt"
+cp "${ROOT_DIR}/alpine/wifi-example.txt" "${OUT_DIR}/wifi-example.txt"
 
 mkdir -p "${OUT_DIR}/monsdvm"
 if [[ -n "${DMRIDS_FILE}" && -f "${DMRIDS_FILE}" ]]; then
@@ -74,7 +95,6 @@ mkdir -p \
   "${STAGE}/etc/runlevels/shutdown" \
   "${STAGE}/etc/ssh/sshd_config.d" \
   "${STAGE}/etc/wpa_supplicant" \
-  "${STAGE}/root/.ssh" \
   "${STAGE}/usr/local/bin" \
   "${STAGE}/var/lib/monsdvm"
 
@@ -84,8 +104,10 @@ cat > "${STAGE}/etc/hosts" <<EOF
 ::1		localhost localhost.localdomain
 EOF
 
+# vc4 is the graphics driver for a monitor. It loads with and without one.
 cat > "${STAGE}/etc/modules" <<'EOF'
 i2c-dev
+vc4
 EOF
 
 # Read-only SD card & RAM-only logging to maximize microSD lifespan
@@ -145,10 +167,14 @@ https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}/community
 EOF
 
 # MonsDVM binary, config, RSSI table, and OpenRC service
-cp "${ROOT_DIR}/dist/monsdvm-linux-armv6" "${STAGE}/usr/local/bin/monsdvm"
+cp "${BINARY}" "${STAGE}/usr/local/bin/monsdvm"
 chmod 0755 "${STAGE}/usr/local/bin/monsdvm"
 
-cp "${CONFIG_FILE}" "${STAGE}/etc/monsdvm/monsdvm.json"
+if [[ -n "${CONFIG_FILE}" ]]; then
+  cp "${CONFIG_FILE}" "${STAGE}/etc/monsdvm/monsdvm.json"
+else
+  (cd "${ROOT_DIR}" && go run ./cmd/checkimage config "${STAGE}/etc/monsdvm/monsdvm.json")
+fi
 chmod 0600 "${STAGE}/etc/monsdvm/monsdvm.json"
 
 if [[ -n "${RSSI_FILE}" && -f "${RSSI_FILE}" ]]; then
@@ -172,6 +198,7 @@ EOF
 # Identify to the router by MAC address (clientid). The stock "duid" is built from
 # the boot time, which varies on a Pi without a clock, so the IP would change.
 cat > "${STAGE}/etc/dhcpcd.conf" <<'EOF'
+hostname
 clientid
 persistent
 vendorclassid
@@ -206,10 +233,23 @@ network={
 }
 EOF
   chmod 0600 "${STAGE}/etc/wpa_supplicant/wpa_supplicant.conf"
+else
+  # Without this file wpa_supplicant does not start, and the setup page could not list
+  # the networks nearby.
+  cat > "${STAGE}/etc/wpa_supplicant/wpa_supplicant.conf" <<'EOF'
+ctrl_interface=/var/run/wpa_supplicant
+ap_scan=1
+update_config=1
+country=US
+EOF
+  chmod 0600 "${STAGE}/etc/wpa_supplicant/wpa_supplicant.conf"
 fi
 
-# Root credentials & hardened SSH config
-ROOT_HASH="$(openssl passwd -6 "${ROOT_PASSWORD}")"
+# Without ROOT_PASSWORD nobody can log in with a password ("*").
+ROOT_HASH="*"
+if [[ -n "${ROOT_PASSWORD}" ]]; then
+  ROOT_HASH="$(printf '%s\n' "${ROOT_PASSWORD}" | openssl passwd -6 -stdin)"
+fi
 cat > "${STAGE}/etc/shadow" <<EOF
 root:${ROOT_HASH}:19700:0:99999:7:::
 bin:!::0:::::
@@ -231,18 +271,21 @@ nobody:!::0:::::
 EOF
 chmod 0640 "${STAGE}/etc/shadow"
 
-if [[ -n "${SSH_PUBKEY}" ]]; then
-  echo "${SSH_PUBKEY}" > "${STAGE}/root/.ssh/authorized_keys"
-  chmod 0700 "${STAGE}/root/.ssh"
-  chmod 0600 "${STAGE}/root/.ssh/authorized_keys"
-  cat > "${STAGE}/etc/ssh/sshd_config.d/monsdvm.conf" <<'EOF'
+# SSH is off. It starts with a public key in ssh-key.txt on the SD card, and stops working
+# when that file is gone. Every hotspot makes its own host keys at the first start.
+cat > "${STAGE}/etc/ssh/sshd_config.d/monsdvm.conf" <<'EOF'
 PermitRootLogin prohibit-password
 PasswordAuthentication no
+KbdInteractiveAuthentication no
 EOF
-else
-  cat > "${STAGE}/etc/ssh/sshd_config.d/monsdvm.conf" <<'EOF'
-PermitRootLogin yes
-EOF
+cp "${ROOT_DIR}/alpine/ssh-key.start" "${STAGE}/etc/local.d/20-monsdvm-ssh.start"
+chmod 0755 "${STAGE}/etc/local.d/20-monsdvm-ssh.start"
+if [[ -n "${SSH_PUBKEY}" ]]; then
+  echo "${SSH_PUBKEY}" > "${OUT_DIR}/ssh-key.txt"
+fi
+if [[ -n "${ROOT_PASSWORD}" ]]; then
+  echo "PermitRootLogin yes" > "${STAGE}/etc/ssh/sshd_config.d/monsdvm.conf"
+  ln -sf /etc/init.d/sshd "${STAGE}/etc/runlevels/default/sshd"
 fi
 
 # Non-blocking background first-boot install of stm32flash & i2c-tools into RAM
@@ -267,7 +310,7 @@ done
 for svc in bootmisc hostname localmount modules networking seedrng swclock sysctl syslog wpa_supplicant; do
   ln -sf "/etc/init.d/${svc}" "${STAGE}/etc/runlevels/boot/${svc}"
 done
-for svc in chronyd dhcpcd local monsdvm sshd; do
+for svc in chronyd dhcpcd local monsdvm; do
   ln -sf "/etc/init.d/${svc}" "${STAGE}/etc/runlevels/default/${svc}"
 done
 for svc in killprocs mount-ro savecache; do
@@ -275,8 +318,15 @@ for svc in killprocs mount-ro savecache; do
 done
 
 # Pack apkovl cleanly (COPYFILE_DISABLE=1 avoids macOS ._ AppleDouble metadata files!)
-COPYFILE_DISABLE=1 tar --uid 0 --gid 0 -czf "${OUT_DIR}/${HOSTNAME}.apkovl.tar.gz" -C "${STAGE}" .
+# and leave out the name and the extended attributes of whoever builds the image.
+COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "${OUT_DIR}/${HOSTNAME}.apkovl.tar.gz" -C "${STAGE}" .
 ls -lh "${OUT_DIR}/${HOSTNAME}.apkovl.tar.gz"
+
+if [[ -n "${PERSONAL}" ]]; then
+  echo "This is a PERSONAL image with your settings. Do not give it to anyone."
+else
+  (cd "${ROOT_DIR}" && go run ./cmd/checkimage check "$(cd "${OUT_DIR}" && pwd)")
+fi
 
 if [[ -n "${IMG_OUT}" ]]; then
   echo "[5/5] Creating bootable ${IMG_SIZE_MB}MB MBR+FAT32 SD card image: ${IMG_OUT}..."

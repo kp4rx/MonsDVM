@@ -10,6 +10,7 @@ import (
 
 	"monsdvm/internal/config"
 	"monsdvm/internal/model"
+	"monsdvm/internal/qr"
 )
 
 const (
@@ -78,6 +79,11 @@ type OLED struct {
 	msgLine2    string
 	msgUntil    time.Time
 	msgTimeout  time.Duration
+
+	// Instructions for the setup, nil if none are due
+	setup     *Setup
+	setupCode *qr.Code
+	setupTurn int
 
 	// Scroll & screensaver state
 	scrollOffset       int
@@ -510,8 +516,10 @@ func (o *OLED) Tick() {
 	showingSplash := !o.splashUntil.IsZero() || (!o.infoSet && !activeDMR && o.msgLine1 == "" && o.msgLine2 == "")
 	showingMsg := o.msgLine1 != "" || o.msgLine2 != ""
 
+	needsRender = o.setupTickLocked() || needsRender
+
 	// Check screensaver activation & burn-in drift.
-	if o.cfg.LogoScreensaver && o.infoSet && !activeDMR && !showingSplash && !showingMsg {
+	if o.setup == nil && o.cfg.LogoScreensaver && o.infoSet && !activeDMR && !showingSplash && !showingMsg {
 		if !o.screensaverActive && now.Sub(o.lastActivity) >= o.screensaverTimeout {
 			o.screensaverActive = true
 			o.screensaverTick = 0
@@ -617,6 +625,10 @@ func (o *OLED) renderLocked() {
 	}
 	if !o.splashUntil.IsZero() || !o.infoSet {
 		o.renderSplashLocked()
+		return
+	}
+	if o.setup != nil {
+		o.renderSetupLocked()
 		return
 	}
 	if o.screensaverActive && o.cfg.LogoScreensaver {

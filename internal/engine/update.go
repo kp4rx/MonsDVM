@@ -29,7 +29,7 @@ func (e *Engine) initUpdates() {
 			e.mu.RLock()
 			defer e.mu.RUnlock()
 			t, r := e.cfg.Telemetry, e.cfg.Remote
-			return t.Enable && t.Address() != "" || r.Enable && r.Address() != ""
+			return !e.needsSetup(e.cfg) && (t.Enable && t.Address() != "" || r.Enable && r.Address() != "")
 		},
 		NoticeDelay: 20 * time.Second,
 		Connected:   e.modemConnected,

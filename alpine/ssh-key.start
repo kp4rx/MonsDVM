@@ -1,0 +1,18 @@
+#!/bin/sh
+# SSH only for who has the SD card in hand: it starts if there is a public key in
+# ssh-key.txt on the card. The key is read again at every start, so deleting the file
+# turns SSH off.
+card="${MONSDVM_CARD:-/media/mmcblk0p1}"
+home="${MONSDVM_ROOT_HOME:-/root}"
+
+rm -f "${home}/.ssh/authorized_keys"
+for file in "${card}/ssh-key.txt" "${card}/ssh-key.txt.txt"; do
+	[ -f "${file}" ] || continue
+	keys="$(tr -d '\r' < "${file}" | grep -E '^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp[0-9]+|sk-[a-z0-9@.-]+) ')" || continue
+	mkdir -p "${home}/.ssh"
+	chmod 0700 "${home}/.ssh"
+	(umask 077; printf '%s\n' "${keys}" > "${home}/.ssh/authorized_keys")
+	rc-service sshd start
+	exit
+done
+exit 0

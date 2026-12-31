@@ -44,6 +44,7 @@ func newTestEngine(t *testing.T, opts Options) *Engine {
 	oldMin := modemRetryMin
 	modemRetryMin = 20 * time.Millisecond
 	cfg := config.DefaultConfig()
+	cfg.General.Callsign, cfg.General.ID = "T3ST", 1000001 // it stays silent with the examples
 	cfg.DMR.DMRIdFile = ""
 	cfg.Modem.RSSIMappingFile = ""
 	cfg.Networks = nil

@@ -12,6 +12,7 @@ window.MonsLists = (() => {
   let busy = false; // the reflector lists are being updated
 
   const num = (n) => (n || 0).toLocaleString();
+  const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
   const since = (t) => MonsModes.ago((Date.now() - new Date(t)) / 1000);
 
   function feedback(id, text, kind = "") {
@@ -21,7 +22,7 @@ window.MonsLists = (() => {
 
   // Called with every status.
   function onStatus(sys) {
-    const state = (n, t) => (n ? `${num(n)} entries${t ? `, updated ${since(t)}` : ""}` : "Not downloaded yet");
+    const state = (n, t) => (n ? `${count(n, "entry", "entries")}${t ? `, updated ${since(t)}` : ""}` : "Not downloaded yet");
     $("lists-dmr-state").textContent = state(sys.dmr_id_count, sys.dmr_id_updated);
     $("lists-tg-state").textContent = state(sys.tg_count, sys.tg_updated);
   }
@@ -98,9 +99,9 @@ window.MonsLists = (() => {
   function init(hooks) {
     ({ api, refreshStatus } = hooks);
     $("lists-dmr-btn").addEventListener("click", () => run("dmr", async () =>
-      [`Updated: ${num((await post("/api/dmrids/update")).count)} entries`, "ok"]));
+      [`Updated: ${count((await post("/api/dmrids/update")).count, "entry", "entries")}`, "ok"]));
     $("lists-tg-btn").addEventListener("click", () => run("tg", async () =>
-      [`Updated: ${num((await post("/api/talkgroups/update")).count)} names`, "ok"]));
+      [`Updated: ${count((await post("/api/talkgroups/update")).count, "name", "names")}`, "ok"]));
     $("lists-hosts-btn").addEventListener("click", async () => {
       busy = true;
       await run("hosts", async () => {

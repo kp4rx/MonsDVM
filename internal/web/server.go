@@ -197,6 +197,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		}
 		errCh <- nil
 	}()
+	portalCtx, stopPortal := context.WithCancel(ctx)
+	defer stopPortal()
+	go s.servePortal(portalCtx, srv)
 
 	select {
 	case <-ctx.Done():
@@ -275,6 +278,7 @@ func (s *Server) buildRouter() http.Handler {
 	s.registerLinkRoutes(mux)
 	s.registerProfileRoutes(mux)
 	s.registerUpdateRoutes(mux)
+	s.registerSetupRoutes(mux)
 
 	return s.securityHeaders(s.captivePortalMiddleware(rejectCrossSiteWrites(s.requireLogin(mux))))
 }
@@ -320,6 +324,9 @@ func constantTimeEqual(a, b string) bool {
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if s.sendToSetup(w, r) {
+		return
+	}
 	data, err := indexHTML()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "dashboard index missing")
