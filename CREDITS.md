@@ -3,7 +3,7 @@
 MonsDVM exists because of work the amateur radio community published first. This file records whose
 code, data, tools and services it uses, and under which licences.
 
-Last checked against upstream: 2026-12-30.
+Last checked against upstream: 2026-12-31.
 
 ## 1. Code ported into MonsDVM
 
@@ -64,6 +64,14 @@ All GPL-2.0 or later.
 | `internal/dstar/link.go`, `auth.go` | DStarGateway: `RepeaterHandler`, `DPlusHandler`, `DExtraHandler`, `DCSHandler`, `DPlusAuthenticator` |
 
 The `testdata` directories of these packages hold output recorded from the upstream programs.
+
+### MMDVM_HS (CA6JAU)
+
+<https://github.com/juribeparada/MMDVM_HS>, GPL-2.0 or later. Compared at commit `3a3a60d`.
+
+| MonsDVM file | Derived from |
+|---|---|
+| `internal/calibrate/tone.go` | `CalDMR` (voice data of the 1031 Hz test tone) |
 
 ### Authors
 
@@ -126,6 +134,8 @@ source was not recorded. It is not a copy of Adafruit GFX's `glcdfont.c`: 54 of 
   polarity swapped.
 - **Pi-Star**, which WPSD began as a fork of, and whose configuration layout it shares.
 - **MMDVM** by Jonathan Naylor, G4KLX: <https://github.com/g4klx/MMDVM>. Modem serial protocol.
+- **MMDVMCal** by Jonathan Naylor, G4KLX, Andy Uribe, CA6JAU, and Bryan Biedenkapp, N2PLL:
+  <https://github.com/g4klx/MMDVMCal>. The idea of measuring the error rate while the offset changes.
 - **MMDVM_HS** by Andy Uribe, CA6JAU, and contributors: <https://github.com/juribeparada/MMDVM_HS>.
   Hotspot firmware behaviour and the `stm32flash` GPIO sequence. MonsDVM does not include firmware.
 - **Linux DRM/KMS** user interface (`include/uapi/drm/drm_mode.h`): structure layouts and ioctl numbers

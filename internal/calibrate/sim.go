@@ -1,0 +1,256 @@
+package calibrate
+
+import (
+	"errors"
+	"math"
+	"math/rand/v2"
+	"sync"
+	"time"
+
+	"monsdvm/internal/config"
+	"monsdvm/internal/dmr"
+	"monsdvm/internal/model"
+	"monsdvm/internal/modem"
+)
+
+// Sim is a hotspot board with a DMR radio next to it, for tests and for the mock
+// modem. Its radio needs the offsets RX and TX.
+type Sim struct {
+	RX, TX   int
+	Follows  bool // stops transmitting when a duplex hotspot does
+	Firmware string
+	Color    uint8  // of the radio
+	ID       uint32 // of the radio
+	// Keyed says whether the talk button is held.
+	Keyed func() bool
+
+	freqRX, freqTX int64 // configured
+	rng            *rand.Rand
+
+	mu       sync.Mutex
+	now      func() time.Time
+	out, in  []byte
+	rx, tx   int // offsets in use
+	nextRX   int
+	nextTX   int
+	mode     byte
+	simplex  bool
+	sending  bool // the base station signal of a duplex board
+	granted  bool // the radio got through and transmits
+	pressed  bool // the talk button was held at the last look
+	frame    int
+	at       time.Time // of the next burst
+	toneAt   time.Time // when the radio last played the tone
+	toneSent int
+	closed   bool
+}
+
+// NewSim needs the frequencies of the configuration that the session gets.
+func NewSim(rxFreq, txFreq uint32, rx, tx int) *Sim {
+	return &Sim{RX: rx, TX: tx, Firmware: modem.DefaultMockFirmware, Color: 1, ID: 3180001, now: time.Now,
+		freqRX: int64(rxFreq), freqTX: int64(txFreq), rng: rand.New(rand.NewPCG(1, 2)),
+		Keyed: func() bool { return false }}
+}
+
+// Playing reports whether the radio plays the tone now.
+func (m *Sim) Playing() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.toneAt.IsZero() && m.now().Sub(m.toneAt) < 300*time.Millisecond
+}
+
+// simBER is the share of wrong bits, and whether the signal is found at all.
+func simBER(off int) (float64, bool) {
+	d := math.Abs(float64(off))
+	return min(math.Pow(d/1700, 4), 0.2), d < 1500
+}
+
+func (m *Sim) reply(cmd byte, data ...byte) {
+	m.out = append(m.out, modem.FrameStart, byte(len(data)+3), cmd)
+	m.out = append(m.out, data...)
+}
+
+func (m *Sim) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closed = true
+	return nil
+}
+
+func (m *Sim) Write(p []byte) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return 0, errors.New("closed")
+	}
+	m.in = append(m.in, p...)
+	for len(m.in) > 2 && len(m.in) >= int(m.in[1]) {
+		f := m.in[:m.in[1]]
+		m.in = m.in[m.in[1]:]
+		m.command(f[2], f[3:])
+	}
+	return len(p), nil
+}
+
+func (m *Sim) command(cmd byte, d []byte) {
+	ack := true
+	switch cmd {
+	case modem.CmdGetVersion:
+		m.reply(cmd, append([]byte{1}, m.Firmware...)...)
+		return
+	case modem.CmdGetStatus:
+		var flags byte
+		if m.sending {
+			flags = modem.StatusFlagTX
+		}
+		m.reply(cmd, modem.Cap1DMR, m.mode, flags, 0, 10, 10, 0, 0, 0, 0, 0)
+		return
+	case modem.CmdSetFreq: // takes effect with the configuration, as in MMDVM_HS
+		le := func(b []byte) int64 {
+			return int64(b[0]) | int64(b[1])<<8 | int64(b[2])<<16 | int64(b[3])<<24
+		}
+		m.nextRX, m.nextTX = int(le(d[1:])-m.freqRX), int(le(d[5:])-m.freqTX)
+	case modem.CmdSetConfig:
+		m.rx, m.tx = m.nextRX, m.nextTX
+		m.simplex = d[0]&0x80 != 0
+		m.sending, m.mode = false, modem.ModeIdle
+	case modem.CmdSetMode:
+		m.mode = d[0]
+	case modem.CmdDMRStart:
+		m.sending, ack = d[0] == 1, false
+	case modem.CmdDMRData1, modem.CmdDMRData2:
+		ack = false
+		if off := m.tx - m.TX; off > -1000 && off < 1000 && d[0] == 0 && (m.simplex || m.sending) {
+			voice := 0
+			for i := range 9 {
+				if d[1+i] == tone[i] {
+					voice++
+				}
+			}
+			if voice == 9 {
+				m.toneAt = m.now()
+				m.toneSent++
+			}
+		}
+	}
+	if ack {
+		m.reply(modem.CmdAck, cmd)
+	}
+}
+
+func (m *Sim) Read(p []byte) (int, error) {
+	keyed := m.Keyed()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return 0, errors.New("closed")
+	}
+	m.radio(keyed)
+	n := copy(p, m.out)
+	m.out = m.out[n:]
+	return n, nil
+}
+
+// radio sends the bursts that are due.
+func (m *Sim) radio(keyed bool) {
+	now := m.now()
+	if !keyed {
+		if m.granted {
+			m.burst(model.DTTerminatorWithLC)
+		}
+		m.granted, m.pressed = false, false
+		return
+	}
+	if !m.pressed {
+		m.pressed, m.frame, m.at = true, 0, now
+		m.granted = m.simplex
+	}
+	ber, found := simBER(m.rx - m.RX)
+	if !m.granted {
+		if m.sending {
+			m.granted, m.frame, m.at = true, 0, now
+		} else if found && ber < 0.05 && now.After(m.at) && !m.simplex {
+			m.at = now.Add(500 * time.Millisecond)
+			m.wakeup()
+		}
+		return
+	}
+	if m.Follows && !m.sending && !m.simplex || m.Follows && m.simplex && m.freqRX != m.freqTX {
+		m.granted = false // and it stays off until the button is pressed again
+		m.at = now.Add(time.Hour)
+		return
+	}
+	for ; !now.Before(m.at); m.at = m.at.Add(frameTime) {
+		if now.Sub(m.at) > time.Second {
+			m.at = now
+		}
+		if found {
+			if m.frame == 0 {
+				m.burst(model.DTVoiceLCHeader)
+			} else {
+				m.voice(ber)
+			}
+		}
+		m.frame++
+	}
+}
+
+func (m *Sim) lc() *dmr.LC { return dmr.NewLC(model.FLCOGroup, m.ID, 9) }
+
+// demoID is a radio that the hotspot accepts.
+func demoID(cfg *config.Config) uint32 {
+	id := cfg.DMR.ID
+	for id > 9999999 {
+		id /= 10
+	}
+	if id < 10000 {
+		id = 3180001
+	}
+	return id
+}
+
+func (m *Sim) burst(t model.DataType) {
+	var b [33]byte
+	dmr.EncodeFullLC(m.lc(), b[:], t)
+	st := dmr.SlotType{ColorCode: m.Color, DataType: uint8(t)}
+	st.Encode(b[:])
+	dmr.AddDMRDataSync(b[:], false)
+	m.reply(modem.CmdDMRData2, append([]byte{modem.DMRSyncData | uint8(t)}, b[:]...)...)
+}
+
+func (m *Sim) wakeup() {
+	c := dmr.NewCSBK()
+	raw := make([]byte, 12)
+	raw[0] = 0x80 | byte(dmr.CSBKOBSDwnAct)
+	raw[4], raw[5], raw[6] = 0xFF, 0xFF, 0xFF
+	id := m.ID
+	raw[7], raw[8], raw[9] = byte(id>>16), byte(id>>8), byte(id)
+	c.SetCSBKData(raw)
+	var b [33]byte
+	c.Encode(b[:])
+	st := dmr.SlotType{ColorCode: m.Color, DataType: uint8(model.DTCSBK)}
+	st.Encode(b[:])
+	dmr.AddDMRDataSync(b[:], false)
+	m.reply(modem.CmdDMRData1, append([]byte{modem.DMRIdleRX | modem.DMRSyncData | uint8(model.DTCSBK)}, b[:]...)...)
+}
+
+func (m *Sim) voice(ber float64) {
+	b := tone
+	n := byte((m.frame - 1) % 6)
+	ctrl := n
+	if n == 0 {
+		ctrl = modem.DMRSyncAudio
+		dmr.AddDMRAudioSync(b[:], false)
+	} else {
+		var ed dmr.EmbeddedData
+		ed.SetLC(m.lc())
+		emb := dmr.EMB{ColorCode: m.Color, LCSS: ed.GetData(b[:], n)}
+		emb.Encode(b[:])
+	}
+	for i := range 264 {
+		if (i < 108 || i >= 156) && m.rng.Float64() < ber {
+			b[i/8] ^= 0x80 >> (i % 8)
+		}
+	}
+	m.reply(modem.CmdDMRData2, append([]byte{ctrl}, b[:]...)...)
+}

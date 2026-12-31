@@ -1168,6 +1168,11 @@
     $("cfg-modem-port").value = m.port || "/dev/ttyAMA0";
     $("cfg-modem-speed").value = String(m.speed || 115200);
     $("cfg-modem-txdelay").value = m.tx_delay ?? 100;
+    const beacon = cfg.beacon || {};
+    $("cfg-beacon-enable").checked = Boolean(beacon.enable);
+    const every = $("cfg-beacon-minutes"), minutes = String(beacon.minutes || 10);
+    if (![...every.options].some((o) => o.value === minutes)) every.add(new Option(`${minutes} minutes`, minutes));
+    every.value = minutes;
     $("cfg-modem-rxoffset").value = m.rx_offset ?? 0;
     $("cfg-modem-txoffset").value = m.tx_offset ?? 0;
     $("cfg-modem-dmrdelay").value = m.dmr_delay ?? 0;
@@ -1484,6 +1489,11 @@
         description: $("cfg-description").value.trim(),
         url: $("cfg-url").value.trim(),
       },
+      beacon: {
+        ...(base.beacon || {}),
+        enable: $("cfg-beacon-enable").checked,
+        minutes: intVal("cfg-beacon-minutes", 10),
+      },
       modem: {
         ...(base.modem || {}),
         hardware: $("cfg-hardware-select")?.value || "",
@@ -1671,6 +1681,14 @@
         for (const c of [state.config, state.advConfig]) if (c) c.update = { ...c.update, ...s };
         if (state.advConfig && !advChanged()) showAdvancedSection();
       },
+    });
+  }
+
+  function initCalibration() {
+    MonsCalibrate.init({
+      api: apiJSON, toast: showToast,
+      unsaved: () => state.cfgDirty || Boolean(state.advConfig && advChanged()),
+      saved: reloadSettings,
     });
   }
 
@@ -3322,6 +3340,7 @@
     initDialogFallback();
     initProfiles();
     initUpdates();
+    initCalibration();
     initTabs();
     initOLEDControls();
     initLastHeardControls();

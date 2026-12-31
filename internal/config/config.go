@@ -21,6 +21,7 @@ type Config struct {
 	Modem    ModemConfig     `json:"modem"`
 	DMR      DMRConfig       `json:"dmr"`
 	Modes    ModesConfig     `json:"modes"`
+	Beacon   BeaconConfig    `json:"beacon"`
 	OLED     OLEDConfig      `json:"oled"`
 	Screen   ScreenConfig    `json:"screen"`
 	Networks []NetworkConfig `json:"networks"`
@@ -83,6 +84,12 @@ type ModemConfig struct {
 
 // MinListHours is the shortest time between automatic downloads of a list: 7 days.
 const MinListHours = 7 * 24
+
+// BeaconConfig is the station's callsign in Morse code, which FM radios can hear.
+type BeaconConfig struct {
+	Enable  bool `json:"enable"`
+	Minutes int  `json:"minutes"` // between two beacons, if no call is on
+}
 
 type DMRConfig struct {
 	Enable         bool   `json:"enable"`
@@ -466,6 +473,10 @@ func (c *Config) Normalize() {
 	}
 	c.Screen.SaverMinutes = saver
 	c.Modes.normalize()
+	if c.Beacon.Minutes <= 0 {
+		c.Beacon.Minutes = 10
+	}
+	c.Beacon.Minutes = min(c.Beacon.Minutes, 60)
 	if c.General.Timeout <= 0 {
 		c.General.Timeout = 240
 	}
@@ -663,6 +674,14 @@ func applyMMDVMHostINI(cfg *Config, sections map[string][]iniKV) {
 			cfg.General.Duplex = parseBool(kv.Val)
 		case "Display":
 			cfg.OLED.Enable = strings.EqualFold(kv.Val, "OLED")
+		}
+	}
+	for _, kv := range sections["CW Id"] {
+		switch kv.Key {
+		case "Enable":
+			cfg.Beacon.Enable = parseBool(kv.Val)
+		case "Time":
+			cfg.Beacon.Minutes = parseInt(kv.Val, cfg.Beacon.Minutes)
 		}
 	}
 	for _, kv := range sections["Info"] {

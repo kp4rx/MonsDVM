@@ -41,18 +41,17 @@ func renderIndexHTML() ([]byte, error) {
 			return
 		}
 		h := sha256.New()
-		for _, p := range []string{"static/app.css", "static/modes.js", "static/remote.js", "static/profiles.js", "static/updates.js", "static/app.js"} {
-			if b, err := staticFS.ReadFile(p); err == nil {
+		files := []string{"app.css", "modes.js", "remote.js", "profiles.js", "updates.js", "calibrate.js", "app.js"}
+		for _, f := range files {
+			if b, err := staticFS.ReadFile("static/" + f); err == nil {
 				_, _ = h.Write(b)
 			}
 		}
 		ver := fmt.Sprintf("%x", h.Sum(nil))[:8]
-		html := strings.ReplaceAll(string(raw), `"/static/app.css"`, fmt.Sprintf(`"/static/app.css?v=%s"`, ver))
-		html = strings.ReplaceAll(html, `"/static/app.js"`, fmt.Sprintf(`"/static/app.js?v=%s"`, ver))
-		html = strings.ReplaceAll(html, `"/static/modes.js"`, fmt.Sprintf(`"/static/modes.js?v=%s"`, ver))
-		html = strings.ReplaceAll(html, `"/static/remote.js"`, fmt.Sprintf(`"/static/remote.js?v=%s"`, ver))
-		html = strings.ReplaceAll(html, `"/static/profiles.js"`, fmt.Sprintf(`"/static/profiles.js?v=%s"`, ver))
-		html = strings.ReplaceAll(html, `"/static/updates.js"`, fmt.Sprintf(`"/static/updates.js?v=%s"`, ver))
+		html := string(raw)
+		for _, f := range files {
+			html = strings.ReplaceAll(html, `"/static/`+f+`"`, fmt.Sprintf(`"/static/%s?v=%s"`, f, ver))
+		}
 		indexHTMLData = []byte(html)
 	})
 	if loadErr != nil {
@@ -269,6 +268,7 @@ func (s *Server) buildRouter() http.Handler {
 	mux.HandleFunc("POST /api/networks/{name}/unlink", s.handleNetworkUnlink)
 	mux.HandleFunc("POST /api/dmrids/update", s.handleUpdateDMRIDs)
 	mux.HandleFunc("POST /api/talkgroups/update", s.handleUpdateTGLists)
+	s.registerCalibrationRoutes(mux)
 	mux.HandleFunc("POST /api/system/restart", s.handleSystemRestart)
 	mux.HandleFunc("POST /api/system/power", s.handleSystemPower)
 

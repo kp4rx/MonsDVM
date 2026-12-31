@@ -2162,3 +2162,39 @@ body.simple-home .modes-card { display: none; }
   body.simple-home .update-pill { order: 1; }
   .update-new { flex-direction: column; }
 }
+
+/* ==================== CALIBRATION ==================== */
+.cal-start { margin-bottom: 16px; }
+.cal-dialog { max-width: min(520px, calc(100vw - 24px)); }
+.cal-steps {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+.cal-steps li {
+  flex: 1;
+  padding-top: 6px;
+  border-top: 3px solid var(--border-strong);
+  color: var(--text-dim);
+  font-size: 0.78rem;
+}
+.cal-steps li.on { border-color: var(--accent); color: var(--text); font-weight: 600; }
+.cal-steps li.done { border-color: var(--green); color: var(--text-muted); }
+.cal-dialog p { margin: 0 0 10px; }
+.cal-dialog ul { margin: 0 0 12px; padding-left: 20px; color: var(--text-muted); font-size: 0.9rem; }
+.cal-dialog li { margin-bottom: 4px; }
+.cal-chart svg { display: block; width: 100%; height: auto; }
+.cal-chart .axis { stroke: var(--border-strong); }
+.cal-chart .limit { stroke: var(--amber); stroke-dasharray: 4 4; }
+.cal-chart .line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.cal-chart circle { fill: var(--accent); }
+.cal-chart text { fill: var(--text-muted); font-size: 11px; }
+.cal-dialog .cal-now { color: var(--text); }
+.cal-dialog .modal-actions { flex-wrap: wrap; margin-top: 16px; }
+.cal-dialog .modal-actions .btn { min-height: 44px; }
+.cal-dialog .cal-big { flex: 1 1 100%; min-height: 64px; font-size: 1.05rem; }
+.cal-result { width: 100%; margin-bottom: 12px; border-collapse: collapse; }
+.cal-result th, .cal-result td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: right; }
+.cal-result th:first-child { text-align: left; }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"monsdvm/internal/brandmeister"
+	"monsdvm/internal/calibrate"
 	"monsdvm/internal/config"
 	"monsdvm/internal/display"
 	"monsdvm/internal/dmr"
@@ -107,6 +108,11 @@ type Engine struct {
 	loopDone chan struct{}
 
 	flashMu       sync.Mutex
+	calMu         sync.Mutex
+	cal           *calibrate.Session // the newest one, also after it ended
+	calDone       chan struct{}      // closed when it released the modem
+	calProfile    string
+	lastMorse     time.Time // only for the RF goroutine
 	flashing      bool
 	flashProgress flasher.Progress
 
@@ -208,7 +214,7 @@ func (e *Engine) logf(level, source, format string, args ...any) {
 
 // ErrModemBusy is returned when an operation needs the modem while its port is
 // in use for flashing or hardware detection.
-var ErrModemBusy = errors.New("modem is busy (firmware flash or hardware detection in progress)")
+var ErrModemBusy = errors.New("modem is busy (firmware flash, calibration or hardware detection in progress)")
 
 // Start initializes and launches all hotspot subsystems.
 func (e *Engine) Start(parentCtx context.Context) error {
@@ -226,6 +232,7 @@ func (e *Engine) Start(parentCtx context.Context) error {
 
 // Stop gracefully shuts down modem, gateway, OLED, and background loops.
 func (e *Engine) Stop() {
+	e.endCalibration()
 	e.lifeMu.Lock()
 	defer e.lifeMu.Unlock()
 	e.stopping = e.portHeld
@@ -557,6 +564,7 @@ func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Control
 			e.logf("WARN", "modem", "Could not switch to idle: %v", err)
 		}
 	}
+	morse := e.newMorse(m, dmrCtrl, modes)
 	delay := modemRetryMin
 	retryAt := lastTick.Add(delay)
 	lastErr := ""
@@ -611,9 +619,11 @@ func (e *Engine) runRF(ctx context.Context, m *modem.Modem, dmrCtrl *dmr.Control
 		}
 		if modes == nil {
 			dmrCtrl.Clock()
+			morse.tick(now)
 			continue
 		}
 		modes.arb.tick(now, elapsed)
+		morse.tick(now)
 		if !checkAt.IsZero() && now.After(checkAt) {
 			checkAt = time.Time{}
 			modes.arb.missing = map[mode.ID]bool{}

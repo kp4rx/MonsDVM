@@ -1,0 +1,218 @@
+package calibrate
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"monsdvm/internal/config"
+	"monsdvm/internal/modem"
+)
+
+// user plays the person with the radio. Time runs only when the session sleeps.
+type user struct {
+	t     *testing.T
+	s     *Session
+	sim   *Sim
+	mu    sync.Mutex
+	clock time.Time
+
+	hold    time.Duration // how long the button is held at most
+	react   time.Duration // how late a silence is noticed
+	never   bool          // does not press "gone"
+	early   bool          // presses "gone" at once
+	leaves  State         // closes the page at this step
+	states  []State
+	since   time.Time // of the state
+	keyFrom time.Time
+	keyed   bool
+	silent  time.Time
+	st      Status
+}
+
+func (u *user) now() time.Time { u.mu.Lock(); defer u.mu.Unlock(); return u.clock }
+
+func (u *user) sleep(d time.Duration) {
+	u.mu.Lock()
+	u.clock = u.clock.Add(d)
+	now := u.clock
+	u.mu.Unlock()
+	if u.leaves != "" && u.st.State == u.leaves {
+		return
+	}
+	u.st = u.s.Status()
+	st := u.st.State
+	if len(u.states) == 0 || u.states[len(u.states)-1] != st {
+		u.states = append(u.states, st)
+		u.since = now
+	}
+	in := now.Sub(u.since)
+	want := in > time.Second && (st == Key || st == Press) || u.keyed && (st == RX || st == Key || st == Press) || in < time.Second && u.keyed && st == Release
+	if st == Key && u.st.Again && in < time.Second || st == Press && in < time.Second {
+		want = false // asked to let go and press again
+	}
+	if want && !u.keyed {
+		u.keyFrom = now
+	}
+	if u.hold > 0 && u.keyed && now.Sub(u.keyFrom) > u.hold {
+		want = false
+		u.since = now // presses again after a second if asked
+	}
+	u.keyed = want
+	playing := u.sim.Playing()
+	if playing {
+		u.silent = now
+	}
+	quiet := now.Sub(u.silent) > u.react+1500*time.Millisecond // the pause between two tones
+	switch {
+	case st == TXReady && in > time.Second:
+		_ = u.s.Answer(st, Next)
+	case st == TXFind && playing:
+		_ = u.s.Answer(st, Yes)
+	case st == TXFind && in > 4*time.Second:
+		if quiet && u.s.Answer(st, No) == nil {
+			u.silent = now
+		}
+	case (st == TXUp || st == TXDown) && !u.never && (u.early || in > 3*time.Second && quiet):
+		_ = u.s.Answer(st, Gone)
+	case st == Press && in > 20*time.Second:
+		_ = u.s.Answer(st, No)
+	}
+}
+
+func setup(t *testing.T, duplex bool, rx, tx int) *user {
+	cfg := config.DefaultConfig()
+	cfg.General.Duplex = duplex
+	cfg.General.ID, cfg.DMR.ID = 3180001, 318000101
+	cfg.Info.RXFrequency, cfg.Info.TXFrequency = 434450000, 434450000
+	if duplex {
+		cfg.Info.RXFrequency = 439450000
+	}
+	cfg.DMR.ColorCode = 1
+	sim := NewSim(cfg.Info.RXFrequency, cfg.Info.TXFrequency, rx, tx)
+	u := &user{t: t, sim: sim, clock: time.Unix(1e9, 0), react: 500 * time.Millisecond}
+	u.s = New(cfg, sim)
+	u.s.now, u.s.sleep = u.now, u.sleep
+	sim.now, sim.Keyed = u.now, func() bool { return u.keyed }
+	u.silent = u.clock
+	return u
+}
+
+func (u *user) check(rx, tx int) {
+	u.t.Helper()
+	began := u.clock
+	if err := u.s.Run(); err != nil {
+		u.t.Fatalf("%v after %v, states %v", err, u.clock.Sub(began), u.states)
+	}
+	st := u.s.Status()
+	u.t.Logf("took %v: RX %+d (BER %.1f%%), TX %+d, call %q, states %v", u.clock.Sub(began).Round(time.Second), st.NewRX, st.BER, st.NewTX, st.Call, u.states)
+	for _, p := range st.Points {
+		u.t.Logf("  %+5d Hz %5.2f %% lost=%v", p.Offset, p.BER, p.Lost)
+	}
+	if d := st.NewRX - rx; d < -100 || d > 100 {
+		u.t.Errorf("receive offset %+d, want %+d", st.NewRX, rx)
+	}
+	if d := st.NewTX - tx; d < -100 || d > 100 {
+		u.t.Errorf("transmit offset %+d, want %+d", st.NewTX, tx)
+	}
+	if st.State != Result || !st.RXDone || !st.TXDone || st.Running {
+		u.t.Errorf("status %+v", st)
+	}
+}
+
+func TestSimplex(t *testing.T) {
+	u := setup(t, false, 450, -300)
+	u.check(450, -300)
+}
+
+func TestDuplex(t *testing.T) {
+	u := setup(t, true, -250, 400)
+	u.check(-250, 400)
+	if got := u.s.Status().Call; got != "TG 9 on TS2" {
+		t.Errorf("call %q", got)
+	}
+}
+
+func TestFarOff(t *testing.T) {
+	u := setup(t, true, 1900, -1700)
+	u.check(1900, -1700)
+}
+
+// A radio that stops with the hotspot's signal gets one transmission per step.
+func TestDuplexRadioFollows(t *testing.T) {
+	u := setup(t, true, 300, 0)
+	u.sim.Follows = true
+	u.check(300, 0)
+	if !strings.Contains(strings.Join(strs(u.states), " "), string(Press)) {
+		t.Errorf("states %v", u.states)
+	}
+}
+
+func strs(l []State) (out []string) {
+	for _, s := range l {
+		out = append(out, string(s))
+	}
+	return out
+}
+
+// Letting go of the button too early must not look like the edge of the range.
+func TestRadioStopsEarly(t *testing.T) {
+	for _, duplex := range []bool{false, true} {
+		u := setup(t, duplex, 200, 100)
+		u.hold = 7 * time.Second
+		u.check(200, 100)
+	}
+}
+
+func TestSlowUser(t *testing.T) {
+	u := setup(t, false, 0, 200)
+	u.react = 4 * time.Second
+	u.check(0, 200)
+}
+
+func TestFailures(t *testing.T) {
+	run := func(name, want string, change func(*user)) {
+		t.Run(name, func(t *testing.T) {
+			u := setup(t, false, 0, 0)
+			change(u)
+			err := u.s.Run()
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("got %v, want %q; states %v", err, want, u.states)
+			}
+			if st := u.s.Status(); st.State != Failed || st.Running || st.Error == "" {
+				t.Errorf("status %+v", st)
+			}
+			if !u.sim.closed || u.sim.sending {
+				t.Error("the modem was not released")
+			}
+		})
+	}
+	run("no radio", "no signal", func(u *user) { u.sim.RX = 9000 })
+	run("no tone", "does not play", func(u *user) { u.sim.TX = 9000 })
+	run("never pressed", "nobody pressed", func(u *user) { u.never = true })
+	run("too early", "too early", func(u *user) { u.early = true })
+	run("page closed", "page was closed", func(u *user) { u.leaves = TXUp })
+	run("repeater board", "no radio of its own", func(u *user) { u.sim.Firmware = "MMDVM 20260101 (D-Star/DMR)" })
+	run("canceled", "canceled", func(u *user) { u.s.Cancel() })
+}
+
+func TestAnswer(t *testing.T) {
+	u := setup(t, false, 0, 0)
+	if err := u.s.Answer(TXUp, Gone); !errors.Is(err, ErrTooLate) {
+		t.Errorf("answer to another step: %v", err)
+	}
+	u.s.enter(TXUp)
+	if err := u.s.Answer(TXUp, Yes); err == nil {
+		t.Error("wrong answer accepted")
+	}
+	if err := u.s.Answer(TXUp, Gone); err != nil {
+		t.Error(err)
+	}
+	if err := u.s.Answer(TXUp, Gone); !errors.Is(err, ErrTooLate) {
+		t.Errorf("double click: %v", err)
+	}
+}
+
+var _ modem.Transport = (*Sim)(nil)

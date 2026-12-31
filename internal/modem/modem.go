@@ -104,6 +104,7 @@ type Modem struct {
 	mode        uint8
 	tx          bool
 	txInhibit   bool
+	bsOn        bool // the duplex transmitter was asked for
 	cd          bool
 	lockout     bool
 	adcOverflow bool
@@ -220,7 +221,7 @@ func (m *Modem) Reopen() error {
 	m.transport = nil
 	m.ownsTransport = false
 	m.connected = false
-	m.tx = false
+	m.tx, m.bsOn = false, false
 	m.mode = ModeIdle
 	next := New(m.cfg, m.injected)
 	m.mu.Unlock()
@@ -349,6 +350,36 @@ func (m *Modem) setFrequencyLocked() error {
 	}
 	m.tunedRX, m.tunedTX = rx, tx
 	return nil
+}
+
+// Retune gives an open modem another configuration: frequencies, offsets, duplex
+// or simplex and the modes. MMDVM_HS takes over a new frequency only with
+// SET_CONFIG, which resets the radio chip, so what is being sent is cut off.
+func (m *Modem) Retune(cfg *config.Config) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.transport == nil {
+		return errors.New("modem not open")
+	}
+	m.cfg = cfg
+	m.txDMR1, m.txDMR2 = nil, nil
+	if err := m.setFrequencyLocked(); err != nil {
+		return err
+	}
+	if err := m.writeConfigLocked(); err != nil {
+		return err
+	}
+	// What was received until now belongs to the old frequency.
+	m.rxDMR1, m.rxDMR2 = nil, nil
+	m.dmrSpace1, m.dmrSpace2 = 0, 0
+	m.mode, m.tx, m.bsOn = ModeIdle, false, false
+	return nil
+}
+
+// HasOffsets reports whether the offsets do anything: only hotspot boards have a
+// radio chip that the modem tunes.
+func (m *Modem) HasOffsets() bool {
+	return m.HWType() != HWTypeMMDVM
 }
 
 // Tuning describes what the modem was tuned to, for the log.
@@ -595,6 +626,12 @@ func (m *Modem) handleFrameLocked() {
 			m.modes[mode.POCSAG].space = st.POCSAGSpace
 			m.modes[mode.M17].space = st.M17Space
 			m.noteModesLocked(st)
+			// The firmware remembers that its duplex transmitter was started, also
+			// through a new configuration and a restart of this program, and goes on
+			// in the next DMR mode. It must not send an empty carrier.
+			if st.TX && st.Mode == ModeDMR && m.cfg.General.Duplex && !m.bsOn {
+				_ = m.writeAllLocked(BuildDMRStartFrame(false))
+			}
 			m.inactivityElapsed = 0
 			m.inactivityRunning = true
 			m.connected = true
@@ -805,8 +842,10 @@ func (m *Modem) WriteDMRStart(tx bool) error {
 			}
 			m.mode = ModeDMR
 		}
+		m.bsOn = true
 		return m.writeAllLocked(BuildDMRStartFrame(true))
 	}
+	m.bsOn = false
 	if m.mode != ModeDMR {
 		return nil
 	}

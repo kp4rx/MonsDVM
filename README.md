@@ -35,6 +35,10 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
   - Alpine/Linux `wpa_supplicant` & `wpa_cli`/`iw` status, nearby AP scanner, saved network management, connect, and regulatory country setting
 - **STM32 Modem Firmware Flasher (`internal/flasher`)**
   - Wraps `stm32flash` with WPSD's GPIO 20/21 BOOT0/NRST bootloader sequence, automatic swapped-polarity fallback, gpiochip base offset auto-detection, `.bin`/`.hex` validation, safe MMDVM pause/restart, and live SSE progress streaming
+- **Calibration with your radio (`internal/calibrate`)**
+  - A guided dialog finds the receive offset by itself while you hold the talk button, and the transmit offset with a test tone: press a button when your radio goes silent
+- **Morse beacon**, off by default
+  - The callsign in Morse code every 10 minutes (or another interval) for FM radios, when no call is on
 - **Read-Only SD Card & RAM-Only Logging (`internal/persist`, `alpine/`)**
   - Boots with `/media/mmcblk0p1` mounted `ro` and `/var/log` + BusyBox `syslogd -C256` strictly in RAM `tmpfs` (zero SD card wear during normal operation)
   - Saving config, Wi-Fi networks, or favorites briefly unlocks `rw`, packs the files with `lbu package`, replaces the old archive only when the new one is complete on the card (a power cut does not lose the settings), syncs, and unconditionally relocks `ro`

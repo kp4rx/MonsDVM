@@ -597,8 +597,32 @@
           </fieldset>
 
           <fieldset class="card cfg-section" data-sec="radio">
+            <legend>Morse beacon</legend>
+            <p class="card-sub cfg-intro">Sends your callsign in Morse code on the transmit frequency, for FM radios. It waits while a call is on.</p>
+            <div class="form-grid">
+              <label class="field">
+                <span>Send every</span>
+                <select id="cfg-beacon-minutes">
+                  <option value="5">5 minutes</option>
+                  <option value="10">10 minutes</option>
+                  <option value="15">15 minutes</option>
+                  <option value="20">20 minutes</option>
+                  <option value="30">30 minutes</option>
+                  <option value="60">60 minutes</option>
+                </select>
+              </label>
+            </div>
+            <div class="check-row">
+              <label class="check-field"><input type="checkbox" id="cfg-beacon-enable"> <span>Morse beacon on</span></label>
+            </div>
+          </fieldset>
+
+          <fieldset class="card cfg-section" data-sec="radio">
             <legend>Calibration</legend>
-            <p class="card-sub cfg-intro">Set the offsets if your radio hears the hotspot poorly or the error rate (BER) is high.</p>
+            <p class="card-sub cfg-intro">The offsets correct small frequency errors of the hotspot board. Calibrate if your radio hears the hotspot poorly or the error rate (BER) is high.</p>
+            <div class="check-row cal-start">
+              <button type="button" class="btn btn-primary" id="btn-calibrate">Calibrate with my radio…</button>
+            </div>
             <div class="form-grid">
               <label class="field">
                 <span>Receive offset (Hz)</span>
@@ -1535,6 +1559,20 @@
     </form>
   </dialog>
 
+  <!-- Calibration with a radio (calibrate.js) -->
+  <dialog id="cal-dialog" class="modal-dialog cal-dialog" aria-labelledby="cal-title">
+    <div class="modal-box">
+      <ol class="cal-steps" id="cal-steps" aria-hidden="true">
+        <li>Receive</li><li>Transmit</li><li>Save</li>
+      </ol>
+      <h3 id="cal-title"></h3>
+      <div id="cal-text" aria-live="polite"></div>
+      <div id="cal-chart" class="cal-chart" hidden></div>
+      <p id="cal-now" class="cal-now mono" hidden></p>
+      <div class="modal-actions" id="cal-actions"></div>
+    </div>
+  </dialog>
+
   <!-- Toast Notification Region -->
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
@@ -1542,6 +1580,7 @@
   <script src="/static/remote.js" defer></script>
   <script src="/static/profiles.js" defer></script>
   <script src="/static/updates.js" defer></script>
+  <script src="/static/calibrate.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>
