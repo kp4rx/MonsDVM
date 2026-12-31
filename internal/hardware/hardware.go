@@ -1561,7 +1561,7 @@ var boardPresets = []BoardPreset{
 		Name:           "Virtual Mock Modem (No Hardware / Dev Mode)",
 		Category:       CategoryCustomVirtual,
 		Vendor:         "MonsDVM",
-		Description:    "Built-in software-emulated full-duplex MMDVM_HS_Dual_Hat modem with virtual OLED mirror for development and testing.",
+		Description:    "Built-in software-emulated full-duplex MMDVM_HS_Dual_Hat modem for development and testing.",
 		Protocol:       "mock",
 		Port:           "mock",
 		Speed:          115200,

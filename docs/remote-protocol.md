@@ -262,7 +262,7 @@ server cannot be reached.
 
 `POST /api/update/install` `{"version": "0.9.1"}` → 202 and the same answer; the work goes on in the background. 409 if that
 version is not the available one or an update is already running. The hotspot is off the air for about half a minute, and
-its session changes. Afterwards `last` tells whether it worked.
+its session changes. Afterwards `last` tells whether it was successful.
 
 `PUT /api/update/settings` with the five settings → 200 and the same answer; 400 for bad values.
 

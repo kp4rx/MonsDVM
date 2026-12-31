@@ -11,12 +11,14 @@ window.MonsUpdates = (() => {
   const DAYS = ["daily", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
   const dayName = (d) => d[0].toUpperCase() + d.slice(1);
   const KEEP = "monsdvm_update"; // survives the reload of the page and a login
+  const TRIED = "monsdvm_reloaded"; // the version for which this page was reloaded
 
   // From app.js: api, toast, confirm, isHome, unsaved() and
   // settingsSaved(settings), for the other forms with the configuration.
   let app = null;
   let up = null;        // last answer of /api/update
-  let running = "";     // version of the program when this page was loaded
+  // Version of the program that this page came from.
+  const running = (document.querySelector('meta[name="monsdvm-version"]') || {}).content || "";
   let available = "";   // from the status
   let lost = 0;         // since when the hotspot does not answer
   let job = null;       // the update being followed: {to, last, back}
@@ -40,14 +42,26 @@ window.MonsUpdates = (() => {
     } catch (_) {}
   }
 
-  // A new program has new page files. Unsaved settings are not thrown away.
+  // A new program has new page files, and so has the old one if it comes back. This is
+  // asked with every status, so the page reloads as soon as nothing would be lost: no
+  // unsaved settings and no open dialog, such as a calibration. It reloads only once for
+  // a version. If that did not help, the notice stays.
   function checkVersion(version) {
-    if (version && !running) running = version;
-    if (version && version !== running) {
-      if (app.isHome || !app.unsaved()) return location.reload();
-      if ($("upd-reload").hidden) app.toast("The hotspot runs a new version. Save your settings, then reload this page.");
-      $("upd-reload").hidden = false;
+    if (!version || !running) return;
+    if (version === running) {
+      $("upd-reload").hidden = true;
+      try { sessionStorage.removeItem(TRIED); } catch (_) {}
+      return;
     }
+    if (!document.querySelector("dialog[open]") && (app.isHome || !app.unsaved())) {
+      try {
+        if (sessionStorage.getItem(TRIED) !== version) {
+          sessionStorage.setItem(TRIED, version);
+          return location.reload();
+        }
+      } catch (_) {} // without a memory it could reload forever
+    }
+    $("upd-reload").hidden = false;
   }
 
   // Called with every status.
@@ -55,8 +69,6 @@ window.MonsUpdates = (() => {
     checkVersion(sys.version);
     const found = sys.update_version || "";
     if (found !== available) {
-      // The home page is not told the version, but this is the sign of a new one.
-      if (app.isHome && !found) return location.reload();
       available = found;
       if (!app.isHome) load();
     }
@@ -136,12 +148,12 @@ window.MonsUpdates = (() => {
   function finish() {
     const last = up.last;
     if (last && JSON.stringify(last) !== job.last) {
-      if (last.ok) app.toast(`The update to ${last.to} worked`, "ok");
-      else app.toast(`The update to ${last.to} failed`, "err");
+      if (last.ok) app.toast(`The update from ${last.from} to ${last.to} was successful.`, "ok");
+      else app.toast(`The update from ${last.from} to ${last.to} failed.`, "err");
       return follow(null);
     }
     if (up.error) {
-      app.toast(`The update to ${job.to} failed`, "err");
+      app.toast(`The update to ${job.to} failed.`, "err");
       return follow(null);
     }
     if (!job.back) follow({ ...job, back: Date.now() });
@@ -199,7 +211,7 @@ window.MonsUpdates = (() => {
     const last = up.last;
     if (!up.supported) banner("upd-result", `This hotspot cannot update itself: ${up.error || "no reason given"}`, "warn");
     else if (busy || !last) banner("upd-result", "", "ok");
-    else if (last.ok) banner("upd-result", `The update from ${last.from} to ${last.to} worked (${when(last.at)}).`, "ok");
+    else if (last.ok) banner("upd-result", `The update from ${last.from} to ${last.to} was successful. (${when(last.at)})`, "ok");
     else banner("upd-result", `The update from ${last.from} to ${last.to} failed (${when(last.at)}): ${last.error || "no reason given"}. The hotspot runs version ${up.version}.`, "danger");
     // The same reason is not shown twice.
     const told = (last && !last.ok && last.error === up.error) || $("upd-feedback").textContent.includes(up.error);
@@ -352,13 +364,13 @@ window.MonsUpdates = (() => {
 
   function init(hooks) {
     app = hooks;
+    $("upd-reload-btn").addEventListener("click", () => location.reload());
     if (app.isHome) return;
     $("hdr-version").before($("hdr-update")); // the row of the tabs has room for it
     try { job = JSON.parse(sessionStorage.getItem(KEEP)); } catch (_) {}
     $("upd-day").replaceChildren(...DAYS.map((d) => new Option(d === "daily" ? "Every day" : dayName(d), d)));
     $("upd-check").addEventListener("click", check);
     $("upd-install").addEventListener("click", install);
-    $("upd-reload-btn").addEventListener("click", () => location.reload());
     $("upd-form").addEventListener("submit", save);
     $("upd-form").addEventListener("input", (e) => {
       edited = true;

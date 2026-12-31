@@ -61,7 +61,7 @@ func main() {
 		writeConfig = flag.String("write-config", "", "Write imported/default config to JSON path and exit")
 		listenAddr  = flag.String("listen", "", "Override web dashboard listen address (e.g. :80 or :8080)")
 		mockModem   = flag.Bool("mock-modem", false, "Use built-in virtual MMDVM_HS_Dual_Hat mock modem (for dev/testing)")
-		noOLED      = flag.Bool("no-oled", false, "Disable hardware I2C OLED output (keeps virtual OLED mirror)")
+		noOLED      = flag.Bool("no-oled", false, "Disable hardware I2C OLED output")
 		showVersion = flag.Bool("version", false, "Print version and exit")
 	)
 	flag.Parse()

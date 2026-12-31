@@ -1,0 +1,25 @@
+        <article class="card oled-card">
+          <div class="card-header">
+            <div>
+              <h2>Virtual OLED Mirror</h2>
+              <span class="card-sub mono" id="oled-model">128×64 SSD1306</span>
+            </div>
+            <div class="oled-toolbar">
+              <div class="seg-group" role="group" aria-label="OLED display scale">
+                <button type="button" class="seg-btn active" data-oled-scale="2">2×</button>
+                <button type="button" class="seg-btn" data-oled-scale="3">3×</button>
+              </div>
+              <select id="oled-phosphor" class="select-compact" aria-label="OLED phosphor color">
+                <option value="cyan" selected>Cyan</option>
+                <option value="white">White</option>
+                <option value="amber">Amber</option>
+              </select>
+            </div>
+          </div>
+          <div class="oled-stage">
+            <div class="oled-bezel" data-phosphor="cyan" id="oled-bezel">
+              <canvas id="oled-canvas" width="128" height="64" class="oled-canvas scale-2" role="img" aria-label="Live hardware OLED 128x64 mirror"></canvas>
+            </div>
+          </div>
+        </article>
+

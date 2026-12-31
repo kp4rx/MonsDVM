@@ -829,13 +829,10 @@ func TestSSEFlashProgressDelivery(t *testing.T) {
 		}
 	}
 
-	// Drain initial status & oled events.
+	// Drain the initial status.
 	ev1, data1, ok := readSSE()
 	if !ok || ev1 != "status" || !strings.Contains(data1, `"fs_read_only":true`) || !strings.Contains(data1, `"alpine-ram-ro"`) {
 		t.Fatalf("expected initial status with fs_read_only, got %q %q", ev1, data1)
-	}
-	if ev2, _, ok := readSSE(); !ok || ev2 != "oled" {
-		t.Fatalf("expected initial oled event, got %q", ev2)
 	}
 
 	// Publish live flash_progress events.

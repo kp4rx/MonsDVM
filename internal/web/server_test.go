@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
@@ -23,7 +22,6 @@ type mockBackend struct {
 	mu           sync.Mutex
 	cfg          *config.Config
 	status       model.FullStatus
-	oled         [1024]byte
 	logs         []model.LogEntry
 	bus          *model.EventBus
 	activeSubs   int
@@ -64,15 +62,9 @@ func newMockBackend() *mockBackend {
 		},
 	}
 
-	var oled [1024]byte
-	for i := range oled {
-		oled[i] = byte((i * 7) & 0xFF)
-	}
-
 	return &mockBackend{
-		cfg:  cfg,
-		oled: oled,
-		bus:  model.NewEventBus(),
+		cfg: cfg,
+		bus: model.NewEventBus(),
 		toggled: map[string]bool{
 			"BrandMeister": true,
 			"TGIF":         false,
@@ -173,12 +165,6 @@ func (m *mockBackend) SaveConfig(cfg *config.Config) error {
 	defer m.mu.Unlock()
 	m.cfg = cloneConfig(cfg)
 	return nil
-}
-
-func (m *mockBackend) OLEDSnapshot() [1024]byte {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.oled
 }
 
 func (m *mockBackend) RecentLogs(limit int) []model.LogEntry {
@@ -295,7 +281,7 @@ func TestStaticAndIndex(t *testing.T) {
 	}
 }
 
-func TestStatusOLEDAndLogsEndpoints(t *testing.T) {
+func TestStatusAndLogsEndpoints(t *testing.T) {
 	mb := newMockBackend()
 	srv := NewServer(mb, ":0")
 	h := authed(srv)
@@ -312,27 +298,6 @@ func TestStatusOLEDAndLogsEndpoints(t *testing.T) {
 	}
 	if st.System.Callsign != "W1AW" || !st.Modem.Duplex || st.Slots[1].SrcCallsign != "K1ABC" {
 		t.Fatalf("unexpected status payload: %+v", st)
-	}
-
-	// GET /api/oled
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/oled", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/oled = %d, want 200", rec.Code)
-	}
-	var oledResp OLEDResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &oledResp); err != nil {
-		t.Fatalf("decode /api/oled: %v", err)
-	}
-	if oledResp.Width != 128 || oledResp.Height != 64 {
-		t.Fatalf("unexpected OLED dimensions %dx%d", oledResp.Width, oledResp.Height)
-	}
-	raw, err := base64.StdEncoding.DecodeString(oledResp.Framebuffer)
-	if err != nil {
-		t.Fatalf("base64 decode framebuffer: %v", err)
-	}
-	if len(raw) != 1024 || !bytes.Equal(raw, mb.oled[:]) {
-		t.Fatalf("framebuffer mismatch: len=%d", len(raw))
 	}
 
 	// GET /api/logs?limit=2
@@ -586,7 +551,7 @@ func TestSSEStreamingAndCleanDisconnect(t *testing.T) {
 		}
 	}
 
-	// 1. Expect initial status & oled events
+	// 1. Expect the initial status
 	ev1, data1, ok := readSSE()
 	if !ok || ev1 != "status" || !strings.Contains(data1, `"W1AW"`) {
 		t.Fatalf("expected initial status event, got %q %q", ev1, data1)
@@ -603,42 +568,26 @@ func TestSSEStreamingAndCleanDisconnect(t *testing.T) {
 		t.Fatalf("SSE content-type = %q, want text/event-stream", contentType)
 	}
 
-	ev2, data2, ok := readSSE()
-	if !ok || ev2 != "oled" || !strings.Contains(data2, `"framebuffer"`) {
-		t.Fatalf("expected initial oled event, got %q %q", ev2, data2)
-	}
-
-	// 2. Publish live slot & raw [1024]byte oled events
+	// 2. Publish a live slot event
 	mb.bus.Publish(model.Event{
 		Type: "slot",
 		Data: model.SlotActivity{Slot: 1, Active: true, Direction: model.DirRF, SrcCallsign: "N0XYZ", DstID: 91},
 	})
-	var nextOLED [1024]byte
-	nextOLED[0] = 0xAA
-	mb.bus.Publish(model.Event{Type: "oled", Data: nextOLED})
 
 	seenSlot := false
-	seenOLED := false
 	seenHB := false
 
-	for !(seenSlot && seenOLED && seenHB) {
+	for !(seenSlot && seenHB) {
 		ev, data, ok := readSSE()
 		if !ok {
-			t.Fatalf("SSE stream ended prematurely (slot=%v oled=%v hb=%v)", seenSlot, seenOLED, seenHB)
+			t.Fatalf("SSE stream ended prematurely (slot=%v hb=%v)", seenSlot, seenHB)
 		}
 		switch ev {
 		case "slot":
 			if strings.Contains(data, `"N0XYZ"`) {
 				seenSlot = true
 			}
-		case "oled":
-			var o OLEDResponse
-			if err := json.Unmarshal([]byte(data), &o); err == nil && o.Width == 128 {
-				raw, _ := base64.StdEncoding.DecodeString(o.Framebuffer)
-				if len(raw) == 1024 && raw[0] == 0xAA {
-					seenOLED = true
-				}
-			}
+
 		case ":comment":
 			if strings.Contains(data, "heartbeat") {
 				seenHB = true

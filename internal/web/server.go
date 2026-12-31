@@ -5,15 +5,16 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,40 +28,49 @@ import (
 //go:embed static/*
 var staticFS embed.FS
 
-var (
-	indexHTMLOnce sync.Once
-	indexHTMLData []byte
-)
-
-func renderIndexHTML() ([]byte, error) {
-	var loadErr error
-	indexHTMLOnce.Do(func() {
-		raw, err := staticFS.ReadFile("static/index.html")
+// indexHTML is the page with the hash of all scripts and styles in their addresses, so
+// that a browser never combines the files of two versions.
+var indexHTML = sync.OnceValues(func() ([]byte, error) {
+	raw, err := staticFS.ReadFile("static/index.html")
+	if err != nil {
+		return nil, err
+	}
+	files, err := fs.Glob(staticFS, "static/*s") // .css and .js
+	if err != nil {
+		return nil, err
+	}
+	h := sha256.New()
+	for _, f := range files {
+		b, err := staticFS.ReadFile(f)
 		if err != nil {
-			loadErr = err
-			return
+			return nil, err
 		}
-		h := sha256.New()
-		files := []string{"app.css", "modes.js", "remote.js", "profiles.js", "updates.js", "calibrate.js", "app.js"}
-		for _, f := range files {
-			if b, err := staticFS.ReadFile("static/" + f); err == nil {
-				_, _ = h.Write(b)
-			}
-		}
-		ver := fmt.Sprintf("%x", h.Sum(nil))[:8]
-		html := string(raw)
-		for _, f := range files {
-			html = strings.ReplaceAll(html, `"/static/`+f+`"`, fmt.Sprintf(`"/static/%s?v=%s"`, f, ver))
-		}
-		indexHTMLData = []byte(html)
-	})
-	if loadErr != nil {
-		return nil, loadErr
+		_, _ = h.Write(b)
 	}
-	if len(indexHTMLData) == 0 {
-		return staticFS.ReadFile("static/index.html")
+	page := string(raw)
+	for _, f := range files {
+		page = strings.ReplaceAll(page, `"/`+f+`"`, fmt.Sprintf(`"/%s?v=%.4x"`, f, h.Sum(nil)))
 	}
-	return indexHTMLData, nil
+	return []byte(page), nil
+})
+
+var titleTag = regexp.MustCompile(`<title>[^<]*</title>`)
+
+// withTitle puts the title into a page, the same for all pages, and the version that
+// the page belongs to. The page has them from the start, so that nothing flickers, and
+// updates.js can tell when the hotspot runs another version.
+func (s *Server) withTitle(page []byte) []byte {
+	sys := s.backend.Status().System
+	title := "MonsDVM"
+	if sys.Version != "" {
+		title += " v" + sys.Version
+	}
+	if sys.Callsign != "" {
+		title += " and " + sys.Callsign
+	}
+	head := "<title>" + html.EscapeString(title) + "</title>\n" +
+		`<meta name="monsdvm-version" content="` + html.EscapeString(sys.Version) + `">`
+	return titleTag.ReplaceAllLiteral(page, []byte(head))
 }
 
 // ErrNotFound may be returned by Backend implementations when a named resource
@@ -75,7 +85,6 @@ type Backend interface {
 	// SaveConfig refuses a configuration that names another profile than the
 	// active one, and ignores a changed profile name.
 	SaveConfig(cfg *config.Config) error
-	OLEDSnapshot() [1024]byte
 	RecentLogs(limit int) []model.LogEntry
 	Subscribe() (uint64, <-chan model.Event)
 	Unsubscribe(id uint64)
@@ -88,16 +97,7 @@ type Backend interface {
 	SystemPower(action string) error // "reboot" or "shutdown"
 }
 
-// OLEDResponse is the JSON payload for GET /api/oled and SSE "oled" events.
-type OLEDResponse struct {
-	Width       int    `json:"width"`
-	Height      int    `json:"height"`
-	Framebuffer string `json:"framebuffer"`
-}
-
 const (
-	oledWidth       = 128
-	oledHeight      = 64
 	redactedMask    = "********"
 	maxBodyBytes    = 1 << 20 // 1 MiB
 	defaultLogLimit = 200
@@ -257,7 +257,6 @@ func (s *Server) buildRouter() http.Handler {
 
 	// Everything below needs a login
 	mux.HandleFunc("GET /api/status", s.handleStatus)
-	mux.HandleFunc("GET /api/oled", s.handleOLED)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 
@@ -321,7 +320,7 @@ func constantTimeEqual(a, b string) bool {
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
-	data, err := renderIndexHTML()
+	data, err := indexHTML()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "dashboard index missing")
 		return
@@ -329,7 +328,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
+	_, _ = w.Write(s.withTitle(data))
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -345,11 +344,6 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		st.LastHeard = []model.LastHeardEntry{}
 	}
 	writeJSON(w, http.StatusOK, st)
-}
-
-func (s *Server) handleOLED(w http.ResponseWriter, r *http.Request) {
-	buf := s.backend.OLEDSnapshot()
-	writeJSON(w, http.StatusOK, encodeOLED(buf[:]))
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -407,13 +401,6 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, public boo
 	if err := writeSSEEvent(w, flusher, "status", initStatus); err != nil {
 		return
 	}
-	if !public {
-		initOLED := s.backend.OLEDSnapshot()
-		if err := writeSSEEvent(w, flusher, "oled", encodeOLED(initOLED[:])); err != nil {
-			return
-		}
-	}
-
 	hbInterval := s.heartbeatInterval
 	if hbInterval <= 0 {
 		hbInterval = 15 * time.Second
@@ -447,8 +434,7 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, public boo
 			if evType == "" {
 				evType = "message"
 			}
-			payload := normalizeEventData(evType, ev.Data)
-			if err := writeSSEEvent(w, flusher, evType, payload); err != nil {
+			if err := writeSSEEvent(w, flusher, evType, ev.Data); err != nil {
 				return
 			}
 		case <-statusCh:
@@ -474,31 +460,6 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, public boo
 			}
 			flusher.Flush()
 		}
-	}
-}
-
-func normalizeEventData(evType string, data any) any {
-	if evType != "oled" {
-		return data
-	}
-	switch v := data.(type) {
-	case [1024]byte:
-		return encodeOLED(v[:])
-	case *[1024]byte:
-		if v != nil {
-			return encodeOLED(v[:])
-		}
-	case []byte:
-		return encodeOLED(v)
-	}
-	return data
-}
-
-func encodeOLED(buf []byte) OLEDResponse {
-	return OLEDResponse{
-		Width:       oledWidth,
-		Height:      oledHeight,
-		Framebuffer: base64.StdEncoding.EncodeToString(buf),
 	}
 }
 

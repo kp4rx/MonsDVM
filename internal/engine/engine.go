@@ -314,12 +314,9 @@ func (e *Engine) start(parentCtx context.Context) error {
 		oledBus = display.NopBus{}
 	}
 	oled := display.New(cfg.OLED, oledBus)
-	oled.OnChange(func(frame [1024]byte) {
-		e.bus.Publish(model.Event{Type: "oled", Data: frame})
-	})
 	if cfg.OLED.Enable {
 		if err := oled.Open(); err != nil {
-			e.logf("WARN", "oled", "OLED init failed on %s (continuing with virtual OLED mirror): %v", cfg.OLED.I2CBus, err)
+			e.logf("WARN", "oled", "OLED init failed on %s (continuing without a display): %v", cfg.OLED.I2CBus, err)
 		} else {
 			e.logf("INFO", "oled", "OLED Type=%d initialized on %s (0x%02X)", cfg.OLED.Type, cfg.OLED.I2CBus, cfg.OLED.I2CAddress)
 		}
@@ -1016,16 +1013,6 @@ func (e *Engine) applyConfig(cfg *config.Config) error {
 		return err
 	}
 	return nil
-}
-
-func (e *Engine) OLEDSnapshot() [1024]byte {
-	e.mu.RLock()
-	oled := e.oled
-	e.mu.RUnlock()
-	if oled == nil {
-		return [1024]byte{}
-	}
-	return oled.Snapshot()
 }
 
 func (e *Engine) RecentLogs(limit int) []model.LogEntry {

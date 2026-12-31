@@ -588,7 +588,11 @@ func (m *Manager) prove(ctx context.Context, modem bool) {
 			since = time.Now()
 		case time.Since(since) >= proveFor:
 			if err = m.Root.Confirm(); err == nil {
-				m.Logf("INFO", "Update: version %s works and is saved", m.Version)
+				from := "the previous version"
+				if l := m.Root.Last(); l != nil && l.OK && l.To == m.Version {
+					from = l.From
+				}
+				m.Logf("INFO", "The update from %s to %s was successful", from, m.Version)
 				m.changed()
 				return
 			}
@@ -598,7 +602,7 @@ func (m *Manager) prove(ctx context.Context, modem bool) {
 		if err == nil || time.Now().Before(limit) || m.Hold() != nil {
 			continue
 		}
-		m.Logf("ERROR", "Update: version %s does not work, going back: %v", m.Version, err)
+		m.Logf("ERROR", "The update to %s was not successful, going back to the previous version: %v", m.Version, err)
 		if back := m.Root.Rollback(err.Error()); back != nil {
 			m.Logf("ERROR", "Update: could not put the previous version back: %v", back)
 			m.Release()
