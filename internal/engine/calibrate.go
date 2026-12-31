@@ -39,6 +39,9 @@ func (e *Engine) StartCalibration() error {
 			e.logf("WARN", "calibration", "Calibration ended: %v", err)
 		} else {
 			e.logf("INFO", "calibration", "Calibration result: receive offset %+d Hz (BER %.1f%%), transmit offset %+d Hz (tone gone at %+d and %+d Hz)", st.NewRX, st.BER, st.NewTX, st.TXLow, st.TXHigh)
+			if st.Check != "" {
+				e.logf("INFO", "calibration", "Check on the normal channel: %s (BER %.1f%%)", st.Check, st.CheckBER)
+			}
 		}
 		e.releasePort()
 	}()

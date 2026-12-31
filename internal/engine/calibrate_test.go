@@ -30,6 +30,9 @@ func TestCalibrationHoldsAndReturnsTheRadio(t *testing.T) {
 	if err := e.RestartEngine(); !errors.Is(err, ErrModemBusy) {
 		t.Errorf("RestartEngine = %v", err)
 	}
+	waitFor(t, "the first question", func() bool {
+		return e.AnswerCalibration(calibrate.Channel, calibrate.Next) == nil
+	})
 	waitFor(t, "the simulated radio", func() bool {
 		st, ok := e.CalibrationStatus()
 		return ok && st.State == calibrate.RX && len(st.Points) > 0

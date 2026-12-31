@@ -17,22 +17,24 @@ import (
 // modem. Its radio needs the offsets RX and TX.
 type Sim struct {
 	RX, TX   int
-	Follows  bool // stops transmitting when a duplex hotspot does
 	Firmware string
 	Color    uint8  // of the radio
 	ID       uint32 // of the radio
 	// Keyed says whether the talk button is held.
 	Keyed func() bool
+	// Direct says whether the radio transmits on the frequency on which it
+	// listens. If not, a duplex hotspot has to answer it and go on transmitting.
+	Direct func() bool
 
-	freqRX, freqTX int64 // configured
+	freqRX, freqTX int64 // of the hotspot, as set in the radio
 	rng            *rand.Rand
 
 	mu       sync.Mutex
 	now      func() time.Time
 	out, in  []byte
-	rx, tx   int // offsets in use
-	nextRX   int
-	nextTX   int
+	rx, tx   int64 // tuned to
+	nextRX   int64
+	nextTX   int64
 	mode     byte
 	simplex  bool
 	started  bool // the duplex transmitter; like fifo it outlives a configuration
@@ -52,7 +54,7 @@ type Sim struct {
 func NewSim(rxFreq, txFreq uint32, rx, tx int) *Sim {
 	return &Sim{RX: rx, TX: tx, Firmware: modem.DefaultMockFirmware, Color: 1, ID: 3180001, now: time.Now,
 		freqRX: int64(rxFreq), freqTX: int64(txFreq), rng: rand.New(rand.NewPCG(1, 2)),
-		Keyed: func() bool { return false }}
+		Keyed: func() bool { return false }, Direct: func() bool { return false }}
 }
 
 // Playing reports whether the radio plays the tone now.
@@ -63,7 +65,7 @@ func (m *Sim) Playing() bool {
 }
 
 // simBER is the share of wrong bits, and whether the signal is found at all.
-func simBER(off int) (float64, bool) {
+func simBER(off int64) (float64, bool) {
 	d := math.Abs(float64(off))
 	return min(math.Pow(d/1700, 4), 0.2), d < 1500
 }
@@ -112,7 +114,7 @@ func (m *Sim) command(cmd byte, d []byte) {
 		le := func(b []byte) int64 {
 			return int64(b[0]) | int64(b[1])<<8 | int64(b[2])<<16 | int64(b[3])<<24
 		}
-		m.nextRX, m.nextTX = int(le(d[1:])-m.freqRX), int(le(d[5:])-m.freqTX)
+		m.nextRX, m.nextTX = le(d[1:]), le(d[5:])
 	case modem.CmdSetConfig:
 		m.rx, m.tx = m.nextRX, m.nextTX
 		m.simplex = d[0]&0x80 != 0
@@ -168,28 +170,28 @@ func (m *Sim) transmit() {
 
 // heard is what the radio does with a burst from the hotspot.
 func (m *Sim) heard(d []byte) {
-	if off := m.tx - m.TX; off > -1000 && off < 1000 && d[0] == 0 && [9]byte(d[1:10]) == [9]byte(tone[:9]) {
+	if off := m.tx - m.freqTX - int64(m.TX); off > -1000 && off < 1000 && d[0] == 0 && [9]byte(d[1:10]) == [9]byte(tone[:9]) {
 		m.toneAt = m.now()
 		m.toneSent++
 	}
 }
 
 func (m *Sim) Read(p []byte) (int, error) {
-	keyed := m.Keyed()
+	keyed, direct := m.Keyed(), m.Direct()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return 0, errors.New("closed")
 	}
 	m.transmit()
-	m.radio(keyed)
+	m.radio(keyed, direct || m.freqRX == m.freqTX)
 	n := copy(p, m.out)
 	m.out = m.out[n:]
 	return n, nil
 }
 
 // radio sends the bursts that are due.
-func (m *Sim) radio(keyed bool) {
+func (m *Sim) radio(keyed, direct bool) {
 	now := m.now()
 	if !keyed {
 		if m.granted {
@@ -200,9 +202,13 @@ func (m *Sim) radio(keyed bool) {
 	}
 	if !m.pressed {
 		m.pressed, m.frame, m.at = true, 0, now
-		m.granted = m.simplex
+		m.granted = direct
 	}
-	ber, found := simBER(m.rx - m.RX)
+	freq := m.freqRX
+	if direct {
+		freq = m.freqTX
+	}
+	ber, found := simBER(m.rx - freq - int64(m.RX))
 	if !m.granted {
 		if m.sending {
 			m.granted, m.frame, m.at = true, 0, now
@@ -212,7 +218,7 @@ func (m *Sim) radio(keyed bool) {
 		}
 		return
 	}
-	if m.Follows && !m.sending && !m.simplex || m.Follows && m.simplex && m.freqRX != m.freqTX {
+	if !direct && !m.sending {
 		m.granted = false // and it stays off until the button is pressed again
 		m.at = now.Add(time.Hour)
 		return

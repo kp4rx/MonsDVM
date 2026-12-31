@@ -16,7 +16,7 @@ window.MonsCalibrate = (() => {
     step: 0, title: "Calibrate with your radio",
     text: () => [
       "This finds the receive and transmit offsets in about two minutes. You need a DMR radio that is set up for this hotspot.",
-      ["Go about 2 meters (6 feet) away from the hotspot.", "Set the radio to low power and choose a talkgroup channel of this hotspot.", "Turn its volume up."],
+      ["Go about 2 meters (6 feet) away from the hotspot.", "Set the radio to low power and to a talkgroup channel of this hotspot.", "Turn its volume up."],
       "Meanwhile the hotspot is not connected to the networks. Nothing you say is sent to them.",
     ],
     buttons: [["Close", close], ["Start", start, "primary"]],
@@ -27,22 +27,32 @@ window.MonsCalibrate = (() => {
   const stop = ["Cancel", close];
 
   const views = {
+    channel: {
+      step: 0, title: "Set your radio to simplex",
+      text: (s) => ["Your hotspot is a duplex one. While it calibrates, the radio must send and receive on the same frequency, or it stops transmitting after a moment.",
+        [`Turn on "Talkaround" (also called "Direct" or "Simplex") on a channel of this hotspot.`,
+          `Or choose a digital channel with ${(s.frequency / 1e6).toFixed(4)} MHz for both receive and transmit, color code ${s.color_code}.`],
+        "At the end you switch back to your normal channel for a short check."],
+      buttons: [stop, ["My radio is on simplex", answer("next"), "primary"]],
+    },
     starting: { step: 0, title: "Getting ready…", text: () => ["The hotspot is preparing the modem."], buttons: [stop] },
     key: {
       step: 0, title: (s) => (s.again ? "Press the talk button again" : "Hold the talk button"),
       text: (s) => (s.again
         ? ["The radio stopped transmitting. Let go, then press the talk button again and hold it. The hotspot continues where it was."]
         : ["Press the talk button of your radio and keep holding it for about 30 seconds. You do not need to speak.",
-          "If the radio refuses to transmit, let go and try again every few seconds. The hotspot is looking for it."]),
+          s.duplex ? `If the radio refuses to transmit, it is not on simplex. It must send and receive on ${(s.frequency / 1e6).toFixed(4)} MHz.`
+            : "If nothing happens, keep holding. The hotspot is looking for your radio."]),
       buttons: [stop],
     },
     rx: { step: 0, title: "Keep holding…", text: (s) => [`Your radio is heard${s.call ? ` (${s.call})` : ""}. The hotspot is measuring the error rate at different offsets.`], buttons: [stop] },
-    press: {
-      step: 0, title: "Press the talk button for 2 seconds",
-      text: () => ["Your radio needs a short transmission for each step. Let go when this page says so.", "If the radio refuses to transmit even after two tries, press the button below. That is expected near the ends of the range."],
-      buttons: [stop, ["The radio does not get through", answer("no"), "primary"]],
+    check: {
+      step: 2, title: "Check on your normal channel",
+      text: () => ["Turn talkaround off, or go back to your normal channel of this hotspot.",
+        "Then hold the talk button until this page says that you can let go. The hotspot listens with the new offsets."],
+      buttons: [["Skip the check", answer("skip")], ["The radio does not get through", answer("no")]],
     },
-    release: { step: 0, title: "Let go of the talk button", text: () => ["This step is done."], buttons: [stop] },
+    release: { step: (s) => (s.tx_done || s.check ? 2 : 0), title: "Let go of the talk button", text: () => ["This step is done."], buttons: [stop] },
     tx_ready: {
       step: 1, title: "Now listen",
       text: (s) => [`The receive offset is ${hz(s.new_rx)}. Next, the hotspot plays short tones to your radio.`, "Turn up the volume, and do not press the talk button."],
@@ -65,8 +75,10 @@ window.MonsCalibrate = (() => {
     },
     result: {
       step: 2, title: "Calibration finished",
-      text: (s) => [result(s), s.tx_done ? "" : "The transmit offset was skipped and stays as it was."],
-      buttons: [["Discard", close], ["Again", start], ["Save", save, "primary"]],
+      text: (s) => [result(s), s.tx_done ? "" : "The transmit offset was skipped and stays as it was.", checked(s)],
+      buttons: (s) => (s.check === "failed" || s.check === "poor"
+        ? [["Discard", close], ["Save anyway", save], ["Again", start, "primary"]]
+        : [["Discard", close], ["Again", start], ["Save", save, "primary"]]),
     },
     failed: {
       step: -1, title: "Calibration stopped",
@@ -78,6 +90,15 @@ window.MonsCalibrate = (() => {
       buttons: [["Close", close], ["Try again", start, "primary"]],
     },
   };
+
+  function checked(s) {
+    switch (s.check) {
+      case "ok": return "The hotspot hears your radio well on its normal channel.";
+      case "poor": return "On the normal channel the error rate is high. Calibrate again before you save.";
+      case "failed": return "The hotspot did not hear your radio on the normal channel. If the radio was back on that channel, do not save these offsets.";
+      default: return s.duplex ? "The normal channel was not checked." : "";
+    }
+  }
 
   function result(s) {
     const t = document.createElement("table");
@@ -95,6 +116,7 @@ window.MonsCalibrate = (() => {
     row("td", ["Receive offset", hz(s.rx_offset), hz(s.new_rx)]);
     row("td", ["Transmit offset", hz(s.tx_offset), hz(s.new_tx)]);
     row("td", ["Error rate (BER)", "", `${s.ber.toFixed(1)} %`]);
+    if (s.check === "ok" || s.check === "poor") row("td", ["BER on the normal channel", "", `${s.check_ber.toFixed(1)} %`]);
     return t;
   }
 
@@ -114,7 +136,7 @@ window.MonsCalibrate = (() => {
       shown = key;
       $("cal-title").textContent = typeof view.title === "function" ? view.title(s) : view.title;
       $("cal-text").replaceChildren(...view.text(s).filter(Boolean).map(block));
-      $("cal-actions").replaceChildren(...view.buttons.map(([label, fn, kind, cls]) => {
+      $("cal-actions").replaceChildren(...(typeof view.buttons === "function" ? view.buttons(s) : view.buttons).map(([label, fn, kind, cls]) => {
         const b = document.createElement("button");
         b.type = "button";
         b.className = `btn ${kind === "primary" ? "btn-primary" : "btn-secondary"} ${cls || ""}`;
@@ -123,11 +145,12 @@ window.MonsCalibrate = (() => {
         return b;
       }));
       $("cal-actions").querySelector(".btn-primary")?.focus();
+      const step = typeof view.step === "function" ? view.step(s) : view.step;
       [...$("cal-steps").children].forEach((li, i) => {
-        li.className = i === view.step ? "on" : i < view.step ? "done" : "";
+        li.className = i === step ? "on" : i < step ? "done" : "";
       });
     }
-    const rx = ["rx", "press", "release"].includes(name) || (name === "key" && s.again);
+    const rx = name === "rx" || (name === "release" && !s.check) || (name === "key" && s.again);
     $("cal-chart").hidden = !(rx && s.points?.length > 1);
     if (!$("cal-chart").hidden) chart(s.points);
     const testing = rx || ["tx_find", "tx_up", "tx_down"].includes(name);

@@ -49,8 +49,8 @@ func (u *user) sleep(d time.Duration) {
 		u.since = now
 	}
 	in := now.Sub(u.since)
-	want := in > time.Second && (st == Key || st == Press) || u.keyed && (st == RX || st == Key || st == Press) || in < time.Second && u.keyed && st == Release
-	if st == Key && u.st.Again && in < time.Second || st == Press && in < time.Second {
+	want := in > time.Second && (st == Key || st == Check) || u.keyed && (st == RX || st == Key || st == Check) || in < time.Second && u.keyed && st == Release
+	if st == Key && u.st.Again && in < time.Second {
 		want = false // asked to let go and press again
 	}
 	if want && !u.keyed {
@@ -77,7 +77,9 @@ func (u *user) sleep(d time.Duration) {
 		}
 	case (st == TXUp || st == TXDown) && !u.never && (u.early || in > 3*time.Second && quiet):
 		_ = u.s.Answer(st, Gone)
-	case st == Press && in > 20*time.Second:
+	case st == Channel && in > 2*time.Second:
+		_ = u.s.Answer(st, Next)
+	case st == Check && in > 20*time.Second:
 		_ = u.s.Answer(st, No)
 	}
 }
@@ -96,6 +98,7 @@ func setup(t *testing.T, duplex bool, rx, tx int) *user {
 	u.s = New(cfg, sim)
 	u.s.now, u.s.sleep = u.now, u.sleep
 	sim.now, sim.Keyed = u.now, func() bool { return u.keyed }
+	sim.Direct = func() bool { return u.s.state() != Check }
 	u.silent = u.clock
 	return u
 }
@@ -133,8 +136,18 @@ func TestSimplex(t *testing.T) {
 func TestDuplex(t *testing.T) {
 	u := setup(t, true, -250, 400)
 	u.check(-250, 400)
-	if got := u.s.Status().Call; got != "TG 9 on TS2" {
-		t.Errorf("call %q", got)
+	st := u.s.Status()
+	if st.Call != "TG 9" || st.Frequency != 434450000 || st.Check != CheckOK || st.CheckBER > 1 {
+		t.Errorf("status %+v", st)
+	}
+	n := 0
+	for _, s := range u.states {
+		if s == Key {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the radio had to be keyed %d times: %v", n, u.states)
 	}
 }
 
@@ -143,13 +156,21 @@ func TestFarOff(t *testing.T) {
 	u.check(1900, -1700)
 }
 
-// A radio that stops with the hotspot's signal gets one transmission per step.
-func TestDuplexRadioFollows(t *testing.T) {
-	u := setup(t, true, 300, 0)
-	u.sim.Follows = true
-	u.check(300, 0)
-	if !strings.Contains(strings.Join(strs(u.states), " "), string(Press)) {
-		t.Errorf("states %v", u.states)
+// The second radio chip of a duplex board needs other offsets than the first: the
+// user must learn that the hotspot would not hear the radio.
+func TestCheckFails(t *testing.T) {
+	u := setup(t, true, 0, 0)
+	direct := u.sim.Direct
+	u.sim.Direct = func() bool {
+		if d := direct(); d {
+			return true
+		}
+		u.sim.RX = 4000 // called with the simulator unlocked
+		return false
+	}
+	u.check(0, 0)
+	if st := u.s.Status(); st.Check != CheckFailed {
+		t.Errorf("status %+v", st)
 	}
 }
 
@@ -160,13 +181,6 @@ func TestFullBoard(t *testing.T) {
 		u.sim.fifo[1] = append(u.sim.fifo[1], make([]byte, 34))
 	}
 	u.check(100, 300)
-}
-
-func strs(l []State) (out []string) {
-	for _, s := range l {
-		out = append(out, string(s))
-	}
-	return out
 }
 
 // Letting go of the button too early must not look like the edge of the range.
@@ -201,6 +215,12 @@ func TestFailures(t *testing.T) {
 			}
 		})
 	}
+	run("duplex channel", "simplex (talkaround) on 434.4500 MHz", func(u *user) {
+		*u = *setup(t, true, 0, 0)
+		u.s.sleep, u.s.now, u.sim.now = u.sleep, u.now, u.now
+		u.sim.Keyed = func() bool { return u.keyed }
+		u.sim.Direct = func() bool { return false }
+	})
 	run("no radio", "no signal", func(u *user) { u.sim.RX = 9000 })
 	run("no tone", "does not play", func(u *user) { u.sim.TX = 9000 })
 	run("never pressed", "nobody pressed", func(u *user) { u.never = true })

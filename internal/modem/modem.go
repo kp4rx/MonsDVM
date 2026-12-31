@@ -364,6 +364,7 @@ func (m *Modem) Retune(cfg *config.Config) error {
 	if m.transport == nil {
 		return errors.New("modem not open")
 	}
+	other := cfg.General.Duplex != m.cfg.General.Duplex
 	m.cfg = cfg
 	m.txDMR1, m.txDMR2 = nil, nil
 	if err := m.setFrequencyLocked(); err != nil {
@@ -371,6 +372,9 @@ func (m *Modem) Retune(cfg *config.Config) error {
 	}
 	if err := m.writeConfigLocked(); err != nil {
 		return err
+	}
+	if other { // the firmware has other buffers for simplex
+		m.topSpace = [2]uint8{}
 	}
 	// What was received until now belongs to the old frequency.
 	m.rxDMR1, m.rxDMR2 = nil, nil

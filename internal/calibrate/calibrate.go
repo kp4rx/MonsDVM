@@ -7,6 +7,13 @@
 // step, and the user says when the radio goes silent, once in each direction.
 // The middle is right although people react late, since they do so both times.
 //
+// All this is done in simplex, also with a duplex board: on a duplex channel a
+// radio needs the hotspot's signal to go on transmitting, and that is cut off
+// each time the board gets another offset. The user therefore sets the radio to
+// simplex on the hotspot's transmit frequency ("talkaround"). In duplex, the board
+// receives with its second radio chip, so the result is checked on the normal
+// channel at the end.
+//
 // The idea of measuring the error rate while the offset changes is from MMDVMCal;
 // no code of it is used.
 package calibrate
@@ -30,14 +37,15 @@ type State string
 
 const (
 	Starting State = "starting"
+	Channel  State = "channel" // duplex board: set the radio to simplex
 	Key      State = "key"     // hold the talk button
 	RX       State = "rx"      // measuring, keep holding
-	Press    State = "press"   // one short transmission per step
 	Release  State = "release" // let go of the talk button
 	TXReady  State = "tx_ready"
 	TXFind   State = "tx_find" // is the tone heard?
 	TXUp     State = "tx_up"   // say when it is gone
 	TXDown   State = "tx_down"
+	Check    State = "check" // transmit on the normal, duplex channel
 	Result   State = "result"
 	Failed   State = "failed"
 )
@@ -46,31 +54,32 @@ const (
 type Action string
 
 const (
-	Next Action = "next" // the user is ready for the tone
+	Next Action = "next" // the user is ready
 	Yes  Action = "yes"  // tone heard
 	No   Action = "no"   // tone not heard, or the radio does not get through
 	Gone Action = "gone" // the tone disappeared
-	Skip Action = "skip" // do not calibrate transmitting
+	Skip Action = "skip" // do not calibrate transmitting, or do not check
 )
 
 var allowed = map[State][]Action{
-	Press:   {No},
+	Channel: {Next},
 	TXReady: {Next, Skip},
 	TXFind:  {Yes, No, Skip},
 	TXUp:    {Gone, Skip},
 	TXDown:  {Gone, Skip},
+	Check:   {No, Skip},
 }
 
 const (
-	step      = 100 // Hz
-	pressStep = 200 // when every step needs a transmission
-	maxShift  = 2500
-	maxBER    = 3.0  // percent; the edges of the usable range
-	lostBER   = 10.0 // counts as this if nothing is received
-	minWidth  = 300  // Hz; radios follow much more than this
+	step     = 100 // Hz
+	maxShift = 2500
+	maxBER   = 3.0  // percent; the edges of the usable range
+	lostBER  = 10.0 // counts as this if nothing is received
+	minWidth = 300  // Hz; radios follow much more than this
 
 	sampleFrames = 12 // voice bursts of 60 ms, two superframes
 	syncWait     = 900 * time.Millisecond
+	checkFrames  = 24
 	burstFrames  = 24 // of the tone
 	frameTime    = 60 * time.Millisecond
 
@@ -115,8 +124,21 @@ type Status struct {
 	BER      float64 `json:"ber"`              // with the new receive offset
 	Again    bool    `json:"again,omitempty"`  // the radio stopped too early
 	Call     string  `json:"call,omitempty"`   // where the radio transmits
-	Error    string  `json:"error,omitempty"`
+	// Of a duplex board.
+	Duplex    bool    `json:"duplex,omitempty"`
+	Frequency uint32  `json:"frequency"`       // on which the radio must send and receive
+	ColorCode uint8   `json:"color_code"`      //
+	Check     string  `json:"check,omitempty"` // CheckOK, CheckPoor, CheckFailed; empty if skipped
+	CheckBER  float64 `json:"check_ber"`       // on the normal channel
+	Error     string  `json:"error,omitempty"`
 }
+
+// Results of the check on the normal channel of a duplex hotspot.
+const (
+	CheckOK     = "ok"
+	CheckPoor   = "poor"   // high error rate
+	CheckFailed = "failed" // the radio did not get through
+)
 
 // Call is what the radio sent; the tone goes back the same way, since the radio
 // is sure to play that.
@@ -128,9 +150,9 @@ type Call struct {
 
 // Session is one calibration.
 type Session struct {
-	cfg    *config.Config
+	cfg    *config.Config // in simplex
+	normal *config.Config // of a duplex board
 	m      *modem.Modem
-	duplex bool
 
 	now   func() time.Time
 	sleep func(time.Duration)
@@ -152,11 +174,7 @@ type Session struct {
 	errs   uint
 	voice  time.Time // of the last voice burst
 	heard  bool      // call data received
-
-	home  int  // a receive offset that worked
-	good  bool // the radio was measured since it was keyed
-	drops int  // how often it was gone at once
-	press bool // the radio does not go on without the hotspot's signal
+	home   int       // a receive offset that worked
 }
 
 // New prepares a session. transport is nil for the serial port in cfg.
@@ -169,9 +187,15 @@ func New(cfg *config.Config, transport modem.Transport) *Session {
 	c.DMR.CallHang, c.DMR.TXHang = 1, 3
 	c.DMR.EmbeddedLCOnly = true
 	c.DMR.OVCM = 0
-	s := &Session{cfg: &c, duplex: c.General.Duplex, now: time.Now, sleep: time.Sleep}
+	s := &Session{cfg: &c, now: time.Now, sleep: time.Sleep}
+	if c.General.Duplex {
+		normal := c
+		s.normal = &normal
+		c.General.Duplex, c.DMR.Slot1 = false, false
+		c.Info.RXFrequency = c.Info.TXFrequency
+	}
 	s.m = modem.New(&c, transport)
-	s.st = Status{State: Starting, Running: true, RXOffset: c.Modem.RXOffset, TXOffset: c.Modem.TXOffset,
+	s.st = Status{Duplex: s.normal != nil, Frequency: c.Info.TXFrequency, ColorCode: c.DMR.ColorCode, State: Starting, Running: true, RXOffset: c.Modem.RXOffset, TXOffset: c.Modem.TXOffset,
 		NewRX: c.Modem.RXOffset, NewTX: c.Modem.TXOffset}
 	s.home = c.Modem.RXOffset
 	s.ctx, s.cancel = context.WithCancel(context.Background())
@@ -219,7 +243,8 @@ func Demo(cfg *config.Config) *Session {
 	sim := NewSim(cfg.Info.RXFrequency, cfg.Info.TXFrequency, 350, -200)
 	s := New(cfg, sim)
 	sim.Color, sim.ID = cfg.DMR.ColorCode, demoID(cfg)
-	sim.Keyed = func() bool { st := s.state(); return st == Key || st == RX }
+	sim.Keyed = func() bool { st := s.state(); return st == Key || st == RX || st == Check }
+	sim.Direct = func() bool { return s.state() != Check }
 	return s
 }
 
@@ -290,13 +315,63 @@ func (s *Session) run() error {
 	if !s.m.HasOffsets() {
 		return errors.New("this board has no radio of its own, so it has no offsets; adjust the radio connected to it")
 	}
+	if s.normal != nil {
+		s.enter(Channel)
+		if _, err := s.answer(); err != nil {
+			return err
+		}
+	}
 	if err := s.receive(); err != nil {
 		return err
 	}
 	if err := s.transmit(); err != nil && !errors.Is(err, errSkip) {
 		return err
 	}
+	if s.normal != nil {
+		return s.check()
+	}
 	return nil
+}
+
+// answer waits for the user.
+func (s *Session) answer() (Action, error) {
+	var a Action
+	ok, err := s.wait(answerTimeout, func() bool { a = s.take(); return a != "" })
+	if err == nil && !ok {
+		err = errors.New("nobody answered")
+	}
+	return a, err
+}
+
+// check listens on the normal channel with the new offsets, so that a duplex
+// hotspot that would no longer hear the radio is noticed before saving.
+func (s *Session) check() error {
+	st := s.Status()
+	if err := s.tune(s.normal, st.NewRX, st.NewTX, true); err != nil {
+		return err
+	}
+	s.enter(Check)
+	var a Action
+	ok, err := s.wait(answerTimeout, func() bool {
+		a = s.take()
+		return a != "" || s.bursts >= checkFrames
+	})
+	switch {
+	case err != nil:
+		return err
+	case a == Skip:
+		return nil
+	case !ok || a == No:
+		s.update(func(st *Status) { st.Check = CheckFailed })
+		return nil
+	}
+	ber := s.ber()
+	s.update(func(st *Status) {
+		if st.Check, st.CheckBER = CheckOK, ber; ber > maxBER {
+			st.Check = CheckPoor
+		}
+	})
+	return s.released() // otherwise the rest of the call would go to the networks
 }
 
 // tick runs the modem for a moment.
@@ -374,9 +449,8 @@ func (s *Session) ber() float64 { return float64(s.errs) * 100 / float64(141*max
 
 func (s *Session) silent() bool { return s.now().Sub(s.voice) > 800*time.Millisecond }
 
-// tune sets the offsets. In simplex the modem listens all the time, also on a
-// duplex board. withCalls answers radios that want to use a duplex hotspot.
-func (s *Session) tune(rx, tx int, duplex, withCalls bool) error {
+// tune sets the offsets. withCalls handles calls, as in normal operation.
+func (s *Session) tune(cfg *config.Config, rx, tx int, withCalls bool) error {
 	s.ctrl = nil
 	if err := s.drain(); err != nil {
 		return err
@@ -387,8 +461,7 @@ func (s *Session) tune(rx, tx int, duplex, withCalls bool) error {
 			return err
 		}
 	}
-	c := *s.cfg
-	c.General.Duplex = duplex
+	c := *cfg
 	c.Modem.RXOffset, c.Modem.TXOffset = rx, tx
 	var err error
 	for range 3 { // an answer can get lost between received data
@@ -422,26 +495,11 @@ func (s *Session) drain() error {
 	return err
 }
 
-// flush sends what an earlier program left in the buffers of a duplex board.
-func (s *Session) flush() error {
-	if !s.duplex {
-		return nil
-	}
-	if err := s.tune(s.home, s.cfg.Modem.TXOffset, true, false); err != nil {
-		return err
-	}
-	if err := s.m.WriteDMRStart(true); err != nil {
-		return err
-	}
-	_, err := s.wait(3*time.Second, nil) // the largest buffer lasts 1.7 s
-	return err
-}
-
 // listen waits until a radio transmits, first at home, then also elsewhere.
 func (s *Session) listen(again bool) error {
 	s.enter(Key)
 	s.update(func(st *Status) { st.Again = again })
-	s.heard, s.good = false, false
+	s.heard = false
 	end := s.now().Add(keyTimeout)
 	base := s.home
 	for i := 0; s.now().Before(end); i++ {
@@ -449,7 +507,7 @@ func (s *Session) listen(again bool) error {
 		if i%len(hops) == 0 {
 			dwell = 10 * time.Second
 		}
-		if err := s.tune(off, s.cfg.Modem.TXOffset, s.duplex, true); err != nil {
+		if err := s.tune(s.cfg, off, s.cfg.Modem.TXOffset, true); err != nil {
 			return err
 		}
 		s.update(func(st *Status) { st.Testing = off })
@@ -468,21 +526,22 @@ func (s *Session) listen(again bool) error {
 					kind = "private call to"
 				}
 				st.Call = fmt.Sprintf("%s %d", kind, s.call.DstID)
-				if s.duplex {
-					st.Call += fmt.Sprintf(" on TS%d", s.call.Slot)
-				}
 				st.Again = false
 			})
 			s.enter(RX)
 			return nil
 		}
 	}
-	return errors.New("no signal from a radio. Check that it is set to the hotspot's frequency and color code, and use low power about 2 meters away")
+	where := "the hotspot's frequency"
+	if s.normal != nil {
+		where = fmt.Sprintf("simplex (talkaround) on %.4f MHz", float64(s.cfg.Info.TXFrequency)/1e6)
+	}
+	return fmt.Errorf("no signal from a radio. Check that it is set to %s and to color code %d, and use low power about 2 meters away", where, s.cfg.DMR.ColorCode)
 }
 
 // sample measures at an offset while the radio transmits.
 func (s *Session) sample(off int) (Point, error) {
-	if err := s.tune(off, s.cfg.Modem.TXOffset, false, false); err != nil {
+	if err := s.tune(s.cfg, off, s.cfg.Modem.TXOffset, false); err != nil {
 		return Point{}, err
 	}
 	s.update(func(st *Status) { st.Testing = off })
@@ -500,7 +559,7 @@ func (s *Session) sample(off int) (Point, error) {
 // measure is sample, but it tells apart a radio that cannot be heard and one
 // that stopped transmitting.
 func (s *Session) measure(off int) (Point, error) {
-	for !s.press {
+	for {
 		p, err := s.sample(off)
 		if err == nil && p.value() > maxBER { // perhaps only a disturbance
 			var q Point
@@ -512,7 +571,6 @@ func (s *Session) measure(off int) (Point, error) {
 			return p, err
 		}
 		if !p.Lost {
-			s.good = true
 			return p, nil
 		}
 		check, err := s.sample(s.home)
@@ -520,42 +578,12 @@ func (s *Session) measure(off int) (Point, error) {
 			return p, err
 		}
 		if !check.Lost {
-			s.good = true
 			return p, nil
-		}
-		if !s.good && s.duplex {
-			if s.drops++; s.drops >= 2 {
-				s.press = true
-				break
-			}
 		}
 		if err := s.listen(true); err != nil {
 			return p, err
 		}
 	}
-	return s.measurePress(off)
-}
-
-// measurePress measures one short transmission, for radios that stop when the
-// signal of a duplex hotspot does.
-func (s *Session) measurePress(off int) (Point, error) {
-	if err := s.tune(off, s.cfg.Modem.TXOffset, true, true); err != nil {
-		return Point{}, err
-	}
-	s.update(func(st *Status) { st.Testing = off })
-	s.enter(Press)
-	no := false
-	if _, err := s.wait(answerTimeout, func() bool {
-		no = no || s.take() == No
-		return no || s.bursts >= sampleFrames
-	}); err != nil {
-		return Point{}, err
-	}
-	p := Point{Offset: off, BER: s.ber(), Lost: s.bursts < sampleFrames}
-	if p.Lost && !no {
-		return p, errors.New("no signal from the radio")
-	}
-	return p, s.released()
 }
 
 func (s *Session) released() error {
@@ -599,11 +627,7 @@ func (s *Session) receive() error {
 	edge := func(dir int) (float64, error) {
 		prev := center
 		for {
-			d := step
-			if s.press {
-				d = pressStep
-			}
-			off := prev.Offset + dir*d
+			off := prev.Offset + dir*step
 			if off-center.Offset > maxShift || center.Offset-off > maxShift {
 				return 0, errors.New("the error rate stays the same at every offset; this modem firmware does not seem to use the offsets")
 			}
@@ -613,7 +637,7 @@ func (s *Session) receive() error {
 			}
 			if p.value() > maxBER {
 				part := (maxBER - prev.value()) / (p.value() - prev.value())
-				return float64(prev.Offset) + float64(dir*d)*part, nil
+				return float64(prev.Offset) + float64(dir*step)*part, nil
 			}
 			prev = p
 		}
@@ -628,20 +652,15 @@ func (s *Session) receive() error {
 	}
 	rx := middle(lo, hi)
 	ber := center.BER
-	if !s.press {
-		p, err := s.sample(rx)
-		if err != nil {
-			return err
-		}
-		if !p.Lost {
-			ber = p.BER
-		}
+	p, err := s.sample(rx)
+	if err != nil {
+		return err
+	}
+	if !p.Lost {
+		ber = p.BER
 	}
 	s.home = rx
 	s.update(func(st *Status) { st.NewRX, st.RXDone, st.BER, st.Testing = rx, true, ber, rx })
-	if s.press {
-		return nil // released already
-	}
 	return s.released()
 }
 
@@ -649,7 +668,7 @@ func middle(a, b float64) int { return int(math.Round((a+b)/20)) * 10 }
 
 // play sends the tone once and returns early if the user answers.
 func (s *Session) play(off int) (Action, error) {
-	if err := s.tune(s.home, off, s.duplex, true); err != nil {
+	if err := s.tune(s.cfg, s.home, off, true); err != nil {
 		return "", err
 	}
 	s.update(func(st *Status) { st.Testing = off })
@@ -678,16 +697,10 @@ func (s *Session) play(off int) (Action, error) {
 
 func (s *Session) transmit() error {
 	s.enter(TXReady)
-	var a Action
-	if _, err := s.wait(answerTimeout, func() bool { a = s.take(); return a != "" }); err != nil {
+	if a, err := s.answer(); err != nil {
 		return err
-	}
-	switch a {
-	case Next:
-	case Skip:
+	} else if a == Skip {
 		return errSkip
-	default:
-		return errors.New("nobody answered")
 	}
 
 	// A radio may ignore calls from its own number.
@@ -703,9 +716,6 @@ func (s *Session) transmit() error {
 	}
 	s.call.SrcID = own
 
-	if err := s.flush(); err != nil {
-		return err
-	}
 	s.enter(TXFind)
 	center := s.cfg.Modem.TXOffset
 	end := s.now().Add(answerTimeout)
