@@ -51,7 +51,7 @@
     "jitter": 360,
     "ovcm": 0,
     "dmr_id_file": "/var/lib/monsdvm/DMRIds.dat",
-    "dmr_id_reload_hrs": 24,
+    "dmr_id_reload_hrs": 168,
     "rf_timeout": 20,
     "net_timeout": 20
   },

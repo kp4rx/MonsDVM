@@ -120,7 +120,7 @@ window.MonsModes = (() => {
         let t = `${entries.length.toLocaleString()} entries.`;
         const err = r.message || st.error;
         if (err) t += ` Not updated: ${err}.`;
-        else if (st.age_sec) t += ` Updated ${st.age_sec < 5400 ? `${Math.max(1, Math.round(st.age_sec / 60))} min` : `${Math.round(st.age_sec / 3600)} h`} ago.`;
+        else if (st.age_sec) t += ` Updated ${st.age_sec < 5400 ? `${Math.max(1, Math.round(st.age_sec / 60))} min` : st.age_sec < 172800 ? `${Math.round(st.age_sec / 3600)} h` : `${Math.round(st.age_sec / 86400)} days`} ago.`;
         if (DVREF.includes(list)) t += " The list is from DVRef.com, which is sent your callsign when it is downloaded.";
         info.textContent = t;
       } catch (err) {

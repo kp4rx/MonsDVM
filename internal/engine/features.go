@@ -47,12 +47,14 @@ func (e *Engine) initFeatureManagersLocked(cfg *config.Config) {
 
 	if e.bm == nil {
 		e.bm = brandmeister.NewClient(bmID, cfg.Web.BrandMeisterKey, cfg.Web.BMFavoritesFile)
+		e.bm.Names = func(tg uint32) string { return e.tgLists.ResolveNative(e.findNetworkName("brandmeister"), tg) }
 	} else {
 		e.bm.UpdateCredentials(bmID, cfg.Web.BrandMeisterKey)
 	}
 
 	if e.tgif == nil {
 		e.tgif = tgif.NewClient(tgifID, cfg.Web.TGIFTGFile)
+		e.tgif.Names = func(tg uint32) string { return e.tgLists.ResolveNative(e.findNetworkName("tgif"), tg) }
 	} else {
 		e.tgif.UpdateDMRID(tgifID)
 	}
@@ -149,7 +151,9 @@ func (e *Engine) bmWireSlot(slot uint8) uint8 {
 
 func (e *Engine) BMProfile(ctx context.Context) (*brandmeister.Profile, error) {
 	c := e.bmClient()
-	_ = c.EnsureTGNames(ctx)
+	if !e.tgLists.Has(e.findNetworkName("brandmeister")) { // the network is off
+		_ = c.EnsureTGNames(ctx)
+	}
 	prof, err := c.GetProfile(ctx)
 	if err != nil {
 		return nil, err
@@ -305,7 +309,9 @@ func (e *Engine) findNetworkName(hostMatch string) string {
 
 func (e *Engine) TGIFSession(ctx context.Context) (*tgif.Session, error) {
 	c := e.tgifClient()
-	_ = c.EnsureTGNames(ctx)
+	if !e.tgLists.Has(e.findNetworkName("tgif")) { // the network is off
+		_ = c.EnsureTGNames(ctx)
+	}
 	sess, err := c.GetSession(ctx)
 	if err != nil {
 		sess = &tgif.Session{DMRID: c.DMRID()}

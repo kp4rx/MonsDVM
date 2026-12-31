@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"monsdvm/internal/config"
 	"monsdvm/internal/mode"
@@ -113,9 +114,17 @@ func TestRefreshDVRef(t *testing.T) {
 			t.Errorf("%s: status %+v", name, st)
 		}
 	}
-	m.dirty = true
 	if m.saveIfDue(save); saves != 1 {
-		t.Error("saved again within a week")
+		t.Error("saved without a new download")
+	}
+	m3 := New(path, "test", cfg)
+	m3.load()
+	if m3.due(m3.sourceOf(mode.KindYSF)) || !m3.due(m3.sourceOf(mode.KindXLX)) {
+		t.Error("a restart must download only what is missing")
+	}
+	m3.states["ysf"].next = m3.states["ysf"].next.Add(-interval - time.Second)
+	if !m3.due(m3.sourceOf(mode.KindYSF)) {
+		t.Error("not due after a week")
 	}
 }
 

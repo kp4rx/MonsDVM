@@ -68,6 +68,7 @@ type Engine struct {
 	dmrIDs     *dmrid.Lookup
 	cpu        sysinfo.CPUMeter
 	idUpdateMu sync.Mutex   // held while a DMR ID update runs
+	idTries    listTries    // of the ID lists
 	logMin     atomic.Int32 // lowest logRank that is logged
 	rssiMap    *rssi.Interpolator
 	modem      *modem.Modem
@@ -135,6 +136,7 @@ func New(cfg *config.Config, opts Options) *Engine {
 	}
 	e.hosts = hosts.New(modeFile(cfg, "reflectors.json.gz"), opts.Version, cfg)
 	e.hosts.OnFirst = e.linkDefaults
+	e.tgLists = tglist.NewManager(modeFile(cfg, "talkgroups.json.gz"), cfg.Networks)
 	e.countProfiles()
 	e.initLink()
 	e.initUpdates()
@@ -352,55 +354,9 @@ func (e *Engine) start(parentCtx context.Context) error {
 
 	// 5. DMR Multi-Network Gateway & Talkgroup Name Directories
 	gw := network.NewGateway(cfg, e.bus)
-	tgMgr := tglist.NewManager(cfg.Networks)
-	go func() {
-		logRefresh := func(counts map[string]int, errs map[string]error) {
-			if len(counts) > 0 {
-				var parts []string
-				for name, n := range counts {
-					parts = append(parts, fmt.Sprintf("%s=%d", name, n))
-				}
-				e.logf("INFO", "tglist", "Loaded talkgroup names (%s)", strings.Join(parts, ", "))
-				e.refreshDMRNames()
-			}
-			for name, err := range errs {
-				if ctx.Err() == nil {
-					e.logf("WARN", "tglist", "Could not fetch TG list for %s: %v", name, err)
-				}
-			}
-		}
-
-		counts, errs := tgMgr.RefreshEnabled(ctx)
-		logRefresh(counts, errs)
-
-		// Retry any networks that failed during boot (e.g. Pi Zero W CPU load from
-		// DMRIds.dat parsing or Wi-Fi/DNS settling right after boot).
-		for _, delay := range []time.Duration{20 * time.Second, 40 * time.Second, 60 * time.Second} {
-			if len(errs) == 0 || ctx.Err() != nil {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(delay):
-			}
-			counts, errs = tgMgr.RefreshMissing(ctx)
-			logRefresh(counts, errs)
-		}
-
-		// Periodically refresh talkgroup directories every 6 hours.
-		ticker := time.NewTicker(6 * time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				c, er := tgMgr.RefreshEnabled(ctx)
-				logRefresh(c, er)
-			}
-		}
-	}()
+	tgMgr := e.tgLists
+	tgMgr.UpdateNetworks(cfg.Networks)
+	go tgMgr.Run(ctx, e.logTGLists, persist.SaveFile, e.refreshDMRNames)
 
 	// 6. DMR RF/Net Controller
 	var gate *dmrGate
@@ -466,7 +422,6 @@ func (e *Engine) start(parentCtx context.Context) error {
 	e.dmrCtrl = dmrCtrl
 	e.gateway = gw
 	e.modes = modes
-	e.tgLists = tgMgr
 	e.oled = oled
 	e.initFeatureManagersLocked(cfg)
 	apCtrl := e.wifiAP
@@ -482,7 +437,7 @@ func (e *Engine) start(parentCtx context.Context) error {
 
 	go e.runLoops(ctx, m, dmrCtrl, modes, gw, oled, lookup, loopDone)
 	if cfg.DMR.DMRIdFile != "" && cfg.DMR.DMRIdReloadHrs > 0 {
-		go e.autoUpdateDMRIDs(ctx, cfg.DMR.DMRIdFile, cfg.DMR.DMRIdReloadHrs)
+		go e.autoUpdateDMRIDs(ctx, cfg.DMR.DMRIdFile, cfg.DMR.DMRIdReloadHrs, lookup)
 	}
 	return nil
 }
@@ -683,10 +638,11 @@ func (e *Engine) keepNXDNIDs(ctx context.Context, l *dmrid.Lookup, path string, 
 		case <-time.After(wait):
 		}
 		wait = time.Hour
-		if l.Count() > 0 && (hours <= 0 || path == "" || !dmrIDsDue(path, hours, time.Now())) {
+		if l.Count() > 0 && (hours <= 0 || path == "" || !dmrIDsDue(path, hours, time.Now())) || !e.idTries.allow("nxdn", l.Count()) {
 			continue
 		}
 		n, err := l.UpdateFromURL(ctx, nxdnIDURL, persist.SaveFile)
+		e.idTries.note("nxdn", err == nil || errors.Is(err, dmrid.ErrNotSaved))
 		if err != nil {
 			e.logf("WARN", "nxdn", "Could not update the NXDN IDs: %v", err)
 		} else {
@@ -871,6 +827,10 @@ func (e *Engine) Status() model.FullStatus {
 		dmrCount = lookup.Count()
 	}
 
+	tgUpdated := ""
+	if t := tgMgr.Updated(); !t.IsZero() {
+		tgUpdated = t.Format(time.RFC3339)
+	}
 	return model.FullStatus{
 		System: model.SystemStatus{
 			Hostname:  si.Hostname,
@@ -893,6 +853,8 @@ func (e *Engine) Status() model.FullStatus {
 			LoadAvg1:    si.LoadAvg1,
 			UptimeSec:   si.UptimeSec,
 			DMRIdCount:  dmrCount,
+			TGCount:     tgMgr.Count(),
+			TGUpdated:   tgUpdated,
 			OLEDEnabled: cfg.OLED.Enable,
 			OLEDType:    cfg.OLED.Type,
 			Screen:      e.screen.State(),
@@ -973,9 +935,7 @@ func (e *Engine) saveConfig(cfg *config.Config) error {
 	displayOnly := e.started && onlyDisplayDiffers(old, cfg)
 	use := func(c *config.Config) {
 		e.cfg = c
-		if e.tgLists != nil {
-			e.tgLists.UpdateNetworks(c.Networks)
-		}
+		e.tgLists.UpdateNetworks(c.Networks)
 	}
 	oled := e.oled
 	if displayOnly {
@@ -1138,6 +1098,7 @@ func (e *Engine) UpdateDMRIDs(ctx context.Context) (int, error) {
 	defer e.idUpdateMu.Unlock()
 	e.logf("INFO", "dmrid", "Downloading latest DMR ID database from %s...", url)
 	n, err := lookup.UpdateFromURL(ctx, url, persist.SaveFile)
+	e.idTries.note("dmr", err == nil || errors.Is(err, dmrid.ErrNotSaved))
 	if errors.Is(err, dmrid.ErrNotSaved) {
 		e.logf("WARN", "dmrid", "%v", err)
 	} else if err != nil {
@@ -1149,19 +1110,68 @@ func (e *Engine) UpdateDMRIDs(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// dmrIDsDue reports whether the database file is missing or older than hours.
-// RadioID publishes daily, so anything below 24 h counts as 24 h.
+// UpdateTGLists downloads the talkgroup lists of the enabled networks now.
+func (e *Engine) UpdateTGLists(ctx context.Context) (int, error) {
+	counts, err := e.tgLists.RefreshNow(ctx, e.logTGLists, persist.SaveFile, e.refreshDMRNames)
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	return total, err
+}
+
+func (e *Engine) logTGLists(level, format string, args ...any) {
+	e.logf(level, "tglist", format, args...)
+}
+
+// dmrIDsDue reports whether the database file is missing or older than hours,
+// but at least the shortest interval of the settings.
 func dmrIDsDue(path string, hours int, now time.Time) bool {
 	fi, err := os.Stat(path)
 	if err != nil {
 		return errors.Is(err, os.ErrNotExist)
 	}
-	return now.Sub(fi.ModTime()) >= time.Duration(max(hours, 24))*time.Hour
+	return now.Sub(fi.ModTime()) >= time.Duration(max(hours, config.MinListHours))*time.Hour
+}
+
+// listTries keeps automatic downloads apart, whatever goes wrong: a list that could
+// not be saved is not downloaded again within the shortest interval, and a server that
+// does not answer is asked less and less often.
+type listTries struct {
+	mu   sync.Mutex
+	last map[string]listTry
+}
+
+type listTry struct {
+	fails int
+	next  time.Time
+}
+
+// allow is for a list with count entries in memory.
+func (t *listTries) allow(name string, count int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	l := t.last[name]
+	return !time.Now().Before(l.next) || l.fails == 0 && count == 0
+}
+
+func (t *listTries) note(name string, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.last == nil {
+		t.last = map[string]listTry{}
+	}
+	l := listTry{next: time.Now().Add(config.MinListHours * time.Hour)}
+	if !ok {
+		l.fails = t.last[name].fails + 1
+		l.next = time.Now().Add(min(time.Hour<<min(l.fails-1, 5), 24*time.Hour))
+	}
+	t.last[name] = l
 }
 
 // autoUpdateDMRIDs refreshes the DMR ID database when it is missing or old.
 // It first waits for Wi-Fi, the clock and the initial load to settle.
-func (e *Engine) autoUpdateDMRIDs(ctx context.Context, path string, hours int) {
+func (e *Engine) autoUpdateDMRIDs(ctx context.Context, path string, hours int, lookup *dmrid.Lookup) {
 	wait := 2 * time.Minute
 	for {
 		select {
@@ -1170,7 +1180,7 @@ func (e *Engine) autoUpdateDMRIDs(ctx context.Context, path string, hours int) {
 		case <-time.After(wait):
 		}
 		wait = time.Hour
-		if dmrIDsDue(path, hours, time.Now()) {
+		if dmrIDsDue(path, hours, time.Now()) && e.idTries.allow("dmr", lookup.Count()) {
 			_, _ = e.UpdateDMRIDs(ctx) // logs its own result
 		}
 	}

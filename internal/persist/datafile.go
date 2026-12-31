@@ -14,7 +14,7 @@ const maxDataFile = 64 << 20
 
 // dataFiles are the lists that MonsDVM keeps on the SD card itself, because they
 // would take much memory in RAM. Nothing else there is replaced for the worker.
-var dataFiles = []string{"DMRIds.dat", "nxdn.csv", "reflectors.json.gz"}
+var dataFiles = []string{"DMRIds.dat", "nxdn.csv", "reflectors.json.gz", "talkgroups.json.gz"}
 
 // SaveElsewhere, if set, does SaveDataFile for files on the SD card. Set it together
 // with CommitElsewhere.

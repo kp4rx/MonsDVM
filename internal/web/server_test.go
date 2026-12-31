@@ -241,6 +241,8 @@ func (m *mockBackend) UpdateDMRIDs(ctx context.Context) (int, error) {
 	return 271234, nil
 }
 
+func (m *mockBackend) UpdateTGLists(context.Context) (int, error) { return 5228, nil }
+
 func (m *mockBackend) RestartEngine() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

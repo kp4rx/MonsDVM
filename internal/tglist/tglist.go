@@ -41,23 +41,32 @@ func DefaultURLForNetwork(netCfg config.NetworkConfig) string {
 	}
 }
 
-// Manager caches per-network talkgroup names in RAM and resolves prefixed
+// Manager keeps the talkgroup names of the networks (see cache.go) and resolves prefixed
 // DMRGateway talkgroups back to their native network talkgroup names.
 type Manager struct {
 	mu       sync.RWMutex
 	networks []config.NetworkConfig
 	byNet    map[string]map[uint32]string // networkName -> (nativeTG -> name)
+	from     map[string]string            // networkName -> URL that byNet is from
+	lists    map[string]*list             // by URL
 	client   *http.Client
+
+	path     string // where the lists are saved, "" for nowhere
+	loadOnce sync.Once
+	fetchMu  sync.Mutex // one download at a time
 }
 
-func NewManager(networks []config.NetworkConfig) *Manager {
-	cp := append([]config.NetworkConfig(nil), networks...)
+// NewManager returns a manager that keeps its lists in the file path.
+func NewManager(path string, networks []config.NetworkConfig) *Manager {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSHandshakeTimeout = 30 * time.Second
 	tr.ResponseHeaderTimeout = 30 * time.Second
 	return &Manager{
-		networks: cp,
+		path:     path,
+		networks: normalized(networks),
 		byNet:    make(map[string]map[uint32]string),
+		from:     make(map[string]string),
+		lists:    make(map[string]*list),
 		client: &http.Client{
 			Timeout:   45 * time.Second,
 			Transport: tr,
@@ -68,7 +77,8 @@ func NewManager(networks []config.NetworkConfig) *Manager {
 // UpdateNetworks replaces the network list used for rewrite prefix resolution.
 func (m *Manager) UpdateNetworks(networks []config.NetworkConfig) {
 	m.mu.Lock()
-	m.networks = append([]config.NetworkConfig(nil), networks...)
+	m.networks = normalized(networks)
+	m.assignLocked()
 	m.mu.Unlock()
 }
 
@@ -88,68 +98,6 @@ func (m *Manager) Count() int {
 		total += len(tgs)
 	}
 	return total
-}
-
-// RefreshEnabled downloads talkgroup directories for all enabled networks in parallel.
-// Returns a map of networkName -> loaded TG count and any non-fatal per-network errors.
-func (m *Manager) RefreshEnabled(ctx context.Context) (map[string]int, map[string]error) {
-	return m.refresh(ctx, false)
-}
-
-// RefreshMissing downloads talkgroup directories only for enabled networks that
-// have not yet loaded any talkgroups (useful for boot retry after CPU/Wi-Fi settle).
-func (m *Manager) RefreshMissing(ctx context.Context) (map[string]int, map[string]error) {
-	return m.refresh(ctx, true)
-}
-
-func (m *Manager) refresh(ctx context.Context, missingOnly bool) (map[string]int, map[string]error) {
-	m.mu.RLock()
-	nets := append([]config.NetworkConfig(nil), m.networks...)
-	loaded := make(map[string]bool, len(m.byNet))
-	for k, v := range m.byNet {
-		if len(v) > 0 {
-			loaded[k] = true
-		}
-	}
-	m.mu.RUnlock()
-
-	var (
-		wg     sync.WaitGroup
-		resMu  sync.Mutex
-		counts = make(map[string]int)
-		errs   = make(map[string]error)
-	)
-
-	for _, n := range nets {
-		if !n.Enabled {
-			continue
-		}
-		if missingOnly && loaded[n.Name] {
-			continue
-		}
-		url := DefaultURLForNetwork(n)
-		if url == "" {
-			continue
-		}
-		wg.Add(1)
-		go func(netCfg config.NetworkConfig, u string) {
-			defer wg.Done()
-			tgs, err := m.fetchURL(ctx, u)
-			resMu.Lock()
-			defer resMu.Unlock()
-			if err != nil {
-				errs[netCfg.Name] = err
-				return
-			}
-			m.mu.Lock()
-			m.byNet[netCfg.Name] = tgs
-			m.mu.Unlock()
-			counts[netCfg.Name] = len(tgs)
-		}(n, url)
-	}
-
-	wg.Wait()
-	return counts, errs
 }
 
 func (m *Manager) fetchURL(ctx context.Context, url string) (map[uint32]string, error) {

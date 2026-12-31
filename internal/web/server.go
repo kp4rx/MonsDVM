@@ -83,6 +83,8 @@ type Backend interface {
 	SetNetworkEnabled(name string, enabled bool) error
 	UnlinkNetwork(name string, slot uint8) error
 	UpdateDMRIDs(ctx context.Context) (int, error)
+	// UpdateTGLists returns the number of names. Some lists may have failed.
+	UpdateTGLists(ctx context.Context) (int, error)
 	RestartEngine() error
 	SystemPower(action string) error // "reboot" or "shutdown"
 }
@@ -266,6 +268,7 @@ func (s *Server) buildRouter() http.Handler {
 	mux.HandleFunc("POST /api/networks/{name}/toggle", s.handleNetworkToggle)
 	mux.HandleFunc("POST /api/networks/{name}/unlink", s.handleNetworkUnlink)
 	mux.HandleFunc("POST /api/dmrids/update", s.handleUpdateDMRIDs)
+	mux.HandleFunc("POST /api/talkgroups/update", s.handleUpdateTGLists)
 	mux.HandleFunc("POST /api/system/restart", s.handleSystemRestart)
 	mux.HandleFunc("POST /api/system/power", s.handleSystemPower)
 
@@ -680,6 +683,15 @@ func (s *Server) handleUpdateDMRIDs(w http.ResponseWriter, r *http.Request) {
 		"ok":    true,
 		"count": count,
 	})
+}
+
+func (s *Server) handleUpdateTGLists(w http.ResponseWriter, r *http.Request) {
+	count, err := s.backend.UpdateTGLists(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": count})
 }
 
 func (s *Server) handleSystemRestart(w http.ResponseWriter, r *http.Request) {

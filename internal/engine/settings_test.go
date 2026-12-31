@@ -31,9 +31,29 @@ func TestDMRIDsDue(t *testing.T) {
 	if err := os.WriteFile(p, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for age, want := range map[time.Duration]bool{2 * time.Hour: false, 25 * time.Hour: true, -48 * time.Hour: false} {
+	for age, want := range map[time.Duration]bool{2 * time.Hour: false, 25 * time.Hour: false, 7*24*time.Hour + time.Minute: true, -48 * time.Hour: false} {
 		if got := dmrIDsDue(p, 1, now.Add(age)); got != want {
 			t.Errorf("age %v: due=%v, want %v", age, got, want)
 		}
+	}
+}
+
+func TestListTries(t *testing.T) {
+	var l listTries
+	if !l.allow("dmr", 5) {
+		t.Error("first download refused")
+	}
+	l.note("dmr", true) // perhaps not saved, so its file still looks old
+	if l.allow("dmr", 5) || !l.allow("dmr", 0) || !l.allow("nxdn", 5) {
+		t.Error("after a download")
+	}
+	for range 50 {
+		l.note("dmr", false)
+	}
+	if l.allow("dmr", 0) {
+		t.Error("a server that fails is asked again at once")
+	}
+	if w := time.Until(l.last["dmr"].next); w < 23*time.Hour || w > 24*time.Hour {
+		t.Errorf("wait %v", w)
 	}
 }

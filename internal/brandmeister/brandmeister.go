@@ -26,7 +26,7 @@ const (
 	DefaultTimeout = 10 * time.Second
 
 	// DefaultTGNameTTL is how long cached talkgroup names remain fresh.
-	DefaultTGNameTTL = 24 * time.Hour
+	DefaultTGNameTTL = 7 * 24 * time.Hour
 
 	// minAPIKeyLen is the minimum length of a valid BrandMeister API v2 key (> 20 chars).
 	minAPIKeyLen = 21
@@ -95,6 +95,9 @@ type FavoriteTG struct {
 
 // Client interacts with the BrandMeister API v2 and manages local favorite TGs.
 type Client struct {
+	// Names, if set, knows more talkgroups. Set it before use.
+	Names func(tg uint32) string
+
 	mu         sync.RWMutex
 	dmrID      uint32
 	apiKey     string
@@ -615,6 +618,9 @@ func (c *Client) ResolveTGName(tg uint32) string {
 	c.mu.RLock()
 	name := c.tgNames[tg]
 	c.mu.RUnlock()
+	if name == "" && c.Names != nil {
+		name = c.Names(tg)
+	}
 	return name
 }
 

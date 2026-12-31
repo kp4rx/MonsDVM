@@ -25,7 +25,7 @@ const (
 	DefaultTimeout = 10 * time.Second
 
 	// DefaultTGNameTTL is how long cached talkgroup names remain fresh.
-	DefaultTGNameTTL = 24 * time.Hour
+	DefaultTGNameTTL = 7 * 24 * time.Hour
 
 	// UnlinkTG is the TGIF talkgroup ID representing an unlinked slot.
 	UnlinkTG uint32 = 4000
@@ -75,6 +75,9 @@ type Session struct {
 
 // Client interacts with the TGIF Network API and caches talkgroup names.
 type Client struct {
+	// Names, if set, knows more talkgroups. Set it before use.
+	Names func(tg uint32) string
+
 	mu         sync.RWMutex
 	dmrID      uint32
 	baseURL    string
@@ -383,6 +386,9 @@ func (c *Client) ResolveTGName(tg uint32) string {
 	c.mu.RLock()
 	name := c.tgNames[tg]
 	c.mu.RUnlock()
+	if name == "" && c.Names != nil {
+		name = c.Names(tg)
+	}
 	return name
 }
 

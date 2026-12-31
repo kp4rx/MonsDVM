@@ -46,7 +46,7 @@ func TestResolveWithRewrites(t *testing.T) {
 		},
 	}
 
-	mgr := NewManager(nets)
+	mgr := NewManager("", nets)
 	mgr.SetNetworkMap("BM_3102_United_States", map[uint32]string{
 		3100: "USA Nationwide",
 		91:   "World-wide",
@@ -84,7 +84,7 @@ func TestWithoutPrefix(t *testing.T) {
 		p.Network.Enabled, p.Network.HidePrefix = true, true
 		nets = append(nets, p.Network)
 	}
-	m := NewManager(nets)
+	m := NewManager("", nets)
 	check := func(network string, slot uint8, dst uint32, private bool, want uint32) {
 		t.Helper()
 		if got := m.WithoutPrefix(network, slot, dst, private); got != want {

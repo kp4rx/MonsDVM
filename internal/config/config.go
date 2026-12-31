@@ -81,6 +81,9 @@ type ModemConfig struct {
 	Debug           bool    `json:"debug"`
 }
 
+// MinListHours is the shortest time between automatic downloads of a list: 7 days.
+const MinListHours = 7 * 24
+
 type DMRConfig struct {
 	Enable         bool   `json:"enable"`
 	ID             uint32 `json:"id"`
@@ -301,7 +304,7 @@ func DefaultConfig() *Config {
 			Jitter:         360,
 			DMRIdFile:      "/var/lib/monsdvm/DMRIds.dat",
 			DMRIdURL:       "https://radioid.net/static/user.csv",
-			DMRIdReloadHrs: 24,
+			DMRIdReloadHrs: MinListHours,
 			RFTimeout:      20,
 			NetTimeout:     20,
 		},
@@ -492,6 +495,8 @@ func (c *Config) Normalize() {
 	}
 	if c.DMR.DMRIdReloadHrs < 0 {
 		c.DMR.DMRIdReloadHrs = 0
+	} else if c.DMR.DMRIdReloadHrs > 0 {
+		c.DMR.DMRIdReloadHrs = max(c.DMR.DMRIdReloadHrs, MinListHours)
 	}
 	if c.DMR.DMRIdURL == "" {
 		c.DMR.DMRIdURL = "https://radioid.net/static/user.csv"

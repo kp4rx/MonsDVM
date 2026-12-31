@@ -369,6 +369,9 @@
   }
 
   // ==================== HEADER & SLOTS RENDERING ====================
+  // Automatic downloads are at least 7 days apart; 0 turns them off.
+  const listDays = (n) => (n > 0 ? Math.max(7, n) : 0);
+
   function renderHeader(st) {
     const sys = st.system || {};
     const mod = st.modem || {};
@@ -421,6 +424,8 @@
     const dmrCount = sys.dmr_id_count != null ? sys.dmr_id_count.toLocaleString() : "—";
     $("dmrid-count-badge").textContent = `DMR IDs: ${dmrCount}`;
     $("admin-dmrid-count").textContent = dmrCount;
+    const tgWhen = sys.tg_updated ? `, updated ${new Date(sys.tg_updated).toLocaleDateString()}` : "";
+    $("admin-tg-count").textContent = `${(sys.tg_count || 0).toLocaleString()} loaded${tgWhen}`;
 
     const oledName = sys.oled_type === 6 ? '128×64 SH1106 1.3"' : '128×64 SSD1306 0.96"';
     $("oled-model").textContent = sys.oled_enabled === false ? `${oledName} (virtual)` : oledName;
@@ -1195,7 +1200,7 @@
     $("cfg-dmr-ovcm").value = String(d.ovcm ?? 0);
     $("cfg-dmr-idfile").value = d.dmr_id_file || "";
     $("cfg-dmr-idurl").value = d.dmr_id_url || "https://radioid.net/static/user.csv";
-    $("cfg-dmr-reload").value = d.dmr_id_reload_hrs ?? 24;
+    $("cfg-dmr-reload").value = Math.round((d.dmr_id_reload_hrs ?? 168) / 24);
 
     $("cfg-oled-enable").checked = Boolean(o.enable);
     $("cfg-oled-type").value = String(o.type || 3);
@@ -1282,7 +1287,7 @@
       serverLists[list] ||= apiJSON(`/api/reflectors/${list}`);
       const r = await serverLists[list];
       show(r.reflectors);
-      if (list !== "bm" || (r.status.age_sec && r.status.age_sec < 86400)) return;
+      if (list !== "bm" || (r.status.age_sec && r.status.age_sec < 7 * 86400)) return;
       serverLists.bmFresh ||= apiJSON("/api/reflectors/bm/refresh", { method: "POST" });
       show((await serverLists.bmFresh).reflectors);
     } catch {
@@ -1518,7 +1523,7 @@
         ovcm: intVal("cfg-dmr-ovcm", 0),
         dmr_id_file: $("cfg-dmr-idfile").value.trim(),
         dmr_id_url: $("cfg-dmr-idurl").value.trim(),
-        dmr_id_reload_hrs: intVal("cfg-dmr-reload", 24),
+        dmr_id_reload_hrs: listDays(intVal("cfg-dmr-reload", 7)) * 24,
         rf_timeout: intVal("cfg-dmr-rftimeout", 20),
         net_timeout: intVal("cfg-dmr-nettimeout", 20),
       },
@@ -1897,6 +1902,22 @@
       } finally {
         btn.disabled = false;
         btn.textContent = "Update DMR IDs";
+      }
+    });
+
+    $("btn-update-tgs").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "Updating…";
+      try {
+        const res = await apiJSON("/api/talkgroups/update", { method: "POST" });
+        showToast(`Talkgroups updated (${(res.count || 0).toLocaleString()} names)`, "ok");
+      } catch (err) {
+        showToast(`Talkgroup update failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Update talkgroups";
+        refreshStatus();
       }
     });
 

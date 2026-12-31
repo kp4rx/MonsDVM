@@ -868,9 +868,9 @@
             <legend>Callsign database</legend>
             <div class="form-grid">
               <label class="field">
-                <span>Update every (hours, 0 = never)</span>
-                <input type="number" id="cfg-dmr-reload" class="mono" min="0" max="720">
-                <small class="hint">24 is the shortest interval</small>
+                <span>Update every (days, 0 = never)</span>
+                <input type="number" id="cfg-dmr-reload" class="mono" min="0" max="365">
+                <small class="hint">7 is the shortest interval. To update now: System → Maintenance</small>
               </label>
             </div>
             <details class="cfg-more">
@@ -1359,6 +1359,13 @@
                 <p class="card-sub">Download latest RadioID <code class="mono">DMRIds.dat</code> (<span id="admin-dmrid-count">—</span> entries loaded)</p>
               </div>
               <button type="button" class="btn btn-primary" id="btn-update-dmrids">Update DMR IDs</button>
+            </div>
+            <div class="admin-action-item">
+              <div>
+                <strong>Talkgroup lists</strong>
+                <p class="card-sub">Names of the talkgroups of your enabled networks (<span id="admin-tg-count">—</span>). They update by themselves every 7 days.</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-update-tgs">Update talkgroups</button>
             </div>
             <div class="admin-action-item">
               <div>

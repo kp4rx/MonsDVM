@@ -40,10 +40,10 @@ var builtin embed.FS
 
 const (
 	maxDownload = 4 << 20
-	interval    = 24 * time.Hour
+	interval    = 7 * 24 * time.Hour
 	minInterval = 6 * time.Hour // DVRef's limit for one list
 	retry       = time.Hour
-	saveEvery   = 7 * 24 * time.Hour
+	maxRetry    = 24 * time.Hour
 )
 
 // source is one download. It can fill several lists.
@@ -78,6 +78,7 @@ func sources() []*source {
 // state is when a source was last tried and what came of it. Times are kept
 // with the monotonic clock: a Pi has no battery clock and jumps after boot.
 type state struct {
+	fails       int
 	tried, next time.Time
 	fetched     time.Time
 	err         string
@@ -98,8 +99,8 @@ type Manager struct {
 	lists    map[mode.Kind][]mode.Reflector // merged and sorted by ID
 	index    map[mode.Kind]map[string]int
 	states   map[string]*state
-	savedAt  time.Time
 	dirty    bool
+	saveNext time.Time // after a write that failed
 
 	// OnFirst is called after a download when a list was empty before. Set it
 	// before Run.
@@ -269,7 +270,7 @@ func (m *Manager) Refresh(ctx context.Context, k mode.Kind) error {
 		s = &state{}
 		m.states[src.name] = s
 	}
-	if wait := time.Until(s.tried.Add(minWait(src))); !s.tried.IsZero() && wait > 0 && s.err != errNoCallsign.Error() {
+	if wait := time.Until(s.tried.Add(minWait(src))); !s.tried.IsZero() && wait > 0 && wait <= minWait(src) && s.err != errNoCallsign.Error() {
 		m.mu.Unlock()
 		return fmt.Errorf("%w; it can be updated again in %s", ErrTooSoon, wait.Round(time.Minute))
 	}
@@ -291,16 +292,17 @@ func (m *Manager) Refresh(ctx context.Context, k mode.Kind) error {
 	defer m.mu.Unlock()
 	if err != nil {
 		s.err = err.Error()
-		s.next = time.Now().Add(max(retry, minWait(src)))
+		s.next = time.Now().Add(min(max(retry, minWait(src))<<min(s.fails, 5), maxRetry))
+		s.fails++
 		return err
 	}
-	s.err, s.fetched = "", time.Now()
+	s.err, s.fails, s.fetched = "", 0, time.Now()
+	m.dirty = true // also if only the date changed
 	s.next = s.fetched.Add(interval + rand.N(2*time.Hour))
 	for kind, l := range lists {
 		sortList(l)
 		if !reflect.DeepEqual(m.got[kind], l) {
 			m.got[kind] = l
-			m.dirty = true
 			if len(m.lists[kind]) == 0 {
 				first = append(first, kind)
 			}
@@ -415,24 +417,30 @@ func (m *Manager) due(src *source) bool {
 
 // saved is the file format.
 type saved struct {
-	Lists map[mode.Kind][]mode.Reflector `json:"lists"`
+	Lists   map[mode.Kind][]mode.Reflector `json:"lists"`
+	Fetched map[string]time.Time           `json:"fetched,omitempty"` // by source
 }
 
-// saveIfDue writes changed lists: at once if there is no file yet or it lacks a
-// list, otherwise at most once a week.
+// saveIfDue writes the lists after a download.
 func (m *Manager) saveIfDue(save func(path string, src *os.File) error) error {
 	m.mu.Lock()
-	if m.path == "" || !m.dirty || !m.savedAt.IsZero() && time.Since(m.savedAt) < saveEvery {
+	if m.path == "" || !m.dirty || time.Now().Before(m.saveNext) {
 		m.mu.Unlock()
 		return nil
 	}
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
-	err := json.NewEncoder(zw).Encode(saved{m.got})
+	fetched := map[string]time.Time{}
+	for name, s := range m.states {
+		if !s.fetched.IsZero() {
+			fetched[name] = s.fetched.UTC().Round(time.Second)
+		}
+	}
+	err := json.NewEncoder(zw).Encode(saved{m.got, fetched})
 	if cerr := zw.Close(); err == nil {
 		err = cerr
 	}
-	m.dirty, m.savedAt = false, time.Now() // a failed write is not repeated at once either
+	m.dirty = false
 	m.mu.Unlock()
 	if err != nil {
 		return err
@@ -446,7 +454,13 @@ func (m *Manager) saveIfDue(save func(path string, src *os.File) error) error {
 	if _, err := tmp.Write(buf.Bytes()); err != nil {
 		return err
 	}
-	return save(m.path, tmp)
+	if err := save(m.path, tmp); err != nil {
+		m.mu.Lock()
+		m.dirty, m.saveNext = true, time.Now().Add(retry)
+		m.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) loadSaved() {
@@ -463,17 +477,14 @@ func (m *Manager) loadSaved() {
 	if json.NewDecoder(io.LimitReader(zr, 8*maxDownload)).Decode(&s) != nil {
 		return
 	}
-	complete := true
 	for _, k := range Kinds() {
 		if len(s.Lists[k]) > 0 {
 			sortList(s.Lists[k])
 			m.got[k] = s.Lists[k]
-		} else if k != mode.KindREF {
-			complete = false
 		}
 	}
-	if complete {
-		m.savedAt = time.Now()
+	for name, at := range s.Fetched {
+		m.states[name] = &state{fetched: at, tried: at, next: at.Add(interval)}
 	}
 }
 
