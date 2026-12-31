@@ -1239,40 +1239,40 @@
             </div>
           </div>
           <div class="admin-actions">
-            <div class="admin-action-item">
+            <div class="admin-action-item list-wrap">
               <div class="list-info">
                 <strong>DMR ID database</strong>
                 <p class="card-sub">Callsigns, names and places</p>
                 <p class="card-sub"><span id="lists-dmr-state">—</span></p>
                 <span class="save-feedback" id="lists-dmr-feedback" role="status"></span>
-                <details class="cfg-more" id="lists-dmr-more">
-                  <summary>Settings</summary>
-                  <form id="lists-dmr-form">
-                    <fieldset id="lists-dmr-fields" class="plain-fields" disabled>
-                      <div class="form-grid">
-                        <label class="field">
-                          <span>Update every (days, 0 = never)</span>
-                          <input type="number" id="lists-dmr-days" class="mono" min="0" max="365" required>
-                          <small class="hint">7 is the shortest interval</small>
-                        </label>
-                        <label class="field span-2">
-                          <span>Download address</span>
-                          <input type="url" id="lists-dmr-url" class="mono" placeholder="https://radioid.net/static/user.csv">
-                        </label>
-                        <label class="field span-2">
-                          <span>File on the hotspot</span>
-                          <input type="text" id="lists-dmr-file" class="mono">
-                        </label>
-                      </div>
-                      <div class="update-save">
-                        <button type="submit" class="btn btn-primary">Save</button>
-                        <span class="save-feedback" id="lists-dmr-saved" role="status"></span>
-                      </div>
-                    </fieldset>
-                  </form>
-                </details>
               </div>
               <button type="button" class="btn btn-secondary" id="lists-dmr-btn" aria-label="Update: DMR ID database">Update</button>
+              <details class="cfg-more" id="lists-dmr-more">
+                <summary>Settings</summary>
+                <form id="lists-dmr-form">
+                  <fieldset id="lists-dmr-fields" class="plain-fields" disabled>
+                    <div class="form-grid">
+                      <label class="field">
+                        <span>Update every (days, 0 = never)</span>
+                        <input type="number" id="lists-dmr-days" class="mono" min="0" max="365" required>
+                        <small class="hint">7 is the shortest interval</small>
+                      </label>
+                      <label class="field span-2">
+                        <span>Download address</span>
+                        <input type="url" id="lists-dmr-url" class="mono" placeholder="https://radioid.net/static/user.csv">
+                      </label>
+                      <label class="field span-2">
+                        <span>File on the hotspot</span>
+                        <input type="text" id="lists-dmr-file" class="mono">
+                      </label>
+                    </div>
+                    <div class="update-save">
+                      <button type="submit" class="btn btn-primary">Save</button>
+                      <span class="save-feedback" id="lists-dmr-saved" role="status"></span>
+                    </div>
+                  </fieldset>
+                </form>
+              </details>
             </div>
             <div class="admin-action-item">
               <div class="list-info">
