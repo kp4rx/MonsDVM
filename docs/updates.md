@@ -74,7 +74,7 @@ replace the program anyway.
 
 ## For the maintainer: making a release
 
-1. Raise the number in `VERSION` (`0.9` → `0.9.1` or `0.10`). Hotspots install only higher numbers.
+1. Set `GOTOOLCHAIN` in the `Makefile` to the newest patch of Go. Raise the number in `VERSION` and `cmd/monsdvm/main.go` (`0.9` → `0.9.1` or `0.10`). Hotspots install only higher numbers.
 2. Write what is new into a text file, at most 4000 bytes. Owners see it before they install.
 3. Commit everything. The commit is shown by `monsdvm -version`: `MonsDVM 0.9.1 (abc1234)`.
 4. Build and sign:

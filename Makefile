@@ -1,6 +1,9 @@
 BINARY := monsdvm
 # The version that hotspots compare for updates. Raise it for every release (docs/updates.md).
 VERSION ?= $(shell cat VERSION)
+# The Go that builds MonsDVM; go downloads it if needed. Take the newest patch before a release:
+# its standard library is in the program (check: go run golang.org/x/vuln/cmd/govulncheck@latest ./...).
+export GOTOOLCHAIN := go1.26.12
 COMMIT := $(shell git describe --always --dirty --exclude='*' 2>/dev/null || echo unknown)
 # MQTT server for telemetry and remote management, e.g. wss://host or mqtts://host:8883. Empty: none is built in.
 MQTT_SERVER ?=

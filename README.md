@@ -3,7 +3,7 @@
 **MonsDVM** is a single, static Go binary without runtime dependencies, built for **Alpine Linux on Raspberry Pi Zero W (`armv6l`)** that replaces the entire WPSD / Pi-Star DMR stack (`MMDVMHost` + `DMRGateway` + `nginx` + `php-fpm` + `WPSD-Dashboard` + `pistar-watchdog`) in one ~11 MB static executable using ~15–20 MB RAM.
 
 - **Download and instructions:** [monsdvm.kp4rx.com](https://monsdvm.kp4rx.com)
-- **Status:** in development, so expect a few faults. Please report them as an [issue](https://github.com/kp4rx/MonsDVM/issues), or write to ramon@kp4rx.com. Do not post passwords, tokens or your pairing code.
+- **Status:** in development, so expect a few faults. Please report them as an [issue](https://github.com/kp4rx/MonsDVM/issues). Do not post passwords, tokens or your pairing code.
 - **Hardware:** most MMDVM_HS boards, simplex and duplex (developed with the LoneStar Dual MMDVM Hat), an I2C OLED (SSD1306 or SH1106) and a monitor on HDMI are optional. Transmitting needs an amateur radio licence.
 - **Licence:** GPL-2.0-only; see [CREDITS.md](CREDITS.md) for the projects it builds on.
 

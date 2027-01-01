@@ -19,9 +19,9 @@ import (
 	"monsdvm/internal/web"
 )
 
-// Set by the Makefile. The version decides about updates; the commit is only shown.
+// Set by the Makefile; here for a plain go build (TestVersionFile). The version decides about updates; the commit is only shown.
 var (
-	version = "0.9"
+	version = "1.1.1"
 	commit  = ""
 )
 
