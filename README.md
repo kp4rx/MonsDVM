@@ -18,6 +18,7 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
 - **Built-in Multi-Network DMR Gateway (`internal/network`)**
   - Native DMR Homebrew UDP protocol (`RPTL`, `RPTK` SHA-256, 302-byte `RPTC`, `RPTO`, `RPTPING`/`MSTPONG`, 55-byte `DMRD`, `RPTCL`)
   - Simultaneous connections to BrandMeister, TGIF, FreeDMR, SystemX, HBLink, etc.
+  - Choose the prefix to dial for each network; the rewrite rules are written for you
   - Full DMRGateway rewrite engine (`TGRewrite`, `PCRewrite`, `TypeRewrite`, `SrcRewrite`, `PassAllTG`, `PassAllPC`) including 33-byte payload LC rewriting and one-click TG 4000 Unlink
 - **Direct I2C OLED Driver (`internal/display`)**
   - Pure-Go Linux `i2c-dev` (`/dev/i2c-1`, `0x3C`) for **SSD1306 (Type 3, 0.96")** and **SH1106 (Type 6, 1.3")**

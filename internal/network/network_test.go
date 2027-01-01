@@ -994,6 +994,38 @@ func TestRFNetwork(t *testing.T) {
 	check(2, 5000091, "TGIF_Network")
 }
 
+// Whatever prefix a network gets, its talkgroups reach it with that prefix and do not
+// disturb BrandMeister.
+func TestEveryPrefix(t *testing.T) {
+	bm := config.NetworkPresets()[0].Network
+	for prefix := uint32(0); prefix <= config.MaxNetworkPrefix; prefix++ {
+		for _, p := range config.NetworkPresetsWith(prefix) {
+			cfg := config.DefaultConfig()
+			n := p.Network
+			n.Name, n.Enabled, n.Address = "new", true, "127.0.0.1"
+			cfg.Networks = []config.NetworkConfig{n}
+			if prefix != 0 {
+				bm.Name, bm.Enabled, bm.Address = "first", true, "127.0.0.1"
+				cfg.Networks = []config.NetworkConfig{bm, n}
+			}
+			g := NewGateway(cfg, nil)
+			for slot := uint8(1); slot <= 2; slot++ {
+				for _, tg := range []uint32{91, 31665, 999999, 9990} {
+					if got := g.RFNetwork(slot, 3100001, prefix*1000000+tg, model.FLCOGroup); got != "new" {
+						t.Errorf("%s with prefix %d: TS%d TG %d goes to %q", p.ID, prefix, slot, tg, got)
+					}
+				}
+				if got := g.RFNetwork(slot, 3100001, 91, model.FLCOGroup); prefix != 0 && got != "first" {
+					t.Errorf("%s with prefix %d takes TG 91 away: %q", p.ID, prefix, got)
+				}
+			}
+			if got := g.RFNetwork(2, 3100001, 9, model.FLCOGroup); prefix != 0 && got != "first" {
+				t.Errorf("%s with prefix %d takes TG 9 away: %q", p.ID, prefix, got)
+			}
+		}
+	}
+}
+
 // A server refuses an ID that is in use already. The user must be told, but only once.
 func TestProblemIsReportedOnce(t *testing.T) {
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})

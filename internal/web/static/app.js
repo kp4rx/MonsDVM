@@ -414,8 +414,8 @@
     $("hdr-ram").textContent = `${procMB} MB${sysMem}`;
     $("hdr-uptime").textContent = fmtUptime(sys.uptime_sec);
 
-    if (sys.version) { // the page came with this title, but the callsign can change
-      const title = `MonsDVM v${sys.version}${sys.callsign ? ` and ${sys.callsign}` : ""}`;
+    if (sys.version) { // the page came with this title, but the names can change
+      const title = ["MonsDVM", sys.callsign, sys.hostname].filter(Boolean).join(" | ");
       if (document.title !== title) document.title = title;
     }
     const ver = sys.version ? `MonsDVM ${sys.version}` : "MonsDVM";
@@ -1230,7 +1230,7 @@
       const note = card.querySelector(".cfg-net-clash");
       const other = card.netPrefix && card.querySelector(".net-f-enabled").checked ? seen.get(card.netPrefix) : null;
       note.hidden = !other;
-      if (other) note.textContent = `${other} has the same prefix, so your calls go there. Change the rewrite rules of one of them in General → Advanced.`;
+      if (other) note.textContent = `${card.netPrefix === "No prefix" ? `${other} has no prefix either` : `${other} has the same prefix`}, so your calls go there. Choose another prefix for one of them.`;
       else if (card.netPrefix && card.querySelector(".net-f-enabled").checked) seen.set(card.netPrefix, card.netTitle());
     }
   }
@@ -1255,6 +1255,7 @@
         const dial = (tg) => m[1] + String(tg).padStart(digits, "0");
         return {
           label: `Prefix ${m[1]}`,
+          prefix: digits === 6 && m[1].length === 1 ? m[1] : "own",
           example: dial(91),
           text: `Dial ${m[1]} and then the talkgroup as ${digits} digits: TG 91 is ${dial(91)}, TG 31665 is ${dial(31665)}.`,
           shortcuts,
@@ -1262,12 +1263,26 @@
       }
     }
     if ((net.pass_all_tg || []).length) {
-      return { label: "No prefix", text: "Dial the talkgroup number as it is: TG 91 is 91.", shortcuts };
+      return { label: "No prefix", prefix: "0", text: "Dial the talkgroup number as it is: TG 91 is 91.", shortcuts };
     }
     const only = rules.map((r) => (r.range > 1 ? `${r.from_id}–${r.from_id + r.range - 1}` : `${r.from_id}`));
     return only.length
       ? { label: "Fixed talkgroups", text: `Only these reach this network: TG ${[...new Set(only)].join(", ")}.`, shortcuts }
       : { label: "No talkgroups", text: "Nothing you dial reaches this network. Add rewrite rules in General → Advanced.", shortcuts };
+  }
+
+  // The networks with the rewrite rules for a prefix, 0 for none.
+  const presetsWith = {};
+  function rulesFor(net, prefix) {
+    presetsWith[prefix] ||= apiJSON(`/api/network-presets?prefix=${prefix}`).catch((err) => {
+      delete presetsWith[prefix];
+      throw err;
+    });
+    const id = { bm: "brandmeister", "": "other" }[serverListOf(net)] ?? serverListOf(net);
+    return presetsWith[prefix].then((l) => {
+      const n = l.find((p) => p.id === id).network;
+      return Object.fromEntries(["tg_rewrites", "pc_rewrites", "type_rewrites", "src_rewrites", "pass_all_tg", "pass_all_pc"].map((k) => [k, structuredClone(n[k])]));
+    });
   }
 
   // Which server list fits a network, "" for none.
@@ -1363,15 +1378,14 @@
       return n;
     };
     const card = el("div", "cfg-net-card");
-    // Settings without a field here (rewrite rules, pass-all) are kept as they are.
+    // Settings without a field here are kept as they are. The rewrite rules are only
+    // written again when another prefix is chosen.
     card.netConfig = net;
     card.addEventListener("input", () => { card.isUnused = false; });
     const known = NETWORK_KINDS[kind];
     const title = el("span", "mode-name", known ? known.label : net.name || "New network");
     card.netTitle = () => title.textContent;
 
-    const dial = dialInfo(net);
-    card.netPrefix = dial.example ? dial.label : "";
     const head = el("div", "cfg-net-head");
     const enLabel = el("label", "mode-head");
     const sw = el("span", "switch");
@@ -1381,7 +1395,7 @@
     enChk.setAttribute("role", "switch");
     enChk.checked = Boolean(net.enabled);
     sw.append(enChk);
-    const pill = el("span", "pill pill-mode mono", dial.label);
+    const pill = el("span", "pill pill-mode mono");
     enLabel.append(title, pill);
     head.append(enLabel, sw);
     if (!known) {
@@ -1396,8 +1410,7 @@
       sw.before(rmBtn);
     }
 
-    const help = el("p", "cfg-net-dial", dial.text);
-    if (dial.shortcuts.length) help.append(` Shortcut: ${dial.shortcuts.join(", ")}.`);
+    const help = el("p", "cfg-net-dial");
     const clash = el("p", "cfg-net-clash alert-banner alert-warn");
     clash.hidden = true;
 
@@ -1405,8 +1418,52 @@
     const hideChk = el("input", "net-f-hideprefix");
     hideChk.type = "checkbox";
     hideChk.checked = Boolean(net.hide_prefix);
-    hide.append(hideChk, el("span", "", `Hide prefix on the displays: TG 91 instead of ${dial.example}. You still dial it.`));
-    hide.hidden = !dial.example;
+    const hideText = el("span");
+    hide.append(hideChk, hideText);
+
+    const prefixField = el("label", "field");
+    const prefixSel = el("select", "net-f-prefix");
+    prefixField.append(el("span", "", "Prefix"), prefixSel);
+    const own = new Option("Own rules", "own");
+    prefixSel.append(own, new Option("None", "0"), ...Array.from({ length: 9 }, (_, i) => new Option(String(i + 1), String(i + 1))));
+    const showDial = () => {
+      const dial = dialInfo(card.netConfig);
+      card.netPrefix = dial.example || dial.prefix === "0" ? dial.label : "";
+      pill.textContent = dial.label;
+      help.textContent = dial.text + (dial.shortcuts.length ? ` Shortcut: ${dial.shortcuts.join(", ")}.` : "");
+      hideText.textContent = `Hide prefix on the displays: TG 91 instead of ${dial.example}. You still dial it.`;
+      hide.hidden = !dial.example;
+      prefixSel.value = card.netPrefixChoice = dial.prefix || "own";
+      own.hidden = own.disabled = prefixSel.value !== "own";
+    };
+    showDial();
+    prefixSel.addEventListener("change", async () => {
+      const [from, to] = [card.netPrefixChoice, prefixSel.value];
+      prefixSel.disabled = true;
+      try {
+        // Rules that somebody wrote in Advanced are not replaced without asking.
+        const standard = from === "own" ? null : await rulesFor(card.netConfig, from);
+        const plain = (rules) => JSON.stringify(Object.keys(rules).sort().map((k) => (rules[k] || []).map((x) => (typeof x === "object" ? [x.from_slot, x.from_id, x.to_slot, x.to_id, x.range || 1] : x))));
+        const now = Object.fromEntries(["tg_rewrites", "pc_rewrites", "type_rewrites", "src_rewrites", "pass_all_tg", "pass_all_pc"].map((k) => [k, card.netConfig[k]]));
+        const rules = await rulesFor(card.netConfig, to);
+        if (!(standard && plain(standard) === plain(now)) && !await confirmModal({
+          title: "Replace the rewrite rules?",
+          message: `${card.netTitle()} has rewrite rules of its own. The prefix writes them anew. They are only replaced when you save.`,
+          confirmLabel: "Replace",
+        })) {
+          prefixSel.value = from;
+          return;
+        }
+        card.netConfig = { ...card.netConfig, ...rules };
+        showDial();
+        showPrefixClashes();
+      } catch (err) {
+        prefixSel.value = from;
+        showToast(`The prefix was not changed: ${err.message}`, "err");
+      } finally {
+        prefixSel.disabled = false;
+      }
+    });
 
     const addField = (parent, label, cls, type, val, extra = {}, hint = "") => {
       const f = el("label", "field");
@@ -1424,6 +1481,7 @@
     const moreGrid = el("div", "cfg-net-grid");
     const name = addField(known ? moreGrid : grid, known ? "Name on the displays" : "Name", "net-f-name", "text", net.name || "", { required: true });
     if (!known) name.addEventListener("input", () => { title.textContent = name.value || "Unnamed network"; });
+    grid.append(prefixField);
     addField(grid, "Server", "net-f-address", "text", net.address || "", { placeholder: "e.g. dmr.example.com" });
     addField(grid, "Port", "net-f-port", "number", net.port || 62031, { min: 1, max: 65535 });
     addField(grid, "Password", "net-f-password", "password", net.password || "", { autocomplete: "new-password" }, known && known.password);
@@ -1662,10 +1720,21 @@
     const form = $("config-form");
     ["input", "change"].forEach((ev) => form.addEventListener(ev, () => setConfigDirty(true)));
 
-    $("cfg-add-net-btn").addEventListener("click", () => {
-      const preset = state.netPresets.find((p) => p.id === "other");
-      if (!preset) return;
-      const net = { ...structuredClone(preset.network), name: "My network", enabled: true };
+    $("cfg-add-net-btn").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      // The first prefix that no network has. They can change it in the card.
+      const used = new Set(Array.from(document.querySelectorAll("#cfg-networks-editor .cfg-net-card"), (c) => c.netPrefixChoice));
+      const free = ["9", "7", "6", "3", "2", "1", "8", "5", "4"].find((p) => !used.has(p)) || "9";
+      let net = { name: "", port: 62031 };
+      btn.disabled = true;
+      try {
+        net = { ...net, ...await rulesFor(net, free), name: "My network", enabled: true };
+      } catch (err) {
+        showToast(`No network was added: ${err.message}`, "err");
+        return;
+      } finally {
+        btn.disabled = false;
+      }
       const taken = new Set(Array.from(document.querySelectorAll(".net-f-name"), (i) => i.value.trim().toLowerCase()));
       for (let n = 2; taken.has(net.name.toLowerCase()); n++) net.name = `My network ${n}`;
       const card = buildNetworkEditorCard(net);

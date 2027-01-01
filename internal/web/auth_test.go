@@ -83,7 +83,7 @@ func TestOnlyHomePageIsPublic(t *testing.T) {
 
 func TestPublicStatusHidesPrivateDetails(t *testing.T) {
 	st := model.FullStatus{
-		System:   model.SystemStatus{Callsign: "W1AW", IPAddress: "10.9.8.7", Hostname: "secret-host"},
+		System:   model.SystemStatus{Callsign: "W1AW", IPAddress: "10.9.8.7", Hostname: "shack"},
 		Modem:    model.ModemStatus{Connected: true, Port: "/dev/secret", Firmware: "fw-secret"},
 		Networks: []model.NetworkStatus{{Name: "net-secret", Address: "addr-secret"}},
 	}

@@ -131,7 +131,7 @@ Allowed requests (all others: 403):
 | GET | `/api/status` | short form without callers, see below |
 | GET | `/api/logs?limit=200` | without the lines about calls (levels `RF` and `NET`) |
 | GET, PUT | `/api/config` | passwords are masked with `********`; sending the mask keeps the stored one |
-| GET | `/api/network-presets` | |
+| GET | `/api/network-presets` | list of `{"id", "label", "prefix", "network"}`: a new network with its rewrite rules. `prefix` is the digit dialed in front of a talkgroup (0 = none). `?prefix=7` gives all of them with the rules for that one. Before version 1.1, `prefix` is missing and the parameter is ignored |
 | GET, POST | `/api/profiles` | see below |
 | POST | `/api/profiles/{id}/activate`, `/api/profiles/{id}/rename` | |
 | DELETE | `/api/profiles/{id}` | |

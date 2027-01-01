@@ -22,12 +22,13 @@ func TestTitleOfEveryPage(t *testing.T) {
 		s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
 		return rec.Body.String()
 	}
-	for _, c := range []struct{ version, callsign, title string }{
-		{"1.0", "N0CALL", "MonsDVM v1.0 and N0CALL"},
-		{"1.0", "", "MonsDVM v1.0"},
-		{"1.0", `</title><b>"$1`, "MonsDVM v1.0 and &lt;/title&gt;&lt;b&gt;&#34;$1"},
+	for _, c := range []struct{ callsign, host, title string }{
+		{"N0CALL", "shack", "MonsDVM | N0CALL | shack"},
+		{"", "shack", "MonsDVM | shack"},
+		{"N0CALL", "", "MonsDVM | N0CALL"},
+		{`</title><b>"$1`, "", "MonsDVM | &lt;/title&gt;&lt;b&gt;&#34;$1"},
 	} {
-		mb.status.System = model.SystemStatus{Version: c.version, Callsign: c.callsign}
+		mb.status.System = model.SystemStatus{Version: "1.0", Callsign: c.callsign, Hostname: c.host}
 		for _, path := range []string{"/", "/dashboard", "/login", "/portal"} {
 			page := open(path)
 			if want := "<title>" + c.title + "</title>"; strings.Count(page, "<title>") != 1 || !strings.Contains(page, want) {
@@ -77,5 +78,17 @@ func TestOldBeaconIntervalIsAccepted(t *testing.T) {
 		if rec.Code != http.StatusOK || !mb.Config().Beacon.Enable || strings.Contains(rec.Body.String(), "minutes\":15") {
 			t.Errorf("%q: %d %s", query, rec.Code, rec.Body)
 		}
+	}
+}
+
+func TestPresetsForAPrefix(t *testing.T) {
+	s := quickServer(newMockBackend())
+	for path, want := range map[string]int{"": 200, "?prefix=0": 200, "?prefix=7": 200, "?prefix=10": 400, "?prefix=": 400, "?prefix=-1": 400, "?prefix=x": 400} {
+		if rec := call(authed(s), "GET", "/api/network-presets"+path, ""); rec.Code != want {
+			t.Errorf("%q = %d", path, rec.Code)
+		}
+	}
+	if b := authedGet(s, "/api/network-presets?prefix=7"); !strings.Contains(b, `"prefix":7`) || !strings.Contains(b, `"from_id":7000001`) {
+		t.Errorf("no rules for 7: %.300s", b)
 	}
 }

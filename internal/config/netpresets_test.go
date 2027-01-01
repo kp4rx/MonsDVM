@@ -119,3 +119,11 @@ func TestNetworkPresetsMatchWPSDRules(t *testing.T) {
 		}
 	}
 }
+
+func TestNetworkPresetsWithUsualPrefix(t *testing.T) {
+	for i, p := range NetworkPresets() {
+		if w := NetworkPresetsWith(p.Prefix)[i]; !reflect.DeepEqual(p, w) {
+			t.Errorf("%s differs:\n%+v\n%+v", p.ID, p, w)
+		}
+	}
+}

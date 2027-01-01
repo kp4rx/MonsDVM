@@ -62,11 +62,10 @@ var titleTag = regexp.MustCompile(`<title>[^<]*</title>`)
 func (s *Server) withTitle(page []byte) []byte {
 	sys := s.backend.Status().System
 	title := "MonsDVM"
-	if sys.Version != "" {
-		title += " v" + sys.Version
-	}
-	if sys.Callsign != "" {
-		title += " and " + sys.Callsign
+	for _, part := range []string{sys.Callsign, sys.Hostname} {
+		if part != "" {
+			title += " | " + part
+		}
 	}
 	head := "<title>" + html.EscapeString(title) + "</title>\n" +
 		`<meta name="monsdvm-version" content="` + html.EscapeString(sys.Version) + `">`
@@ -498,7 +497,18 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cfg)
 }
 
-func (s *Server) handleNetworkPresets(w http.ResponseWriter, _ *http.Request) {
+// handleNetworkPresets answers with the usual prefixes, or with "?prefix=7" with the
+// rewrite rules for that one.
+func (s *Server) handleNetworkPresets(w http.ResponseWriter, r *http.Request) {
+	if q := r.URL.Query(); q.Has("prefix") {
+		p, err := strconv.ParseUint(q.Get("prefix"), 10, 8)
+		if err != nil || p > config.MaxNetworkPrefix {
+			writeError(w, http.StatusBadRequest, "the prefix must be a digit from 0 (none) to 9")
+			return
+		}
+		writeJSON(w, http.StatusOK, config.NetworkPresetsWith(uint32(p)))
+		return
+	}
 	writeJSON(w, http.StatusOK, config.NetworkPresets())
 }
 

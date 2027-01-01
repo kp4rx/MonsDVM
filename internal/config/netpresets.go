@@ -4,6 +4,7 @@ package config
 type NetworkPreset struct {
 	ID      string        `json:"id"`
 	Label   string        `json:"label"`
+	Prefix  uint32        `json:"prefix"` // the digit to dial in front of a talkgroup, 0 for none
 	Network NetworkConfig `json:"network"`
 }
 
@@ -12,27 +13,65 @@ type NetworkPreset struct {
 // 8 for FreeDMR, 4 for SystemX and 9 for anything else. A prefixed talkgroup is
 // the prefix digit followed by the talkgroup padded to six digits.
 func NetworkPresets() []NetworkPreset {
-	bm := DefaultConfig().Networks[0]
-	bm.Address, bm.Password = "", ""
-
-	tgif := prefixedNetwork("TGIF_Network", 5, true)
-	tgif.Address = "tgif.network"
-
-	freeDMR := prefixedNetwork("FreeDMR", 8, true)
-	addShortcuts(&freeDMR, 8)
-	systemX := prefixedNetwork("SystemX", 4, true)
-	addShortcuts(&systemX, 4)
-
-	other := prefixedNetwork("Other", 9, false)
-	other.TGRewrites = append([]RewriteRule{{FromSlot: 2, FromID: 11, ToSlot: 2, ToID: 9, Range: 1}}, other.TGRewrites...)
-
-	return []NetworkPreset{
-		{"brandmeister", "BrandMeister", bm},
-		{"tgif", "TGIF", tgif},
-		{"freedmr", "FreeDMR", freeDMR},
-		{"systemx", "SystemX", systemX},
-		{"other", "Other network", other},
+	var out []NetworkPreset
+	for _, k := range networkKinds {
+		out = append(out, k.preset(k.prefix))
 	}
+	return out
+}
+
+// MaxNetworkPrefix is the highest prefix: a talkgroup on the air has 24 bits.
+const MaxNetworkPrefix = 9
+
+// NetworkPresetsWith lists the same networks with the rules for another prefix, 0 for none.
+func NetworkPresetsWith(prefix uint32) []NetworkPreset {
+	var out []NetworkPreset
+	for _, k := range networkKinds {
+		out = append(out, k.preset(prefix))
+	}
+	return out
+}
+
+type networkKind struct {
+	id, label, name, address string
+	prefix                   uint32 // the usual one
+	parrot                   bool   // echoes on 9990
+}
+
+var networkKinds = []networkKind{
+	{"brandmeister", "BrandMeister", "BrandMeister", "", 0, true},
+	{"tgif", "TGIF", "TGIF_Network", "tgif.network", 5, true},
+	{"freedmr", "FreeDMR", "FreeDMR", "", 8, true},
+	{"systemx", "SystemX", "SystemX", "", 4, true},
+	{"other", "Other network", "Other", "", 9, false},
+}
+
+func (k networkKind) preset(prefix uint32) NetworkPreset {
+	var n NetworkConfig
+	switch {
+	case prefix == 0 && k.id == "brandmeister":
+		n = DefaultConfig().Networks[0]
+		n.Password = ""
+	case prefix == 0:
+		n = NetworkConfig{Port: 62031, PassAllTG: []uint8{1, 2}, PassAllPC: []uint8{1, 2}}
+		if k.parrot {
+			n.TypeRewrites = []RewriteRule{{FromSlot: 1, FromID: 9990, ToSlot: 1, ToID: 9990, Range: 1}, {FromSlot: 2, FromID: 9990, ToSlot: 2, ToID: 9990, Range: 1}}
+		}
+	default:
+		n = prefixedNetwork(k.name, prefix, k.parrot)
+		switch {
+		case k.id == "tgif":
+		case prefix == 9: // TG 9 and 94000 to 95000 belong to BrandMeister
+			if k.prefix == 9 {
+				n.TGRewrites = append([]RewriteRule{{FromSlot: 2, FromID: 11, ToSlot: 2, ToID: 9, Range: 1}}, n.TGRewrites...)
+			}
+		default:
+			addShortcuts(&n, prefix)
+		}
+		n.Location = k.id == "brandmeister"
+	}
+	n.Name, n.Address = k.name, k.address
+	return NetworkPreset{k.id, k.label, prefix, n}
 }
 
 func prefixedNetwork(name string, digit uint32, parrot bool) NetworkConfig {
