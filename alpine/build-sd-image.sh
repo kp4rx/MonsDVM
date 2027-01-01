@@ -74,6 +74,7 @@ if [[ -n "${ALPINE_APKS}" ]]; then
   [[ -f "${ALPINE_APKS}/armhf/APKINDEX.tar.gz" && -f "${ALPINE_APKS}/.boot_repository" ]] || { echo "Error: no packages in ${ALPINE_APKS}" >&2; exit 1; }
   rm -rf "${OUT_DIR}/apks"
   cp -R "${ALPINE_APKS}" "${OUT_DIR}/apks"
+  rm -rf "${OUT_DIR}/apks/tools"
 fi
 
 echo "[3/5] Installing Pi Zero W boot configs (usercfg.txt, cmdline.txt) & read-only data..."
@@ -82,6 +83,10 @@ cp "${ROOT_DIR}/alpine/cmdline.txt" "${OUT_DIR}/cmdline.txt"
 cp "${ROOT_DIR}/alpine/wifi-example.txt" "${OUT_DIR}/wifi-example.txt"
 
 mkdir -p "${OUT_DIR}/monsdvm"
+if [[ -n "${ALPINE_APKS}" ]]; then
+  [[ -f "${ALPINE_APKS}/tools/stm32flash.apk" ]] || { echo "Error: no ${ALPINE_APKS}/tools/stm32flash.apk, see fetch-packages.sh" >&2; exit 1; }
+  cp "${ALPINE_APKS}/tools/stm32flash.apk" "${OUT_DIR}/monsdvm/stm32flash.apk"
+fi
 if [[ -n "${DMRIDS_FILE}" && -f "${DMRIDS_FILE}" ]]; then
   cp "${DMRIDS_FILE}" "${OUT_DIR}/monsdvm/DMRIds.dat"
 fi
@@ -298,18 +303,14 @@ if [[ -n "${ROOT_PASSWORD}" ]]; then
   ln -sf /etc/init.d/sshd "${STAGE}/etc/runlevels/default/sshd"
 fi
 
-# Non-blocking background first-boot install of stm32flash & i2c-tools into RAM
+# stm32flash writes the firmware of the radio board. Its package is on the card, so it works
+# without internet. It is unpacked at every start and not installed: it is from another
+# repository than the rest, and a package that the start cannot find does not belong into world.
 cat > "${STAGE}/etc/local.d/10-monsdvm-tools.start" <<'EOF'
 #!/bin/sh
-(
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    if ping -c1 -W2 dl-cdn.alpinelinux.org >/dev/null 2>&1; then
-      apk add --no-cache stm32flash i2c-tools >/dev/null 2>&1 || true
-      break
-    fi
-    sleep 5
-  done
-) &
+p=/media/mmcblk0p1/monsdvm/stm32flash.apk
+[ -f "$p" ] && [ ! -x /usr/bin/stm32flash ] || exit 0
+apk verify -q "$p" && tar -xzf "$p" -C / usr/bin/stm32flash
 EOF
 chmod 0755 "${STAGE}/etc/local.d/10-monsdvm-tools.start"
 

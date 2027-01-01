@@ -151,7 +151,7 @@ MonsDVM runs these as separate programs. They are not linked into it.
 
 | Program | Used for | Licence |
 |---|---|---|
-| [stm32flash](https://sourceforge.net/p/stm32flash/wiki/Home/) | Modem firmware flashing | GPL-2.0-or-later |
+| [stm32flash](https://sourceforge.net/p/stm32flash/wiki/Home/) | Modem firmware flashing; Alpine's package is on the SD card image | GPL-2.0-or-later |
 | [wpa_supplicant / wpa_cli](https://w1.fi/wpa_supplicant/) | Wi-Fi and setup access point | BSD-3-Clause |
 | [iw](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html) | Wi-Fi status and scanning | ISC |
 

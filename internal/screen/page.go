@@ -301,9 +301,6 @@ func (p *page) header(r rect, st model.FullStatus) {
 		mode = "DMR " + mode
 	}
 	end = p.pill(end, p.px(19), mode, p.t.accent, mix(p.t.card, p.t.accent, 0.14))
-	if dmr {
-		end = p.pill(end, p.px(19), fmt.Sprintf("CC %d", st.Modem.ColorCode), p.t.muted, p.t.surface)
-	}
 	state, col := "MODEM READY", p.t.green
 	if !st.Modem.Connected {
 		state, col = "MODEM OFFLINE", p.t.red
@@ -325,7 +322,13 @@ func (p *page) header(r rect, st model.FullStatus) {
 	// An available update is on the second line. Small displays leave out
 	// the DMR ID for it, and then the frequencies.
 	freqs := fmt.Sprintf("RX %s / TX %s MHz", mhz(st.Modem.RXFreqHz), mhz(st.Modem.TXFreqHz))
+	if dmr {
+		freqs += fmt.Sprintf("  ·  CC %d", st.Modem.ColorCode)
+	}
 	line := fmt.Sprintf("ID %d  ·  %s", st.System.DMRId, freqs)
+	if x+p.mono.width(line, p.px(13)) > r.w-p.px(10) {
+		line = freqs
+	}
 	if v := st.System.UpdateVersion; v != "" {
 		note := "Update available: " + v
 		size, need := p.px(13), p.bold.width(note, p.px(12))+p.px(18+12+12)

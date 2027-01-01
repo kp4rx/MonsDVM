@@ -17,13 +17,14 @@ if [[ -e "${OUT}" ]]; then
   echo "Error: ${OUT} exists already. Choose a new folder." >&2
   exit 1
 fi
-mkdir -p "${OUT}/armhf"
+mkdir -p "${OUT}/armhf" "${OUT}/tools"
 touch "${OUT}/.boot_repository"
 OUT="$(cd "${OUT}" && pwd)"
 
 # openssl: the boot adds it to check the signature of the kernel modules.
-docker run --rm --platform linux/arm/v6 -v "${OUT}/armhf:/out" "alpine:${BRANCH#v}" sh -euc '
-  repo=https://dl-cdn.alpinelinux.org/alpine/$1/main; shift
+docker run --rm --platform linux/arm/v6 -v "${OUT}/armhf:/out" -v "${OUT}/tools:/tools" "alpine:${BRANCH#v}" sh -euc '
+  repo=https://dl-cdn.alpinelinux.org/alpine/$1/main
+  community=https://dl-cdn.alpinelinux.org/alpine/$1/community; shift
   wget -qO /out/APKINDEX.tar.gz "$repo/armhf/APKINDEX.tar.gz"
   echo "$repo" > /etc/apk/repositories
   apk update -q
@@ -31,7 +32,10 @@ docker run --rm --platform linux/arm/v6 -v "${OUT}/armhf:/out" "alpine:${BRANCH#
   apk add -q --root /new --initdb --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories --no-scripts "$@"
   cd /out
   apk fetch -q $(apk info --root /new)
-  apk verify -q ./*.apk' sh "${BRANCH}" ${WORLD} openssl
+  apk verify -q ./*.apk
+  # not part of the boot repository, see build-sd-image.sh
+  apk fetch -q --repository "$community" --stdout stm32flash > /tools/stm32flash.apk
+  apk verify -q /tools/stm32flash.apk' sh "${BRANCH}" ${WORLD} openssl
 
 docker run --rm --network none --platform linux/arm/v6 -v "${OUT}:/card/apks:ro" "alpine:${BRANCH#v}" sh -euc '
   mkdir -p /new/etc/apk

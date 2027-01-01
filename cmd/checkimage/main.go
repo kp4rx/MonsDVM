@@ -163,7 +163,7 @@ func checkCard(dir string) (found []string) {
 		case strings.HasPrefix(name, "._"), name == ".ds_store", name == ".trashes", name == ".fseventsd", strings.HasPrefix(name, ".spotlight"):
 			add(rel, "comes from a Mac")
 		case d.IsDir():
-		case strings.HasPrefix(rel, "monsdvm/") && rel != "monsdvm/DMRIds.dat",
+		case strings.HasPrefix(rel, "monsdvm/") && rel != "monsdvm/DMRIds.dat" && rel != "monsdvm/stm32flash.apk",
 			strings.HasPrefix(name, "wifi.txt"), strings.HasPrefix(name, "ssh-key.txt"), strings.HasPrefix(name, "id_"),
 			strings.HasPrefix(name, "ssh_host_"), strings.Contains(name, ".apkovl."), strings.Contains(name, "wpa_supplicant") && strings.Contains(name, ".conf"),
 			slices.Contains([]string{".json", ".key", ".pem", ".img", ".bak"}, path.Ext(name)), name == "authorized_keys", name == "machine-id", name == "rssi.dat":

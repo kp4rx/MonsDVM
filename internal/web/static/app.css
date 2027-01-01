@@ -188,6 +188,11 @@ a:hover {
   text-overflow: ellipsis;
 }
 
+@media (max-width: 480px) { /* the ID has a line of its own */
+  .station-sub > :first-child { display: block; }
+  .station-sub > :first-child + .sep { display: none; }
+}
+
 .sep {
   margin: 0 5px;
   opacity: 0.5;

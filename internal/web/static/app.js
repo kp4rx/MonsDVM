@@ -378,7 +378,7 @@
     const dmr = !sys.modes || sys.modes.includes("DMR");
     $("hdr-mode").textContent = `${dmr ? "DMR " : ""}${mod.duplex ? "DUPLEX" : "SIMPLEX"}`;
     $("hdr-cc").textContent = `CC ${mod.color_code ?? 1}`;
-    $("hdr-cc").hidden = !dmr;
+    for (const el of document.querySelectorAll(".hdr-cc")) el.hidden = !dmr;
     $("hdr-modes").textContent = others.join(" · ");
     $("hdr-modes").hidden = others.length === 0;
     $("hdr-freqs").textContent = `RX ${fmtFreqMHz(mod.rx_freq_hz)} / TX ${fmtFreqMHz(mod.tx_freq_hz)} MHz`;
