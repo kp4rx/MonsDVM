@@ -198,3 +198,19 @@ func TestScreenSaverMinutes(t *testing.T) {
 		}
 	}
 }
+
+func TestOldWebsiteIsReplaced(t *testing.T) {
+	for in, want := range map[string]string{oldInfoURL: DefaultInfoURL, "": "", "https://example.org": "https://example.org"} {
+		path := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(path, []byte(`{"info":{"url":"`+in+`"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := LoadJSON(path)
+		if err != nil || c.Info.URL != want {
+			t.Errorf("%q became %q, want %q (%v)", in, c.Info.URL, want, err)
+		}
+	}
+	if u := DefaultConfig().Info.URL; u != DefaultInfoURL {
+		t.Error(u)
+	}
+}

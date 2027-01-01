@@ -281,7 +281,7 @@ func DefaultConfig() *Config {
 			Power:       1,
 			Location:    "Earth",
 			Description: "MonsDVM Hotspot",
-			URL:         "https://monsdvm.kp4rx.com",
+			URL:         DefaultInfoURL,
 		},
 		Modem: ModemConfig{
 			Protocol:        "uart",
@@ -452,6 +452,12 @@ func SaveJSON(path string, cfg *Config) error {
 	return os.Rename(tmp, path)
 }
 
+// DefaultInfoURL is the website that the networks show for a hotspot, until its owner enters one.
+const DefaultInfoURL = "https://monsdvm.kp4rx.com"
+
+// oldInfoURL was the default up to the first 1.1. Nobody has that account.
+const oldInfoURL = "https://github.com/monsdvm"
+
 // Normalize fills derived defaults and clamps values to valid ranges.
 func (c *Config) Normalize() {
 	c.Profile.normalize()
@@ -477,6 +483,9 @@ func (c *Config) Normalize() {
 	c.Screen.SaverMinutes = saver
 	c.Modes.normalize()
 	c.Beacon.Minutes = nil
+	if c.Info.URL == oldInfoURL {
+		c.Info.URL = DefaultInfoURL
+	}
 	if c.General.Timeout <= 0 {
 		c.General.Timeout = 240
 	}
