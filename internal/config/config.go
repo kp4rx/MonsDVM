@@ -227,6 +227,7 @@ type WebConfig struct {
 	BrandMeisterKey string `json:"brandmeister_api_key,omitempty"`
 	BMFavoritesFile string `json:"bm_favorites_file,omitempty"`
 	TGIFTGFile      string `json:"tgif_tg_file,omitempty"`
+	TGIFStaticToken string `json:"tgif_static_token,omitempty"` // belongs to one hotspot ID
 }
 
 type WiFiConfig struct {

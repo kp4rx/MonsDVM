@@ -134,6 +134,9 @@ var remoteRoutes = []string{
 	"GET /api/tgif/session",
 	"POST /api/tgif/link",
 	"POST /api/tgif/unlink",
+	"GET /api/tgif/static",
+	"POST /api/tgif/static",
+	"DELETE /api/tgif/static/{slot}/{tg}",
 	"GET /api/update",
 	"POST /api/update/check",
 	"POST /api/update/install", // only what the maintainer signed

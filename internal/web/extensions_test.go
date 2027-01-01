@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -50,6 +51,7 @@ type fullMockBackend struct {
 	// TGIF state
 	tgifSession  *tgif.Session
 	tgifErr      error
+	tgifStatic   []string
 	tgifLinked   [][2]uint32
 	tgifUnlinked []uint8
 
@@ -287,6 +289,27 @@ func (f *fullMockBackend) TGIFSession(_ context.Context) (*tgif.Session, error) 
 		return nil, f.tgifErr
 	}
 	return f.tgifSession, nil
+}
+
+func (f *fullMockBackend) TGIFStatic(_ context.Context, fresh bool) (*tgif.Static, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tgifStatic = append(f.tgifStatic, fmt.Sprint("get ", fresh))
+	return &tgif.Static{DMRID: 1000001}, f.tgifErr
+}
+
+func (f *fullMockBackend) TGIFLinkStatic(_ context.Context, slot uint8, tg uint32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tgifStatic = append(f.tgifStatic, fmt.Sprint("link ", slot, " ", tg))
+	return f.tgifErr
+}
+
+func (f *fullMockBackend) TGIFDropStatic(_ context.Context, slot uint8, tg uint32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tgifStatic = append(f.tgifStatic, fmt.Sprint("drop ", slot, " ", tg))
+	return f.tgifErr
 }
 
 func (f *fullMockBackend) TGIFLink(_ context.Context, slot uint8, tg uint32) error {
@@ -1023,5 +1046,45 @@ func TestEmbeddedDashboardIncludesNewPanels(t *testing.T) {
 		if !strings.Contains(html, marker) {
 			t.Fatalf("index.html missing expected UI marker %s", marker)
 		}
+	}
+}
+
+func TestTGIFStaticRoutes(t *testing.T) {
+	fb := newFullMockBackend()
+	fb.cfg.Web.TGIFStaticToken = "tgif-secret"
+	s := NewServer(fb, ":0")
+	do := func(h http.Handler, method, path, body string, want int) string {
+		t.Helper()
+		rec := call(h, method, path, body)
+		if rec.Code != want {
+			t.Errorf("%s %s: %d %s, want %d", method, path, rec.Code, rec.Body, want)
+		}
+		return rec.Body.String()
+	}
+	for _, h := range []http.Handler{authed(s), s.RemoteHandler()} {
+		fb.tgifStatic, fb.tgifErr = nil, nil
+		do(h, "GET", "/api/tgif/static", "", 200)
+		do(h, "GET", "/api/tgif/static?fresh=1", "", 200)
+		do(h, "POST", "/api/tgif/static", `{"slot":2,"tg":31665}`, 200)
+		do(h, "DELETE", "/api/tgif/static/2/31665", "", 200)
+		do(h, "DELETE", "/api/tgif/static/2/x", "", 400)
+		if got := strings.Join(fb.tgifStatic, ", "); got != "get false, get true, link 2 31665, drop 2 31665" {
+			t.Error(got)
+		}
+		// 401 would send the user to the login page.
+		for err, want := range map[error]int{tgif.ErrNoStaticToken: 428, &tgif.StaticError{Status: 401}: 502, &tgif.StaticError{Status: 403}: 502,
+			&tgif.StaticError{Status: 409}: 502, &tgif.StaticError{Status: 422}: 400, tgif.ErrInvalidTG: 400} {
+			fb.tgifErr = err
+			do(h, "POST", "/api/tgif/static", `{"slot":2,"tg":9}`, want)
+		}
+		if b := do(h, "GET", "/api/config", "", 200); strings.Contains(b, "tgif-secret") || !strings.Contains(b, `"tgif_static_token":"`+redactedMask) {
+			t.Error("the token is shown")
+		}
+	}
+	do(s.Handler(), "GET", "/api/tgif/static", "", 401)
+	cfg := *fb.cfg
+	cfg.Web.TGIFStaticToken = redactedMask
+	if err := restoreRedactedSecrets(&cfg, fb.cfg); err != nil || cfg.Web.TGIFStaticToken != "tgif-secret" {
+		t.Errorf("the mask replaced the token: %q %v", cfg.Web.TGIFStaticToken, err)
 	}
 }

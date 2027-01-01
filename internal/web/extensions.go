@@ -60,6 +60,9 @@ type TGIFBackend interface {
 	TGIFSession(ctx context.Context) (*tgif.Session, error)
 	TGIFLink(ctx context.Context, slot uint8, tg uint32) error
 	TGIFUnlink(ctx context.Context, slot uint8) error
+	TGIFStatic(ctx context.Context, fresh bool) (*tgif.Static, error)
+	TGIFLinkStatic(ctx context.Context, slot uint8, tg uint32) error
+	TGIFDropStatic(ctx context.Context, slot uint8, tg uint32) error
 }
 
 // WiFiBackend is optionally implemented by Backend for Wi-Fi management.
@@ -139,6 +142,9 @@ func (s *Server) registerExtensionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tgif/session", s.handleTGIFSession)
 	mux.HandleFunc("POST /api/tgif/link", s.changesSelfCare(s.handleTGIFLink))
 	mux.HandleFunc("POST /api/tgif/unlink", s.changesSelfCare(s.handleTGIFUnlink))
+	mux.HandleFunc("GET /api/tgif/static", s.handleTGIFStatic)
+	mux.HandleFunc("POST /api/tgif/static", s.handleTGIFLinkStatic)
+	mux.HandleFunc("DELETE /api/tgif/static/{slot}/{tg}", s.handleTGIFDropStatic)
 
 	// Wi-Fi Manager
 	mux.HandleFunc("GET /api/reflectors/{list}", s.handleReflectors)
@@ -384,6 +390,74 @@ func (s *Server) handleTGIFLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "slot": body.Slot, "tg": body.TG})
+}
+
+// handleTGIFStatic answers from memory. Only "?fresh=1" asks TGIF again, which does not
+// want to be asked regularly.
+func (s *Server) handleTGIFStatic(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.tgifBackend(w)
+	if !ok {
+		return
+	}
+	st, err := b.TGIFStatic(r.Context(), r.URL.Query().Get("fresh") == "1")
+	if err != nil {
+		writeTGIFError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleTGIFLinkStatic(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.tgifBackend(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Slot uint8  `json:"slot"`
+		TG   uint32 `json:"tg"`
+	}
+	if err := decodeJSONBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := b.TGIFLinkStatic(r.Context(), body.Slot, body.TG); err != nil {
+		writeTGIFError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "slot": body.Slot, "tg": body.TG})
+}
+
+func (s *Server) handleTGIFDropStatic(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.tgifBackend(w)
+	if !ok {
+		return
+	}
+	slot, err1 := strconv.ParseUint(r.PathValue("slot"), 10, 8)
+	tg, err2 := strconv.ParseUint(r.PathValue("tg"), 10, 32)
+	if err1 != nil || err2 != nil {
+		writeError(w, http.StatusBadRequest, "invalid slot or talkgroup")
+		return
+	}
+	if err := b.TGIFDropStatic(r.Context(), uint8(slot), uint32(tg)); err != nil {
+		writeTGIFError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "slot": slot, "tg": tg})
+}
+
+// writeTGIFError never answers 401 or 403: here they would mean the login of this page.
+func writeTGIFError(w http.ResponseWriter, err error) {
+	status := http.StatusBadGateway
+	var se *tgif.StaticError
+	switch {
+	case errors.Is(err, tgif.ErrNoStaticToken):
+		status = http.StatusPreconditionRequired
+	case errors.Is(err, tgif.ErrInvalidSlot), errors.Is(err, tgif.ErrInvalidTG), errors.Is(err, tgif.ErrInvalidDMRID):
+		status = http.StatusBadRequest
+	case errors.As(err, &se) && (se.Status == http.StatusBadRequest || se.Status == http.StatusUnprocessableEntity):
+		status = http.StatusBadRequest
+	}
+	writeError(w, status, err.Error())
 }
 
 func (s *Server) handleTGIFUnlink(w http.ResponseWriter, r *http.Request) {

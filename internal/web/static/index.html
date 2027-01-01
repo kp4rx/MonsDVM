@@ -393,8 +393,31 @@
             </label>
             <div class="inline-form-btns">
               <button type="submit" class="btn btn-primary btn-sm" id="btn-tgif-link">Link TG</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-tgif-link-static" hidden>Link Static</button>
             </div>
           </form>
+          <p class="card-sub" id="tgif-link-note" hidden>Link TG: until you link or call another one. Link Static: for good, next to the others.</p>
+
+          <div class="sub-block">
+            <div class="sub-block-head">
+              <h3>Static Talkgroups</h3>
+              <span class="count-pill mono" id="tgif-static-count">0</span>
+            </div>
+            <p class="alert-banner alert-warn" id="tgif-static-notice" role="status" hidden></p>
+            <div class="table-scroll" id="tgif-static-table" hidden>
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Slot</th>
+                    <th scope="col">TG</th>
+                    <th scope="col">Name</th>
+                    <th scope="col" class="num">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="tgif-static-tbody"></tbody>
+              </table>
+            </div>
+          </div>
         </article>
       </div>
     </section>

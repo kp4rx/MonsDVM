@@ -87,6 +87,8 @@ type Client struct {
 	tgNames    map[uint32]string
 	tgNamesAt  time.Time
 	tgNamesTTL time.Duration
+
+	static staticState
 }
 
 // NewClient creates a TGIF Network API client. If tgFilePath is non-empty and

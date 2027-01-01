@@ -52,7 +52,11 @@ func TestStationCheck(t *testing.T) {
 		"markup":             {func(s *Station) { s.Callsign = "T3<b>" }, true, "letters and digits"},
 		"no ID":              {func(s *Station) { s.DMRID = 0 }, true, "DMR ID"},
 		"ID with 8 digits":   {func(s *Station) { s.DMRID = 10000011 }, true, "DMR ID"},
-		"ID with 9 digits":   {func(s *Station) { s.DMRID = 100000101 }, true, ""},
+		"hotspot ID":         {func(s *Station) { s.HotspotID = 100000102 }, true, ""},
+		"hotspot ID 00":      {func(s *Station) { s.HotspotID = 100000100 }, true, "01 to 99"},
+		"other hotspot ID":   {func(s *Station) { s.HotspotID = 100000201 }, true, "01 to 99"},
+		"short hotspot ID":   {func(s *Station) { s.HotspotID = 1000002 }, true, "01 to 99"},
+		"repeater, 2nd ID":   {func(s *Station) { s.DMRID, s.HotspotID = 100001, 10000101 }, true, "01 to 99"},
 		"satellites":         {func(s *Station) { s.TXFrequency = 436_000_000 }, true, "satellites"},
 		"satellites, 2 m":    {func(s *Station) { s.RXFrequency = 145_900_000 }, false, "satellites"},
 		"no frequency":       {func(s *Station) { s.RXFrequency = 0 }, true, "433.4500"},
@@ -69,6 +73,26 @@ func TestStationCheck(t *testing.T) {
 		}
 		if err == nil && !c.duplex && s.TXFrequency != s.RXFrequency {
 			t.Errorf("%s: simplex with two frequencies", name)
+		}
+	}
+}
+
+func TestHotspotID(t *testing.T) {
+	for _, c := range []struct{ dmr, hotspot, person, device uint32 }{
+		{1000001, 0, 1000001, 1000001},
+		{1000001, 1000001, 1000001, 1000001},
+		{1000001, 100000102, 1000001, 100000102},
+		{100000102, 0, 1000001, 100000102}, // typed into the wrong field
+	} {
+		s := Station{Callsign: "T3ST", DMRID: c.dmr, HotspotID: c.hotspot, RXFrequency: 433_450_000}
+		if err := s.Check(false); err != nil {
+			t.Fatalf("%+v: %v", c, err)
+		}
+		cfg := FirstSetup()
+		cfg.Networks = []NetworkConfig{{Name: "x", ID: 7}}
+		s.Apply(cfg)
+		if cfg.General.ID != c.person || cfg.DMR.ID != c.device || cfg.Networks[0].ID != c.device {
+			t.Errorf("%+v: %d %d %d", c, cfg.General.ID, cfg.DMR.ID, cfg.Networks[0].ID)
 		}
 	}
 }

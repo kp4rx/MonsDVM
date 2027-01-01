@@ -58,6 +58,7 @@ func (e *Engine) initFeatureManagersLocked(cfg *config.Config) {
 	} else {
 		e.tgif.UpdateDMRID(tgifID)
 	}
+	e.tgif.SetStaticToken(cfg.Web.TGIFStaticToken)
 
 	if e.wifiMgr == nil && e.opts.System != nil && !e.opts.MockModem {
 		if p := cfg.WiFi.ConfPath; p != "" && p != config.DefaultConfig().WiFi.ConfPath {
@@ -364,6 +365,27 @@ func (e *Engine) TGIFLink(ctx context.Context, slot uint8, tg uint32) error {
 		return httpErr
 	}
 	e.logf("INFO", "tgif", "Linked TGIF TG %d on TS%d (HTTP+DMRD)", tg, slot)
+	return nil
+}
+
+// TGIFStatic returns the static talkgroups, from memory unless fresh.
+func (e *Engine) TGIFStatic(ctx context.Context, fresh bool) (*tgif.Static, error) {
+	return e.tgifClient().Static(ctx, fresh)
+}
+
+func (e *Engine) TGIFLinkStatic(ctx context.Context, slot uint8, tg uint32) error {
+	if err := e.tgifClient().AddStatic(ctx, slot, tg); err != nil {
+		return err
+	}
+	e.logf("INFO", "tgif", "Linked TGIF static TG %d on TS%d", tg, slot)
+	return nil
+}
+
+func (e *Engine) TGIFDropStatic(ctx context.Context, slot uint8, tg uint32) error {
+	if err := e.tgifClient().RemoveStatic(ctx, slot, tg); err != nil {
+		return err
+	}
+	e.logf("INFO", "tgif", "Dropped TGIF static TG %d on TS%d", tg, slot)
 	return nil
 }
 

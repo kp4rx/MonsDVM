@@ -154,6 +154,7 @@
     if (tab === "selfcare") {
       loadBMProfile();
       loadTGIFSession();
+      loadTGIFStatic();
     }
     if (tab === "settings") {
       if (section === "wifi") {
@@ -1426,6 +1427,10 @@
     addField(grid, "Server", "net-f-address", "text", net.address || "", { placeholder: "e.g. dmr.example.com" });
     addField(grid, "Port", "net-f-port", "number", net.port || 62031, { min: 1, max: 65535 });
     addField(grid, "Password", "net-f-password", "password", net.password || "", { autocomplete: "new-password" }, known && known.password);
+    if (kind === "tgif") {
+      addField(grid, "Static talkgroups token", "net-f-tgiftoken", "password", (state.config && state.config.web || {}).tgif_static_token, { autocomplete: "off" },
+        `Optional. Make one at tgif.network under Static TG API Tokens, for the ID of this hotspot${net.id ? `: ${net.id}` : ""}. It is not the password`);
+    }
     if (kind === "bm") {
       addField(grid, "API key", "net-f-bmkey", "password", (state.config && state.config.web || {}).brandmeister_api_key, { autocomplete: "off" },
         "From your BrandMeister profile. Needed to change static talkgroups under Self-Care");
@@ -1483,6 +1488,7 @@
     };
 
     const bmKey = document.querySelector("#cfg-networks-editor .net-f-bmkey");
+    const tgifToken = document.querySelector("#cfg-networks-editor .net-f-tgiftoken");
     const networks = Array.from(document.querySelectorAll("#cfg-networks-editor .cfg-net-card")).filter((card) => !card.isUnused).map((card) => {
       const getVal = (sel) => card.querySelector(sel).value;
       const getChk = (sel) => card.querySelector(sel).checked;
@@ -1591,6 +1597,7 @@
         listen_addr: $("cfg-web-addr").value.trim() || ":8080",
         password: $("cfg-web-pass").value,
         brandmeister_api_key: bmKey ? bmKey.value.trim() : (base.web || {}).brandmeister_api_key,
+        tgif_static_token: tgifToken ? tgifToken.value.trim() : (base.web || {}).tgif_static_token,
       },
       flasher: {
         ...(base.flasher || {}),
@@ -1700,6 +1707,7 @@
     if (state.activeTab === "selfcare") {
       loadBMProfile();
       loadTGIFSession();
+      loadTGIFStatic();
     }
   }
 
@@ -2386,9 +2394,87 @@
     renderTGIFSlot(2, sess.slot2_tg, sess.slot2_name);
   }
 
+  // TGIF does not want to be asked regularly. So this is not part of the refresh every
+  // minute: the hotspot asks TGIF when this page opens Self-Care for the first time, and for
+  // the Refresh button. Otherwise it answers from memory.
+  let tgifStaticAsked = false;
+  async function loadTGIFStatic(fresh = !tgifStaticAsked) {
+    tgifStaticAsked = true;
+    try {
+      renderTGIFStatic(await apiJSON(`/api/tgif/static${fresh ? "?fresh=1" : ""}`));
+    } catch (err) {
+      renderTGIFStatic(null, err.message);
+    }
+  }
+
+  function renderTGIFStatic(st, problem = "") {
+    const slots = (st && st.slots) || [];
+    const list = (st && st.static) || [];
+    const usable = Boolean(st && st.has_token && st.enabled && slots.length);
+    if (st && !st.has_token) problem = "To manage static talkgroups here, enter a static talkgroups token in Settings → Modes → TGIF.";
+    else if (st && !usable) problem = "TGIF has turned static talkgroups off for this hotspot.";
+    const notice = $("tgif-static-notice");
+    notice.textContent = problem;
+    notice.hidden = !problem;
+    $("tgif-static-table").hidden = !st || !st.has_token;
+    $("btn-tgif-link-static").hidden = $("tgif-link-note").hidden = !usable;
+    $("btn-tgif-link-static").dataset.slots = slots.join(",");
+    $("tgif-static-count").textContent = usable && st.limit
+      ? slots.map((n) => `${slots.length > 1 ? `TS${n}: ` : ""}${list.filter((x) => x.slot === n).length} of ${st.limit}`).join(" · ")
+      : String(list.length);
+    $("tgif-static-tbody").replaceChildren(...(list.length ? list.map((item) => {
+      const cell = (content, cls = "") => {
+        const td = document.createElement("td");
+        td.className = cls;
+        td.append(content);
+        return td;
+      };
+      const drop = document.createElement("button");
+      drop.type = "button";
+      drop.className = "btn btn-danger btn-sm";
+      drop.textContent = "Drop";
+      drop.setAttribute("aria-label", `Drop static TG ${item.talkgroup} on TS${item.slot}`);
+      drop.addEventListener("click", async () => {
+        drop.disabled = true;
+        try {
+          await apiJSON(`/api/tgif/static/${item.slot}/${item.talkgroup}`, { method: "DELETE" });
+          showToast(`Dropped TGIF static TG ${item.talkgroup} on TS${item.slot}`, "ok");
+          loadTGIFStatic(false);
+        } catch (err) {
+          showToast(`Drop failed: ${err.message}`, "err");
+          drop.disabled = false;
+        }
+      });
+      const tr = document.createElement("tr");
+      tr.append(cell(makeSlotPill(item.slot)), cell(`TG ${item.talkgroup}`, "mono"), cell(item.name || "—"), cell(drop, "action-cell"));
+      return tr;
+    }) : [makeEmptyRow(4, "No static talkgroups linked.")]));
+  }
+
   function initSelfCare() {
+    $("btn-tgif-link-static").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      if (!$("tgif-link-form").reportValidity()) return;
+      const slot = parseInt($("tgif-slot").value, 10);
+      const tg = parseInt($("tgif-tg").value, 10);
+      if (!btn.dataset.slots.split(",").includes(String(slot))) {
+        showToast(`TGIF has no static talkgroups on TS${slot} for this hotspot`, "err");
+        return;
+      }
+      btn.disabled = true;
+      try {
+        await apiJSON("/api/tgif/static", { method: "POST", body: JSON.stringify({ slot, tg }) });
+        showToast(`Linked TGIF static TG ${tg} on TS${slot}`, "ok");
+        $("tgif-tg").value = "";
+        loadTGIFStatic(false);
+      } catch (err) {
+        showToast(`Link static failed: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
     $("btn-bm-refresh").addEventListener("click", () => loadBMProfile(false, true));
-    $("btn-tgif-refresh").addEventListener("click", () => loadTGIFSession(false, true));
+    $("btn-tgif-refresh").addEventListener("click", () => { loadTGIFSession(false, true); loadTGIFStatic(true); });
 
     $("bm-link-form").addEventListener("submit", async (e) => {
       e.preventDefault();

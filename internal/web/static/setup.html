@@ -52,8 +52,11 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
       <label for="call">Callsign</label>
       <input id="call" required maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase">
       <label for="id">DMR ID</label>
-      <input id="id" required inputmode="numeric" pattern="[0-9]{6,9}" maxlength="9" autocomplete="off" aria-describedby="id-hint">
-      <p class="hint" id="id-hint">7 digits. You get one for free at radioid.net. For a second hotspot, add two digits, such as 01.</p>
+      <input id="id" required inputmode="numeric" pattern="[0-9]{6,7}|[0-9]{9}" maxlength="9" autocomplete="off" aria-describedby="id-hint">
+      <p class="hint" id="id-hint">7 digits. You get one for free at radioid.net.</p>
+      <label for="hid">Hotspot ID (only if you have more than one hotspot)</label>
+      <input id="hid" inputmode="numeric" pattern="[0-9]{6,7}|[0-9]{9}" maxlength="9" autocomplete="off" placeholder="Same as DMR ID" aria-describedby="hid-hint">
+      <p class="hint" id="hid-hint"></p>
       <label for="host">Hotspot name</label>
       <input id="host" required maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Letters, digits and hyphens" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="host-hint">
       <p class="hint" id="host-hint"></p>
@@ -115,6 +118,12 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
       (name && $("host").validity.valid ? " Its address is then http://" + name + ".local" + (location.port ? ":" + location.port : "") + "." : "");
   }
 
+  function idChanged() {
+    const id = $("id").value.trim();
+    $("hid-hint").textContent = "Each hotspot needs an ID of its own, or the networks refuse it while the other one is connected. Add two digits to your DMR ID" +
+      (/^[0-9]{7}$/.test(id) ? ": " + id + "01, " + id + "02 and so on." : ", from 01 to 99.");
+  }
+
   function boardChanged() {
     const duplex = Boolean(boards.get($("board").value)?.duplex);
     $("tx-box").hidden = !duplex;
@@ -146,6 +155,7 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
   $("board").addEventListener("change", boardChanged);
   $("detect").addEventListener("click", detect);
   $("host").addEventListener("input", hostChanged);
+  $("id").addEventListener("input", idChanged);
 
   (async function () {
     try {
@@ -163,6 +173,8 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
       const s = st.station;
       $("call").value = s.callsign || "";
       $("id").value = s.dmr_id || "";
+      $("hid").value = s.hotspot_id || "";
+      idChanged();
       $("host").value = st.hostname || "";
       hostChanged();
       $("rx").value = mhz(s.rx_frequency);
@@ -187,7 +199,7 @@ try { document.documentElement.dataset.theme = localStorage.getItem("monsdvm_the
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          hostname: $("host").value, callsign: $("call").value, dmr_id: Number($("id").value), board: $("board").value,
+          hostname: $("host").value, callsign: $("call").value, dmr_id: Number($("id").value), hotspot_id: Number($("hid").value), board: $("board").value,
           rx_frequency: hz($("rx").value), tx_frequency: hz($(duplex ? "tx" : "rx").value), color_code: Number($("cc").value),
         }),
       });

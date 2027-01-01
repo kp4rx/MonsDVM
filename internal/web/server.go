@@ -791,6 +791,9 @@ func redactConfig(cfg *config.Config) {
 	if cfg.Web.BrandMeisterKey != "" {
 		cfg.Web.BrandMeisterKey = redactedMask
 	}
+	if cfg.Web.TGIFStaticToken != "" {
+		cfg.Web.TGIFStaticToken = redactedMask
+	}
 	if cfg.WiFi.APPassword != "" {
 		cfg.WiFi.APPassword = redactedMask
 	}
@@ -817,6 +820,9 @@ func restoreRedactedSecrets(dst, existing *config.Config) error {
 	}
 	if dst.Web.BrandMeisterKey == redactedMask {
 		dst.Web.BrandMeisterKey = existing.Web.BrandMeisterKey
+	}
+	if dst.Web.TGIFStaticToken == redactedMask {
+		dst.Web.TGIFStaticToken = existing.Web.TGIFStaticToken
 	}
 	if dst.WiFi.APPassword == redactedMask {
 		dst.WiFi.APPassword = existing.WiFi.APPassword

@@ -67,6 +67,9 @@ func (e *Engine) SetupStatus() web.SetupStatus {
 			RXFrequency: cfg.Info.RXFrequency, TXFrequency: cfg.Info.TXFrequency,
 		},
 	}
+	if cfg.DMR.ID != cfg.General.ID {
+		st.Station.HotspotID = cfg.DMR.ID
+	}
 	if cfg.Placeholders() {
 		st.Station = config.Station{ColorCode: cfg.DMR.ColorCode}
 	}

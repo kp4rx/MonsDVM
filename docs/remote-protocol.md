@@ -144,6 +144,9 @@ Allowed requests (all others: 403):
 | POST | `/api/bm/drop-dynamic`, `/api/bm/drop-qso` | `{"slot": 2}`; `drop-qso` ends the running call |
 | GET | `/api/tgif/session` | TGIF talkgroups, see below |
 | POST | `/api/tgif/link`, `/api/tgif/unlink` | `{"slot": 2, "tg": 31665}`; `unlink` needs only the slot |
+| GET | `/api/tgif/static` | static talkgroups of TGIF, see below |
+| POST | `/api/tgif/static` | `{"slot": 2, "tg": 31665}` links a static talkgroup |
+| DELETE | `/api/tgif/static/{slot}/{tg}` | unlinks it |
 | GET | `/api/update` | software updates, see below |
 | POST | `/api/update/check`, `/api/update/install` | |
 | PUT | `/api/update/settings` | |
@@ -183,6 +186,11 @@ the network, without the prefix that is dialed on the radio.
   BrandMeister's own answer; consoles should not use it. Without an API key (`web.brandmeister_api_key`), changes answer 428.
 - `GET /api/tgif/session` → `{"dmr_id": 123456701, "found": true, "slot1_tg": 0, "slot2_tg": 31665, "slot2_name": "…"}`.
   0 and 4000 mean nothing is linked.
+- `GET /api/tgif/static` → `{"dmr_id": 123456701, "has_token": true, "enabled": true, "limit": 5, "slots": [2],
+  "static": [{"slot": 2, "talkgroup": 31665, "name": "…"}]}`. `slots` are those that can have static talkgroups, `limit` is
+  for each of them. The hotspot answers from memory. `?fresh=1` makes it ask TGIF, which forbids regular requests: use it only
+  when somebody opens the page or clicks. Without a token (`web.tgif_static_token`, made for the exact ID of the hotspot)
+  `has_token` is false and changes answer 428. Hotspots before 2027-01-01 answer 403 or 404 to these three.
 
 ### Profiles API
 

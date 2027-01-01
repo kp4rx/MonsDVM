@@ -39,7 +39,8 @@ func (c *Config) Placeholders() bool {
 type Station struct {
 	Callsign    string `json:"callsign"`
 	DMRID       uint32 `json:"dmr_id"`
-	RXFrequency uint32 `json:"rx_frequency"` // of the hotspot, Hz
+	HotspotID   uint32 `json:"hotspot_id,omitempty"` // 0 is the DMR ID
+	RXFrequency uint32 `json:"rx_frequency"`         // of the hotspot, Hz
 	TXFrequency uint32 `json:"tx_frequency"`
 	ColorCode   uint8  `json:"color_code"`
 }
@@ -47,6 +48,12 @@ type Station struct {
 // Check makes the callsign uppercase and explains in plain words what is wrong.
 func (s *Station) Check(duplex bool) error {
 	s.Callsign = strings.ToUpper(strings.TrimSpace(s.Callsign))
+	if s.DMRID > 99_999_999 && s.HotspotID == 0 { // the hotspot's ID typed as the DMR ID
+		s.DMRID, s.HotspotID = s.DMRID/100, s.DMRID
+	}
+	if s.HotspotID == s.DMRID {
+		s.HotspotID = 0
+	}
 	letters, digits := 0, 0
 	for _, r := range s.Callsign {
 		switch {
@@ -61,9 +68,11 @@ func (s *Station) Check(duplex bool) error {
 	switch {
 	case s.Callsign == placeholderCall || letters == 0 || digits == 0 || len(s.Callsign) < 3 || len(s.Callsign) > 8:
 		return errors.New("enter your own callsign")
-	// Seven digits, or nine with the two for a further hotspot. Repeaters have six.
-	case s.DMRID == placeholderID || s.DMRID < 100_000 || s.DMRID > 9_999_999 && (s.DMRID < 100_000_000 || s.DMRID > 999_999_999):
-		return errors.New("enter your DMR ID: 7 digits, or 9 for a second hotspot")
+	case s.DMRID == placeholderID || s.DMRID < 100_000 || s.DMRID > 9_999_999: // repeaters have six digits
+		return errors.New("enter your DMR ID, which has 7 digits")
+	// The networks let a person have several hotspots with two digits more.
+	case s.HotspotID != 0 && (s.DMRID < 1_000_000 || s.HotspotID/100 != s.DMRID || s.HotspotID%100 == 0):
+		return errors.New("the hotspot ID must be your DMR ID followed by two digits from 01 to 99")
 	case s.ColorCode > 15:
 		return errors.New("the color code must be between 0 and 15")
 	}
@@ -99,9 +108,13 @@ func checkFrequency(hz uint32) error {
 // Apply writes the station into a configuration, for all its networks.
 func (s Station) Apply(c *Config) {
 	c.General.Callsign = s.Callsign
-	c.General.ID, c.DMR.ID = s.DMRID, s.DMRID
+	id := s.HotspotID
+	if id == 0 {
+		id = s.DMRID
+	}
+	c.General.ID, c.DMR.ID = s.DMRID, id
 	for i := range c.Networks {
-		c.Networks[i].ID = s.DMRID
+		c.Networks[i].ID = id
 	}
 	c.Info.RXFrequency, c.Info.TXFrequency = s.RXFrequency, s.TXFrequency
 	c.DMR.ColorCode = s.ColorCode

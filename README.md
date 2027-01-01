@@ -31,6 +31,7 @@ Built for the **LoneStar Dual MMDVM Hat** (`MMDVM_HS_Dual_Hat` duplex on `/dev/t
 - **BrandMeister API v2 & TGIF Self-Care (`internal/brandmeister`, `internal/tgif`)**
   - Live BrandMeister static/dynamic talkgroups, link/drop static TG, drop dynamic TGs, drop active QSO, persistent favorite talkgroups, and auto-import of `/etc/bmapi.key`
   - Live TGIF active TS1/TS2 talkgroups, link/unlink (TG 4000) directly from the dashboard
+  - Static TGIF talkgroups, with a token from "Static TG API Tokens" in your TGIF account. It is made for the exact ID of one hotspot
 - **First setup with your phone (`internal/web/setup.go`, `internal/wifi`)**
   - Without a known Wi-Fi, the hotspot opens its own one, `MonsDVM-Setup`, with a setup page that opens by itself. The OLED and a monitor on HDMI show what to do, with a QR code that joins the Wi-Fi
   - A short page asks for callsign, DMR ID, board and frequency. Until then the transmitter and all networks stay off
@@ -117,7 +118,7 @@ To write a finished image (`.img`) to a card, use any of these. The compressed `
 
 1. Put the card into the hotspot and switch it on. After one to two minutes, the Wi-Fi `MonsDVM-Setup` appears. It has no password.
 2. Join it with your phone, by hand or with the QR code on the OLED or monitor. The setup page opens; if not, open `http://192.168.50.1/portal`. Choose your home Wi-Fi.
-3. Connect the phone to your home Wi-Fi again and open `http://monsdvm.local`, or the address on the display. Choose a password, then enter callsign, DMR ID, a name for the hotspot, board and frequency. With the name `shack`, its address is `http://shack.local`.
+3. Connect the phone to your home Wi-Fi again and open `http://monsdvm.local`, or the address on the display. Choose a password, then enter callsign, DMR ID (and, for a second hotspot, a hotspot ID of its own: your DMR ID plus two digits such as 02), a name for the hotspot, board and frequency. With the name `shack`, its address is `http://shack.local`.
 
 Without a phone: fill in `wifi-example.txt` on the card and save it as `wifi.txt`. The hotspot takes over the Wi-Fi and deletes the file.
 
