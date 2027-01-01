@@ -8,7 +8,7 @@ dashboard, or let the hotspot do that at a time you choose.
 **System → Updates** shows the running version, a newer one if there is one, and what is new in it.
 
 - **How it learns of one**: through its connection for telemetry or remote management. The hotspot does not ask by itself.
-  With remote management it knows at once, with telemetry at the next report. With both turned off it is not told; press
+  With remote management it knows at once, with telemetry at the next report, so within about 4 hours. With both turned off it is not told; press
   **Check now**, which always works. A new version is remembered over a restart of the Pi.
 - **Install**: downloads about 5 MB and restarts MonsDVM. The radio is off for some seconds, at most about half a minute.
   The Pi itself does not restart.

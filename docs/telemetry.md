@@ -55,7 +55,7 @@ stays the same when you turn telemetry off and on, or change your settings.
 ## When and where
 
 The first message is sent 2 to 4 minutes after the start or after turning telemetry on, then one about
-every 15 minutes. For each one, the hotspot connects, sends about 1 KB and disconnects. If that fails, it
+every 4 hours. For each one, the hotspot connects, sends about 1 KB and disconnects. If that fails, it
 tries again after 5 minutes, then less and less often, at most every 2 hours.
 
 The server address looks like `wss://host` (MQTT through a WebSocket on the usual https port) or `mqtts://host:8883`. With `mqtt://` the connection is not encrypted; use that

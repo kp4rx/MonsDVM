@@ -75,7 +75,7 @@ window.MonsRemote = (() => {
     const last = t.last_sent ? ` Last sent: ${ago(t.last_sent)}.` : "";
     if (saving.telemetry) return;
     showSwitch("telemetry", t.enabled);
-    $("telemetry-where").textContent = t.server ? `Every 15 minutes to ${t.server}` : "This version has no server, so nothing is sent.";
+    $("telemetry-where").textContent = t.server ? `Every 4 hours to ${t.server}` : "This version has no server, so nothing is sent.";
     if (!t.enabled) setState("telemetry", "muted", "Off. Nothing is sent.");
     else if (!t.server) setState("telemetry", "muted", "On, but this version has no server, so nothing is sent.");
     else if (t.state === "error") setState("telemetry", "warn", `Not sent: ${t.last_error}. It will be tried again.${last}`);

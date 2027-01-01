@@ -16,7 +16,7 @@ import (
 
 const (
 	firstDelay = 2 * time.Minute // up to twice this
-	interval   = 15 * time.Minute
+	interval   = 4 * time.Hour   // the charts of monsdvm-telemetry are made for it (ranges in web.go)
 	retryDelay = 5 * time.Minute // doubles with each failure
 	retryMax   = 2 * time.Hour
 	noticeWait = 2 * time.Second // for the announced version, after the report
@@ -82,8 +82,9 @@ func (s *Sender) setState(state string) {
 	s.mu.Unlock()
 }
 
-// spread adds up to a fifth, so that hotspots do not all send at once.
-func spread(d time.Duration) time.Duration { return d + rand.N(d/5+1) }
+// spread adds up to a fifth, but at most 15 minutes, so that hotspots do not all
+// send at once.
+func spread(d time.Duration) time.Duration { return d + rand.N(min(d/5, 15*time.Minute)+1) }
 
 // Run returns when ctx ends. While telemetry is off or has no server it does
 // nothing but wait for Changed.

@@ -285,3 +285,11 @@ func TestIdentityError(t *testing.T) {
 	}
 	t.Errorf("status %+v", f.Status())
 }
+
+func TestSpread(t *testing.T) {
+	for range 1000 {
+		if d := spread(interval); d < 4*time.Hour || d > 4*time.Hour+15*time.Minute {
+			t.Fatalf("next report after %v", d)
+		}
+	}
+}

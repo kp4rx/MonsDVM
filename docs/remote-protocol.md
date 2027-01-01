@@ -47,7 +47,7 @@ statuses are lost when the server restarts, so a missing status means "unknown".
 ## Telemetry
 
 Topic `t/<id>/state`, QoS 1, not retained, UTF-8 JSON. The hotspot connects, sends, and disconnects:
-first 2 to 4 minutes after its start, then every 15 minutes with some random spread. Servers must accept
+first 2 to 4 minutes after its start, then every 4 hours with some random spread. Servers must accept
 missing and unknown fields and must not trust any value. A temperature or memory size of 0 means
 unknown.
 

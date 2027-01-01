@@ -511,9 +511,9 @@ func TestNoNoticeNoTraffic(t *testing.T) {
 func TestNotices(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		off := func(r *rig) { r.cfg.Auto = false }
-		// Telemetry brings the same notice every 15 minutes.
+		// Telemetry brings the same notice with every report.
 		repeat := func(r *rig, n string, d time.Duration) {
-			for end := time.Now().Add(d); time.Now().Before(end); pass(15 * time.Minute) {
+			for end := time.Now().Add(d); time.Now().Before(end); pass(4 * time.Hour) {
 				r.Notice([]byte(n))
 			}
 		}
