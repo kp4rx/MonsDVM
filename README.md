@@ -56,6 +56,19 @@ The pictures are real MonsDVM screens with sample calls.
 
 Without a phone, and for other ways to write the card, see the [instructions](https://monsdvm.kp4rx.com/#flash).
 
+### SSH, if you want it
+
+You do not need SSH to use MonsDVM, so it is off. To turn it on, you need an SSH key, because there is no root password:
+
+1. If you have no key yet, make one on your computer with `ssh-keygen -t ed25519`. This also works in Windows PowerShell.
+2. Switch the hotspot off and put its card into your computer.
+3. Copy your **public** key, the file `.ssh/id_ed25519.pub` in your home folder, to the card as `ssh-key.txt`, next to `wifi-example.txt`. Never copy the file without `.pub`: that is your private key.
+4. Put the card back, switch the hotspot on, and log in with `ssh root@monsdvm.local` (or the name or address of your hotspot).
+5. Save any setting once in the dashboard. The hotspot then keeps its SSH identity, and your computer does not warn about a changed host key after a restart.
+
+For several keys, put each on its own line. To turn SSH off again, delete `ssh-key.txt` from the card and restart the hotspot.
+The system runs from memory, so what you change by hand over SSH can be gone after a restart.
+
 ## Made to be left alone
 
 - **Pulling the plug is fine.** The card is read-only in normal use.

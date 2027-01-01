@@ -58,8 +58,7 @@ For your own hotspot, `PERSONAL=1` allows `MONSDVM_CONFIG`, `WIFI_SSID` with `WI
 
 ## SSH
 
-SSH is off, and there is no default password. To use it, put your public key into `ssh-key.txt` on the card and restart; the
-user is `root`. Delete the file to turn SSH off again.
+SSH is off, and there is no default password. The [README](../README.md#ssh-if-you-want-it) says how to turn it on.
 
 ## What is inside
 
