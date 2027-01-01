@@ -729,9 +729,9 @@ func (c *Client) runSession(ctx context.Context) (bool, error) {
 						return connectedOnce, err
 					}
 				case stageWaitingAuth:
-					return connectedOnce, errors.New("authentication failed (MSTNAK)")
+					return connectedOnce, errors.New("wrong password (security key)")
 				case stageWaitingLogin:
-					return connectedOnce, errors.New("login rejected (MSTNAK)")
+					return connectedOnce, fmt.Errorf("the server refuses the ID %d: another hotspot may be connected with the same ID, or it is not registered there", c.id)
 				default:
 					return connectedOnce, errors.New("config rejected (MSTNAK)")
 				}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -991,4 +992,46 @@ func TestRFNetwork(t *testing.T) {
 	}
 	check(2, 91, "") // reserved for a call on the other network
 	check(2, 5000091, "TGIF_Network")
+}
+
+// A server refuses an ID that is in use already. The user must be told, but only once.
+func TestProblemIsReportedOnce(t *testing.T) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	logins := make(chan struct{}, 100)
+	go func() {
+		b := make([]byte, 500)
+		for {
+			n, from, err := conn.ReadFromUDP(b)
+			if err != nil {
+				return
+			}
+			if n >= 4 && string(b[:4]) == "RPTL" {
+				_, _ = conn.WriteToUDP(append([]byte("MSTNAK"), b[4:8]...), from)
+				logins <- struct{}{}
+			}
+		}
+	}()
+	cfg := config.DefaultConfig()
+	cfg.Networks = []config.NetworkConfig{{Name: "TGIF", Enabled: true, Address: "127.0.0.1", Port: conn.LocalAddr().(*net.UDPAddr).Port, ID: 3112345}}
+	gw := NewGatewayWithOptions(cfg, nil, GatewayOptions{RetryInterval: 10 * time.Millisecond, MaxBackoff: 20 * time.Millisecond})
+	problems := make(chan string, 100)
+	gw.OnProblem(func(network, problem string) { problems <- network + ": " + problem })
+	if err := gw.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		select {
+		case <-logins:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no further login")
+		}
+	}
+	gw.Stop()
+	if p := <-problems; !strings.Contains(p, "TGIF: the server refuses the ID 3112345") || len(problems) != 0 {
+		t.Errorf("%q and %d more", p, len(problems))
+	}
 }

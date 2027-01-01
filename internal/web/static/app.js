@@ -664,6 +664,12 @@
       statsEl.textContent = `Ping ${rttTxt} · TX ${(net.tx_frames || 0).toLocaleString()} · RX ${(net.rx_frames || 0).toLocaleString()}`;
 
       info.append(titleLine, hostEl, statsEl);
+      if (net.enabled && !net.connected && net.last_error) {
+        const why = document.createElement("div");
+        why.className = "net-host";
+        why.textContent = `Not connected: ${net.last_error}`;
+        info.append(why);
+      }
 
       const actions = document.createElement("div");
       actions.className = "net-actions";
@@ -1425,7 +1431,11 @@
         "From your BrandMeister profile. Needed to change static talkgroups under Self-Care");
     }
 
-    addField(moreGrid, "Different DMR ID", "net-f-id", "number", net.id || "", { placeholder: "Use hotspot ID" });
+    // The hotspot fills in its own ID where there is none. Shown here, it would stay when the
+    // hotspot ID is changed.
+    const c = state.config || {};
+    const ownId = (c.dmr && c.dmr.id) || (c.general && c.general.id);
+    addField(moreGrid, "Different hotspot ID", "net-f-id", "number", net.id && net.id !== ownId ? net.id : "", { placeholder: "Same as under Station" });
     addField(moreGrid, "Local port (0 = auto)", "net-f-localport", "number", net.local_port || 0, { min: 0, max: 65535 });
     addField(moreGrid, "Options", "net-f-options", "text", net.options || "", { placeholder: "Optional" });
     addField(moreGrid, "Talkgroup list URL", "net-f-tgurl", "url", net.tg_list_url || "", { placeholder: "Automatic" });

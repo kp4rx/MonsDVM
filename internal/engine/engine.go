@@ -409,6 +409,9 @@ func (e *Engine) start(parentCtx context.Context) error {
 		}
 		dmrCtrl.WriteNetFrame(frame)
 	})
+	gw.OnProblem(func(network, problem string) {
+		e.logf("WARN", "network", "%s: not connected: %s", network, problem)
+	})
 	gw.OnBeacon(func() {
 		e.logf("INFO", "dmr", "Network beacon requested")
 	})

@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"monsdvm/internal/config"
@@ -56,6 +57,7 @@ type Gateway struct {
 	slotLocks  [2]slotLockState
 	onNetFrame func(*model.DMRFrame)
 	onBeacon   func()
+	onProblem  func(network, problem string)
 	parentCtx  context.Context
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -121,7 +123,19 @@ func (g *Gateway) applyConfigLocked(cfg *config.Config) {
 		client.OnFrame(func(f *model.DMRFrame) {
 			g.handleNetFrame(mn, f)
 		})
-		client.OnStateChange(func(_ model.NetworkStatus) {
+		var last atomic.Value // the problem that was reported, until it connects
+		last.Store("")
+		client.OnStateChange(func(st model.NetworkStatus) {
+			if st.Connected || st.LastError != "" {
+				if last.Swap(st.LastError) != st.LastError && st.LastError != "" {
+					g.mu.RLock()
+					fn := g.onProblem
+					g.mu.RUnlock()
+					if fn != nil {
+						fn(nc.Name, st.LastError)
+					}
+				}
+			}
 			g.publishStatuses()
 		})
 		client.OnBeacon(func() {
@@ -230,6 +244,14 @@ func (g *Gateway) Reload(cfg *config.Config) error {
 func (g *Gateway) OnNetFrame(fn func(*model.DMRFrame)) {
 	g.mu.Lock()
 	g.onNetFrame = fn
+	g.mu.Unlock()
+}
+
+// OnProblem registers the callback that learns why a network is not connected, once for
+// each new reason.
+func (g *Gateway) OnProblem(fn func(network, problem string)) {
+	g.mu.Lock()
+	g.onProblem = fn
 	g.mu.Unlock()
 }
 
