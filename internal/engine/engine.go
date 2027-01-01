@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -299,7 +300,9 @@ func (e *Engine) start(parentCtx context.Context) error {
 
 	// 1. RSSI mapping
 	rssiMap, err := rssi.LoadFile(cfg.Modem.RSSIMappingFile)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		e.logf("INFO", "rssi", "Using the built-in RSSI table")
+	} else if err != nil {
 		e.logf("WARN", "rssi", "Using default MMDVM_HS RSSI table (%v)", err)
 	} else {
 		e.logf("INFO", "rssi", "Loaded RSSI mapping table")
@@ -310,7 +313,10 @@ func (e *Engine) start(parentCtx context.Context) error {
 	if cfg.DMR.DMRIdFile != "" {
 		go func() {
 			start := time.Now()
-			if err := lookup.Load(); err != nil {
+			if err := lookup.Load(); errors.Is(err, fs.ErrNotExist) {
+				e.logf("INFO", "dmrid", "No DMR ID list yet")
+				return
+			} else if err != nil {
 				e.logf("WARN", "dmrid", "Could not load %s: %v", cfg.DMR.DMRIdFile, err)
 				return
 			}
