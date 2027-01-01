@@ -281,6 +281,33 @@ func TestCheckRefuses(t *testing.T) {
 	}
 }
 
+// The console counts a download and leads to another address, which a cache may keep.
+func TestProgramBehindRedirect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.cfg.WaitIdle = false
+		const cached = "/updates/0.9.1/0123abcd/monsdvm-linux-armv6.gz"
+		r.server.respond = func(w http.ResponseWriter, q *http.Request) bool {
+			switch q.URL.Path {
+			case "/updates/0.9.1/monsdvm-linux-armv6.gz":
+				w.Header().Set("Location", cached)
+				w.WriteHeader(http.StatusFound)
+			case cached:
+				w.Write(r.server.gz)
+			default:
+				return false
+			}
+			return true
+		}
+		r.Check(t.Context())
+		if err := r.Install("0.9.1"); err != nil {
+			t.Fatal(err)
+		}
+		pass(3 * time.Second)
+		r.want(t, "unpack, hold, replace true, restart")
+	})
+}
+
 func TestUnsupported(t *testing.T) {
 	for want, change := range map[string]func(*rig){
 		"development": func(r *rig) { r.Version = "dev" },

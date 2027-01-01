@@ -224,6 +224,8 @@ Public, without login, GET and HEAD. The console stores nothing about who asks.
   `{"product":"monsdvm","version":"0.9.1","arch":"linux-armv6","date":"2026-12-31","notes":"…","size":10682530,"sha256":"<hex>","gz_size":4436329}`;
   size and checksum are those of the unpacked program. The signature is over `monsdvm release v1\0` + manifest.
 - `/updates/<version>/monsdvm-linux-armv6.gz` → the program, packed with gzip, as `application/octet-stream` without `Content-Encoding`.
+  The console answers with a redirect (302, `no-store`) to `/updates/<version>/<tag>/monsdvm-linux-armv6.gz`, which caches may keep.
+  So it can count the downloads, and a cache in front of it still sends the program. Hotspots follow up to 3 redirects, https only.
   A version number is never used again for another program, because caches keep this file.
 
 Hotspots know the address from their build (`config.DefaultUpdateServer`, e.g. `https://console.kp4rx.com`) or `update.server`
