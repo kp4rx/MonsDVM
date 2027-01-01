@@ -1,7 +1,7 @@
 # MonsDVM — Project Memory & Engineering Guide
 
 ## 1. Project Goal & Architecture
-**MonsDVM** is a single, statically linked Go binary without runtime dependencies (`CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6`) targeting **Alpine Linux 3.25+ (`armhf`) on Raspberry Pi Zero W (`armv6l`, 512 MB RAM)**. It is an opinionated way to run a hotspot, not a replacement for WPSD or Pi-Star (user decision: public texts must not present it as one). It does the work of several programs (`MMDVMHost`, `DMRGateway`, `nginx`, `php-fpm`, `WPSD-Dashboard`, `hostapd`, `dnsmasq`, `pistar-watchdog`) in one ~10.7 MB static executable using ~12–18 MB RAM.
+**MonsDVM** is a single, statically linked Go binary without runtime dependencies (`CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6`) targeting **Alpine Linux 3.25+ (`armhf`) on Raspberry Pi Zero W (`armv6l`, 512 MB RAM)**. It is an opinionated way to run a hotspot, not a replacement for WPSD or Pi-Star (user decision: public texts must not present it as one). It does the work of several programs (`MMDVMHost`, `DMRGateway`, `nginx`, `php-fpm`, `WPSD-Dashboard`, `hostapd`, `dnsmasq`, `pistar-watchdog`) in one ~10.7 MB static executable using about 30–40 MB RAM (`docs/memory.md`).
 
 ### Core Design Constraints
 - **One external Go dependency**: `github.com/eclipse/paho.mqtt.golang` (MQTT, used under its EDL-1.0 licence) and what it needs. Everything else is Go stdlib + Linux syscalls. Do not add others without asking.
