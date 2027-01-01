@@ -1,8 +1,8 @@
 # MonsDVM
 
-**Turn a Raspberry Pi Zero W into a DMR hotspot.**
+**Upgrade your Pi Zero Hotspot to 2027!**
 
-Flash a card, set the hotspot up with your phone, and talk. A TV, a small display and every browser at home show who is on the air.
+MonsDVM turns a Raspberry Pi Zero W into a DMR hotspot. Flash a card, set the hotspot up with your phone, and talk. A TV, a small display and every browser at home show who is on the air.
 
 **[Download and instructions: monsdvm.kp4rx.com](https://monsdvm.kp4rx.com)**
 
