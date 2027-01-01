@@ -281,7 +281,7 @@ func DefaultConfig() *Config {
 			Power:       1,
 			Location:    "Earth",
 			Description: "MonsDVM Hotspot",
-			URL:         "https://github.com/monsdvm",
+			URL:         "https://monsdvm.kp4rx.com",
 		},
 		Modem: ModemConfig{
 			Protocol:        "uart",

@@ -59,7 +59,7 @@ func TestIdleAndScreensaverLayout(t *testing.T) {
 		o.now = func() time.Time { return now }
 		o.lastActivity = now
 		o.SetModes(tc.modes)
-		o.SetInfo("KP4RXX", 439450000, 434450000, tc.cc, true, "192.168.100.123", "fw")
+		o.SetInfo("N0CALL", 439450000, 434450000, tc.cc, true, "192.168.100.123", "fw")
 		o.SetCPUTemp(47)
 
 		// On the idle screen, the name only touches its own row.
@@ -123,7 +123,7 @@ func TestUpdateTakesTurns(t *testing.T) {
 		o := New(config.OLEDConfig{Enable: true, LogoScreensaver: true}, NopBus{})
 		o.now = func() time.Time { return now }
 		o.lastActivity = now
-		o.SetInfo("KP4RXX", 439450000, 434450000, 1, true, "192.168.100.123", "fw")
+		o.SetInfo("N0CALL", 439450000, 434450000, 1, true, "192.168.100.123", "fw")
 		o.SetCPUTemp(47)
 		o.Tick()
 		plain := o.Snapshot()

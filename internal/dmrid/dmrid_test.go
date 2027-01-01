@@ -8,7 +8,7 @@ import (
 func TestLookup(t *testing.T) {
 	sample := `RADIO_ID,CALLSIGN,FIRST_NAME,LAST_NAME,CITY,STATE,COUNTRY
 # comment
-3188531	KP4RX	Carlos
+3110001	N0CALL	Alex
 1023007,VA3BOC,Hans,,Cornwall,Ontario,Canada
 314379,W5XYZ,Alice,Smith,Dallas,TX,USA
 1023009;VA3AMO;Rolando
@@ -23,8 +23,8 @@ func TestLookup(t *testing.T) {
 	if l.Count() != 7 {
 		t.Fatalf("expected 7 entries, got %d", l.Count())
 	}
-	cs, name, cc, ok := l.FindDetailed(3188531)
-	if !ok || cs != "KP4RX" || name != "Carlos" || cc != "US" {
+	cs, name, cc, ok := l.FindDetailed(3110001)
+	if !ok || cs != "N0CALL" || name != "Alex" || cc != "US" {
 		t.Fatalf("unexpected lookup result: %q %q %q %v", cs, name, cc, ok)
 	}
 	if cs, name, cc, ok := l.FindDetailed(1023007); !ok || cs != "VA3BOC" || name != "Hans" || cc != "CA" {

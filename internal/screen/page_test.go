@@ -116,7 +116,7 @@ func TestUpdateIsShown(t *testing.T) {
 		// split returns the header left and right of where the modem state begins.
 		split := func(version string) (left, right []color) {
 			p, v := newPage(width, width*9/16), sampleView(true)
-			v.Status.System.Callsign, v.Status.System.UpdateVersion = "VK9/KP4RXX/P", version
+			v.Status.System.Callsign, v.Status.System.UpdateVersion = "VK9/N0CALL/P", version
 			p.draw(v, now)
 			from := width - p.px(20) - p.bold.width("MODEM READY", p.px(12)) - p.px(18)
 			for y := 0; y < p.px(58); y++ {

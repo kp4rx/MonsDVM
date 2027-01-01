@@ -79,7 +79,7 @@
    - `RPTC` `SoftwareID` MUST begin with `YYYYMMDD` (e.g., `20261228_MonsDVM`) or BM responds with `MSTNAK`.
    - BM API v2 requires `slot=0` for Simplex hotspots; MonsDVM hides `slot=0` in `engine/features.go` so users only ever see/select `TS1` or `TS2`.
    - BM does not interrupt an already-active transmission when a static TG is deleted unless `dropCallRoute` (`DropQSO`) is also called.
-   - Running multiple hotspots on the same DMR ID requires 9-digit ESSIDs (e.g. `3188531` and `318853102`); `validateSrcID` handles `SelfOnly` by dividing 9-digit IDs by 100, and `client.subscriberID()` strips ESSID for 24-bit `DMRD` `SrcID`.
+   - Running multiple hotspots on the same DMR ID requires 9-digit ESSIDs (e.g. `3110001` and `311000102`); `validateSrcID` handles `SelfOnly` by dividing 9-digit IDs by 100, and `client.subscriberID()` strips ESSID for 24-bit `DMRD` `SrcID`.
 8. **Alpine 3.25 Diskless RPi Quirks**:
    - Never overwrite `config.txt`; put hardware overrides in `usercfg.txt`.
    - Normalize `wpa_supplicant.conf` to `ctrl_interface=/var/run/wpa_supplicant` (remove `GROUP=netdev`).

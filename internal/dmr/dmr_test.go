@@ -1010,8 +1010,8 @@ func TestConcurrentControllerAccess(t *testing.T) {
 func TestDuplexRFPreemptsActiveNetCall(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.General.Duplex = true
-	cfg.General.ID = 3188531
-	cfg.DMR.ID = 3188531
+	cfg.General.ID = 3110001
+	cfg.DMR.ID = 3110001
 	cfg.DMR.ColorCode = 10
 	cfg.DMR.SelfOnly = true
 	cfg.DMR.Jitter = 0
@@ -1044,15 +1044,15 @@ func TestDuplexRFPreemptsActiveNetCall(t *testing.T) {
 	}
 
 	// 2. Local operator keys up RF TG 5004000 disconnect on Slot 2 while NET is active
-	modem.pushRX2(buildRFHeader(10, model.FLCOGroup, 3188531, 5004000, 60))
+	modem.pushRX2(buildRFHeader(10, model.FLCOGroup, 3110001, 5004000, 60))
 	modem.pushRX2(buildRFVoiceSync(60))
-	modem.pushRX2(buildRFTerminator(10, model.FLCOGroup, 3188531, 5004000, 60))
+	modem.pushRX2(buildRFTerminator(10, model.FLCOGroup, 3110001, 5004000, 60))
 	ctrl.Tick()
 
 	if len(netOut) < 3 {
 		t.Fatalf("expected RF disconnect frames to be sent to network during active NET call, got %d frames", len(netOut))
 	}
-	if netOut[0].DstID != 5004000 || netOut[0].SrcID != 3188531 {
+	if netOut[0].DstID != 5004000 || netOut[0].SrcID != 3110001 {
 		t.Fatalf("unexpected RF frame routed to network: %+v", netOut[0])
 	}
 

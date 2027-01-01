@@ -13,8 +13,8 @@ func TestImportWPSD(t *testing.T) {
 	gwPath := filepath.Join(dir, "dmrgateway")
 
 	mmdvmINI := `[General]
-Callsign=KP4RX
-Id=3188531
+Callsign=N0CALL
+Id=3110001
 Timeout=240
 Duplex=1
 Display=OLED
@@ -43,7 +43,7 @@ SelfOnly=1
 CallHang=3
 TXHang=4
 ModeHang=20
-Id=3188531
+Id=3110001
 
 [DMR Network]
 Enable=1
@@ -69,7 +69,7 @@ Name=BM_3102_United_States
 Address=3102.master.brandmeister.network
 Port=62031
 Password="secret"
-Id=3188531
+Id=3110001
 Location=1
 TGRewrite0=2,9,2,9,1
 PCRewrite0=2,94000,2,4000,1001
@@ -86,7 +86,7 @@ Name=TGIF_Network
 Address=tgif.network
 Port=62031
 Password="tgif"
-Id=3188531
+Id=3110001
 TGRewrite1=1,5000001,1,1,999999
 TGRewrite2=2,5000001,2,1,999999
 SrcRewrite3=1,1,1,5000001,999999
@@ -102,7 +102,7 @@ SrcRewrite3=1,1,1,5000001,999999
 	if err != nil {
 		t.Fatalf("ImportWPSD failed: %v", err)
 	}
-	if cfg.General.Callsign != "KP4RX" || cfg.General.ID != 3188531 || !cfg.General.Duplex {
+	if cfg.General.Callsign != "N0CALL" || cfg.General.ID != 3110001 || !cfg.General.Duplex {
 		t.Fatalf("unexpected general config: %+v", cfg.General)
 	}
 	if cfg.Info.RXFrequency != 439450000 || cfg.Info.TXFrequency != 434450000 || cfg.Info.Location != "Forney, TX" {
@@ -134,7 +134,7 @@ SrcRewrite3=1,1,1,5000001,999999
 	if err != nil {
 		t.Fatalf("LoadJSON failed: %v", err)
 	}
-	if reloaded.General.Callsign != "KP4RX" || len(reloaded.Networks) != 2 {
+	if reloaded.General.Callsign != "N0CALL" || len(reloaded.Networks) != 2 {
 		t.Fatalf("round-trip mismatch: %+v", reloaded)
 	}
 	if len(reloaded.Networks[0].PassAllTG) != 2 || reloaded.Networks[0].PassAllTG[0] != 1 || reloaded.Networks[0].PassAllTG[1] != 2 {

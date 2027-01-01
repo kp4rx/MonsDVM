@@ -106,7 +106,7 @@ func TestCanvasPrimitivesAndFont(t *testing.T) {
 
 	// 2x text should light pixels across 14 vertical rows
 	c.Clear()
-	c.DrawText2x(0, 0, "KP4RX", true)
+	c.DrawText2x(0, 0, "N0CALL", true)
 	if countLitPixelsInBand(c.Buf, 0, 6) == 0 || countLitPixelsInBand(c.Buf, 7, 13) == 0 {
 		t.Fatal("expected DrawText2x to span 14 rows")
 	}
@@ -182,7 +182,7 @@ func TestSSD1306InitFlushAndRotate(t *testing.T) {
 				Scroll:     true,
 			}
 			oled := New(cfg, bus)
-			oled.SetInfo("KP4RX", 439450000, 434450000, 10, true, "192.168.3.27", "v1.0")
+			oled.SetInfo("N0CALL", 439450000, 434450000, 10, true, "192.0.2.27", "v1.0")
 			if err := oled.Open(); err != nil {
 				t.Fatalf("Open() error: %v", err)
 			}
@@ -265,7 +265,7 @@ func TestSH1106InitAndPageFlush(t *testing.T) {
 		Invert:     false,
 	}
 	oled := New(cfg, bus)
-	oled.SetInfo("KP4RX", 439450000, 434450000, 10, true, "192.168.3.27", "v1.0")
+	oled.SetInfo("N0CALL", 439450000, 434450000, 10, true, "192.0.2.27", "v1.0")
 	if err := oled.Open(); err != nil {
 		t.Fatalf("Open() error: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestIdleAndActiveDuplexRendering(t *testing.T) {
 	}
 
 	// Idle screen
-	oled.SetInfo("KP4RX", 439450000, 434450000, 10, true, "192.168.3.27", "MMDVM_HS_Dual")
+	oled.SetInfo("N0CALL", 439450000, 434450000, 10, true, "192.0.2.27", "MMDVM_HS_Dual")
 	oled.SetNetworks(2, 2)
 	oled.SetCPUTemp(44.2)
 	idleSnap := oled.Snapshot()
@@ -351,8 +351,8 @@ func TestIdleAndActiveDuplexRendering(t *testing.T) {
 		Active:      true,
 		Direction:   model.DirRF,
 		SrcID:       3172001,
-		SrcCallsign: "KP4RX",
-		SrcName:     "Carlos",
+		SrcCallsign: "N0CALL",
+		SrcName:     "Alex",
 		DstID:       3100,
 		DstName:     "USA Nationwide",
 		FLCO:        "Group",
@@ -475,7 +475,7 @@ func TestDirtyFlagOptimizationAndScrollAndScreensaver(t *testing.T) {
 		_ = oled.Snapshot()
 	})
 
-	oled.SetInfo("KP4RX", 439450000, 434450000, 10, true, "192.168.3.27", "v1.0")
+	oled.SetInfo("N0CALL", 439450000, 434450000, 10, true, "192.0.2.27", "v1.0")
 	if err := oled.Open(); err != nil {
 		t.Fatalf("Open() error: %v", err)
 	}
@@ -484,7 +484,7 @@ func TestDirtyFlagOptimizationAndScrollAndScreensaver(t *testing.T) {
 	changeCount = 0
 
 	// Repeated identical updates and idle Ticks must perform ZERO I2C writes
-	oled.SetInfo("KP4RX", 439450000, 434450000, 10, true, "192.168.3.27", "v1.0")
+	oled.SetInfo("N0CALL", 439450000, 434450000, 10, true, "192.0.2.27", "v1.0")
 	for i := 0; i < 10; i++ {
 		oled.Tick()
 	}
@@ -529,7 +529,7 @@ func TestDirtyFlagOptimizationAndScrollAndScreensaver(t *testing.T) {
 		Active:      true,
 		Direction:   model.DirNet,
 		SrcID:       3172001,
-		SrcCallsign: "KP4RX",
+		SrcCallsign: "N0CALL",
 		SrcName:     "VeryLongOperatorNameForScrolling",
 		DstID:       5009050,
 		FLCO:        "Group",
@@ -572,7 +572,7 @@ func TestUpdateConfigAndConcurrency(t *testing.T) {
 		Scroll:     true,
 	}
 	oled := New(cfg, bus)
-	oled.SetInfo("KP4RX", 439450000, 434450000, 10, true, "192.168.3.27", "v1.0")
+	oled.SetInfo("N0CALL", 439450000, 434450000, 10, true, "192.0.2.27", "v1.0")
 	if err := oled.Open(); err != nil {
 		t.Fatalf("Open() error: %v", err)
 	}
@@ -604,7 +604,7 @@ func TestUpdateConfigAndConcurrency(t *testing.T) {
 					Active:      j%2 == 0,
 					Direction:   model.DirNet,
 					SrcID:       uint32(3100000 + j),
-					SrcCallsign: "KP4RX",
+					SrcCallsign: "N0CALL",
 					DstID:       3100,
 					Network:     "BrandMeister",
 				})

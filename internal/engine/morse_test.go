@@ -64,7 +64,7 @@ func TestMorse(t *testing.T) {
 	cfg := config.DefaultConfig()
 	f := &fakeMorse{mode: modem.ModeDMR, cfg: cfg, now: func() time.Time { return now }}
 	b := &morse{
-		m: f, text: morseText("kp4rx/p"), normal: cfg, quiet: &quiet, first: now.Add(morseDelay),
+		m: f, text: morseText("n0call/p"), normal: cfg, quiet: &quiet, first: now.Add(morseDelay),
 		busy: func() bool { return busy }, back: func() error { return f.SetMode(modem.ModeDMR) },
 		logf: func(string, string, string, ...any) {},
 	}
@@ -89,17 +89,17 @@ func TestMorse(t *testing.T) {
 	}
 	pass(15 * time.Second)
 	normal("after the beacon")
-	if string(f.sent) != string(morseData("KP4RX/P")) {
+	if string(f.sent) != string(morseData("N0CALL/P")) {
 		t.Fatal("wrong data sent")
 	}
 
 	// The next one is 10 minutes after the first.
 	pass(9*time.Minute + 30*time.Second)
-	if len(f.sent) != len(morseData("KP4RX/P")) {
+	if len(f.sent) != len(morseData("N0CALL/P")) {
 		t.Fatal("the second beacon is too early")
 	}
 	pass(40 * time.Second)
-	if len(f.sent) != 2*len(morseData("KP4RX/P")) {
+	if len(f.sent) != 2*len(morseData("N0CALL/P")) {
 		t.Fatal("no second beacon")
 	}
 
@@ -145,7 +145,7 @@ func TestMorse(t *testing.T) {
 	f.no25 = true
 	pass(11 * time.Minute)
 	normal("after the firmware's beacon")
-	if len(f.cwid) != 1 || f.cwid[0] != "KP4RX/P" || len(f.sent) != n {
+	if len(f.cwid) != 1 || f.cwid[0] != "N0CALL/P" || len(f.sent) != n {
 		t.Fatalf("sent %q and %d bytes", f.cwid, len(f.sent)-n)
 	}
 	// A modem that sends nothing must not stay in the beacon's mode.
@@ -176,7 +176,7 @@ func TestMorseData(t *testing.T) {
 }
 
 func TestMorseText(t *testing.T) {
-	for in, want := range map[string]string{"kp4rx": "KP4RX", " n0_call\n": "N0CALL", "ÑÑ": "", "ABCDEFGHIJKLMNOP": "ABCDEFGHIJKL"} {
+	for in, want := range map[string]string{"n0call": "N0CALL", " n0_call\n": "N0CALL", "ÑÑ": "", "ABCDEFGHIJKLMNOP": "ABCDEFGHIJKL"} {
 		if got := morseText(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}

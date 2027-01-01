@@ -17,8 +17,8 @@ import (
 
 func TestEngineEndToEndWithMockModemAndWeb(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.General.Callsign = "KP4RX"
-	cfg.General.ID = 3188531
+	cfg.General.Callsign = "N0CALL"
+	cfg.General.ID = 3110001
 	cfg.General.Duplex = true
 	cfg.DMR.ColorCode = 10
 	cfg.DMR.DMRIdFile = ""
@@ -60,7 +60,7 @@ func TestEngineEndToEndWithMockModemAndWeb(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
 		t.Fatalf("decode status JSON: %v", err)
 	}
-	if status.System.Callsign != "KP4RX" || !status.Modem.Connected {
+	if status.System.Callsign != "N0CALL" || !status.Modem.Connected {
 		t.Fatalf("unexpected status: system=%+v modem=%+v", status.System, status.Modem)
 	}
 
