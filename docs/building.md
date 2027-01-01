@@ -1,0 +1,112 @@
+# Building MonsDVM and how it works
+
+For people who want to build it themselves, change it, or know what is inside. To just use it, take the image from
+[monsdvm.kp4rx.com](https://monsdvm.kp4rx.com). [`AGENTS.md`](../AGENTS.md) has the map of the packages and the lessons learned.
+
+## Build
+
+You need Go and, for the commands below, `make`.
+
+```bash
+make build-rpi0
+# Output: dist/monsdvm-linux-armv6 (100% static ELF, zero libc deps)
+# With built-in servers for telemetry, remote management and updates:
+make build-rpi0 MQTT_SERVER=wss://telemetry.kp4rx.com UPDATE_SERVER=https://console.kp4rx.com
+```
+
+## Try it without a radio
+
+```bash
+make build
+./dist/monsdvm -config configs/monsdvm.example.json -mock-modem -no-oled -listen :8080
+# Open http://localhost:8080
+```
+
+## Test
+
+```bash
+make vet
+make test-race
+```
+
+## Import settings
+
+MonsDVM can read the settings files of Pi-Star and WPSD (`mmdvmhost`, `dmrgateway`, `bmapi.key`), so that you do not have to
+type everything again:
+
+```bash
+./monsdvm \
+  -import-mmdvm /etc/mmdvmhost \
+  -import-dmrgw /etc/dmrgateway \
+  -write-config /etc/monsdvm/monsdvm.json
+```
+
+## Build the SD card image
+
+The files are in [`alpine/`](../alpine/):
+- [`alpine/usercfg.txt`](../alpine/usercfg.txt) — Enables I2C (`dtparam=i2c_arm=on`) and dedicates PL011 UART (`/dev/ttyAMA0`) to the MMDVM hat (`enable_uart=1`, `dtoverlay=miniuart-bt`).
+- [`alpine/cmdline.txt`](../alpine/cmdline.txt) — Removes serial console from `ttyAMA0`.
+- [`alpine/init.d/monsdvm`](../alpine/init.d/monsdvm) — OpenRC service script which restarts the program after a crash.
+- [`alpine/build-sd-image.sh`](../alpine/build-sd-image.sh) — Builds a diskless Alpine SD card folder (`apkovl` overlay running in RAM, immune to SD card corruption on power loss). It has no personal settings, which the build checks (`cmd/checkimage`):
+
+```bash
+MQTT_SERVER=wss://telemetry.kp4rx.com UPDATE_SERVER=https://console.kp4rx.com \
+  ./alpine/build-sd-image.sh alpine-rpi-3.25.1-armhf.tar.gz dist/sdcard
+```
+
+For your own hotspot, `PERSONAL=1` allows `MONSDVM_CONFIG`, `WIFI_SSID` with `WIFI_PSK` and more, see the script. Never share such an image.
+
+## SSH
+
+SSH is off, and there is no default password. To use it, put your public key into `ssh-key.txt` on the card and restart; the
+user is `root`. Delete the file to turn SSH off again.
+
+## What is inside
+
+- **Direct MMDVM Hardware Control (`internal/modem`)**
+  - Pure-Go Linux `termios` UART driver (`/dev/ttyAMA0`, 115200 8N1)
+  - Full MMDVM v1 (`0xE0` sync) protocol: `GET_VERSION`, `SET_FREQ`, `SET_CONFIG`, `SET_MODE`, `GET_STATUS` flow control, `DMR_DATA1/2`, `DMR_LOST1/2`, `DMR_SHORTLC`, `DMR_START`, `DMR_ABORT`
+- **Full Duplex DMR RF & FEC Engine (`internal/dmr`)**
+  - Simultaneous Slot 1 & Slot 2 state machines, Duplex BS activation & CACH Short LC
+  - Complete ETSI TS 102 361 FEC: BPTC(196,96), Golay(20,8), Golay(24,12), QR(16,7,6), RS(12,9), Hamming, CRC-CCITT16, AMBE BER measurement
+  - Talker Alias decoding (7-bit, ISO-8859-1, UTF-8, UTF-16), Late Entry, ColorCode & SelfOnly filtering, RSSI interpolation
+- **Built-in Multi-Network DMR Gateway (`internal/network`)**
+  - Native DMR Homebrew UDP protocol (`RPTL`, `RPTK` SHA-256, 302-byte `RPTC`, `RPTO`, `RPTPING`/`MSTPONG`, 55-byte `DMRD`, `RPTCL`)
+  - Simultaneous connections to BrandMeister, TGIF, FreeDMR, SystemX, HBLink, etc.
+  - Choose the prefix to dial for each network; the rewrite rules are written for you
+  - Full DMRGateway rewrite engine (`TGRewrite`, `PCRewrite`, `TypeRewrite`, `SrcRewrite`, `PassAllTG`, `PassAllPC`) including 33-byte payload LC rewriting and one-click TG 4000 Unlink
+- **Direct I2C OLED Driver (`internal/display`)**
+  - Pure-Go Linux `i2c-dev` (`/dev/i2c-1`, `0x3C`) for **SSD1306 (Type 3, 0.96")** and **SH1106 (Type 6, 1.3")**
+  - 180° rotation (`Rotate`), invert, contrast, marquee scrolling, anti-burn-in logo screensaver, and dirty-frame write suppression
+- **Embedded Offline Web Dashboard (`internal/web`)**
+  - Served directly from the binary via `embed.FS`, works without internet
+  - Live Server-Sent Events (SSE), TS1/TS2 live cards, Last Heard table, Network controls + Unlink buttons, full Config & Rewrite editor, live log stream, RadioID `DMRIds.dat` updater, and system power actions
+- **Profiles**
+  - Several complete configurations (e.g. home, mobile, field day) that can be switched from the dashboard without a reboot. A new profile takes callsign, DMR ID, frequencies, hardware and display settings from the default one, or is a full copy of another
+  - With more than one profile, the name of the active one is shown on the web pages, the OLED and the HDMI screen. Login, Wi-Fi, firmware flasher, telemetry, remote management and update settings are shared by all profiles
+- **BrandMeister API v2 & TGIF Self-Care (`internal/brandmeister`, `internal/tgif`)**
+  - Live BrandMeister static/dynamic talkgroups, link/drop static TG, drop dynamic TGs, drop active QSO, persistent favorite talkgroups, and auto-import of `/etc/bmapi.key`
+  - Live TGIF active TS1/TS2 talkgroups, link/unlink (TG 4000) directly from the dashboard
+  - Static TGIF talkgroups, with a token from "Static TG API Tokens" in your TGIF account. It is made for the exact ID of one hotspot
+- **First setup with your phone (`internal/web/setup.go`, `internal/wifi`)**
+  - Without a known Wi-Fi, the hotspot opens its own one, `MonsDVM-Setup`, with a setup page that opens by itself. The OLED and a monitor on HDMI show what to do, with a QR code that joins the Wi-Fi
+  - A short page asks for callsign, DMR ID, board and frequency. Until then the transmitter and all networks stay off
+- **Wi-Fi Manager (`internal/wifi`)**
+  - Alpine/Linux `wpa_supplicant` & `wpa_cli`/`iw` status, nearby AP scanner, saved network management, connect, and regulatory country setting
+- **STM32 Modem Firmware Flasher (`internal/flasher`)**
+  - Wraps `stm32flash` with WPSD's GPIO 20/21 BOOT0/NRST bootloader sequence, automatic swapped-polarity fallback, gpiochip base offset auto-detection, `.bin`/`.hex` validation, safe MMDVM pause/restart, and live SSE progress streaming
+- **Calibration with your radio (`internal/calibrate`)**
+  - A guided dialog finds the receive offset by itself while you hold the talk button, and with it the transmit offset, which a test tone confirms. With a duplex hotspot, the radio is set to simplex (talkaround) meanwhile
+- **Morse beacon**, off by default
+  - The callsign in Morse code for FM radios after 10 minutes without a call, and every 10 minutes from then on; a call in any mode ends it; 18 words per minute
+- **Read-Only SD Card & RAM-Only Logging (`internal/persist`, `alpine/`)**
+  - Boots with `/media/mmcblk0p1` mounted `ro` and `/var/log` + BusyBox `syslogd -C256` strictly in RAM `tmpfs` (zero SD card wear during normal operation)
+  - Saving config, Wi-Fi networks, or favorites briefly unlocks `rw`, packs the files with `lbu package`, replaces the old archive only when the new one is complete on the card (a power cut does not lose the settings), syncs, and unconditionally relocks `ro`
+- **Remote Management, off by default (`internal/remote`)**
+  - Manage the hotspot from a remote console through an MQTT server, end to end encrypted with a pairing code. It cannot change the login, Wi-Fi or modem firmware ([`docs/remote-protocol.md`](remote-protocol.md))
+- **Telemetry with opt-out (`internal/telemetry`)**
+  - Callsign, version, hardware and counters; never your DMR ID, location or frequencies. The settings show exactly what is sent ([`docs/telemetry.md`](telemetry.md))
+- **Software Updates (`internal/update`)**
+  - Shows a new version when the console announces it, without asking regularly. Install it from the dashboard, or automatically at a day and time you choose. Releases are signed, and a version that does not work is replaced by the previous one ([`docs/updates.md`](updates.md))
+- **Least Privilege (`internal/rootpart`)**
+  - The radio, web and network code runs without root rights. A small separate process does the few jobs that need them and checks each request ([`docs/security.md`](security.md))
