@@ -425,6 +425,11 @@ func (a *APController) StartAP(ctx context.Context, reason string) error {
 		apCancel()
 		return err
 	}
+	dhcpSrv.iface = a.iface
+	var failed sync.Once
+	dhcpSrv.onError = func(err error) {
+		failed.Do(func() { a.emitLog("ERROR", "DHCP answer not sent: %v", err) })
+	}
 	if err := dhcpSrv.Start(apCtx, a.dhcpListen); err != nil {
 		a.emitLog("WARN", "Embedded DHCP server could not bind :67: %v", err)
 		dhcpSrv = nil

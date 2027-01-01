@@ -87,6 +87,7 @@
    - Persist `/usr/local/bin/monsdvm`, `/etc/init.d/monsdvm` (apk saves only symlinks from `etc/init.d`, so it must be listed explicitly), `/etc/monsdvm`, and `/etc/wpa_supplicant` via `/etc/apk/protected_paths.d/lbu.list` (`+` prefix format for `apk-tools 3`).
    - Stopping `dhcpcd` also stops every service that `need`s `net`. The MonsDVM service must only `use net`, and `ap.go` must call `rc-service --nodeps`, or Setup AP mode shuts MonsDVM down.
    - The service runs under `supervise-daemon` (restarts after a crash). OpenRC ignores `nice=`; priority is set with `supervise_daemon_args`.
+   - In Setup AP mode there is no default route, so Linux refuses broadcasts (`network is unreachable`) from ordinary sockets. The DHCP server's socket is tied to `wlan0` (`bind_linux.go`); without that no phone gets an address. `TestOfferWithoutDefaultRoute` guards it, but runs only as root on Linux.
    - Keep `wlan0` as `inet manual` in `/etc/network/interfaces`. The `dhcpcd` service handles DHCP (Setup AP mode stops and starts it); `inet dhcp` starts a second client that keeps running in AP mode.
    - `/etc/dhcpcd.conf` must use `clientid` (MAC address), not `duid`. The Pi has no clock and `/var/lib/dhcpcd` is in RAM, so a DUID is regenerated at each boot, often one second different, and the router then assigns a new IP.
    - Alpine's `openssh-server` has no `scp`; deploy binaries by streaming `gzip` over `ssh` (`gunzip -c > /tmp/monsdvm.new && ...`).
@@ -112,7 +113,7 @@
    - A new job for the root part must check everything it gets. Never let the worker choose a command, program, path or a line of a system file: `wpa_supplicant.conf` can load programs.
    - The root part must not write to or trust files in `/etc/monsdvm`; it keeps its own in `/etc/monsdvm-update`. `handOver` runs while the worker does and must stay inside the folder (`os.Root`).
    - An update replaces only the program. The start script and `/etc/passwd` of existing hotspots stay as they are, so the split must work without changes there.
-   - The tests of `internal/rootpart` need Linux and root: `docker run --rm --privileged -v "$PWD":/src:ro -w /src golang:1.25 go test -race ./internal/rootpart`.
+   - The tests of `internal/rootpart` and one of `internal/wifi` need Linux and root: `docker run --rm --privileged -v "$PWD":/src:ro -w /src golang:1.25 go test -race ./internal/rootpart ./internal/wifi`.
 13. **First setup** (`internal/engine/setup.go`, `internal/web/setup.go`):
    - While `Engine.needsSetup` is true, the modem stays closed and no network, list, telemetry or remote connection starts. `TestSilentUntilSetUp` guards it. The example callsign and ID (`N0CALL`, `1234567`) count as missing, except with `-mock-modem`.
    - The access point and its watchdog outlive engine restarts (`startNetwork` runs once), or saving the password would disconnect the phone. `Manager.reconfigure` does nothing meanwhile for the same reason.

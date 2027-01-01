@@ -56,8 +56,12 @@ type DHCPServer struct {
 
 	mu     sync.Mutex
 	leases map[string]dhcpLease // mac -> lease
-	conn   *net.UDPConn
-	done   chan struct{}
+
+	iface   string      // serve only this interface, see bindTo; "" for all
+	onError func(error) // an answer could not be sent; may be nil
+
+	conn *net.UDPConn
+	done chan struct{}
 }
 
 // NewDHCPServer creates a DHCP server for the /24 subnet of serverIP.
@@ -91,10 +95,15 @@ func (s *DHCPServer) Start(ctx context.Context, listenAddr string) error {
 	if err != nil {
 		return err
 	}
-	conn, err := net.ListenUDP("udp4", addr)
+	var lc net.ListenConfig
+	if s.iface != "" {
+		lc.Control = bindTo(s.iface)
+	}
+	pc, err := lc.ListenPacket(ctx, "udp4", addr.String())
 	if err != nil {
 		return err
 	}
+	conn := pc.(*net.UDPConn)
 	s.mu.Lock()
 	s.conn = conn
 	s.done = make(chan struct{})
@@ -124,7 +133,9 @@ func (s *DHCPServer) Start(ctx context.Context, listenAddr string) error {
 			if !bcast && remote != nil && remote.IP != nil && !remote.IP.Equal(net.IPv4zero) {
 				dst = &net.UDPAddr{IP: remote.IP, Port: remote.Port}
 			}
-			_, _ = conn.WriteToUDP(reply, dst)
+			if _, err := conn.WriteToUDP(reply, dst); err != nil && s.onError != nil && ctx.Err() == nil {
+				s.onError(err)
+			}
 		}
 	}()
 	return nil
