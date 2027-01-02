@@ -38,8 +38,8 @@ The card has up to three systems: the one of the image in the main folder, which
 | `systems/last.json` | how the last update ended |
 | `tryboot.txt` | only during an update |
 
-Tested on a Raspberry Pi Zero W on 2027-01-02: normal restart, kernel crash, frozen watchdog and a system in which nobody
-confirms. All came back with the old system.
+Tested on a Raspberry Pi Zero W on 2027-01-02: normal restart, kernel crash, freeze, a system in which nobody
+confirms, and unplugging during the trial. All came back with the old system.
 
 ### What is not covered
 
