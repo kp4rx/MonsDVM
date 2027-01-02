@@ -190,6 +190,7 @@ publishes an image must also meet the source-offer terms of the GPL packages in 
 | [TGIF Network](https://tgif.network/) | DMR network, sessions, talkgroup names, [Static Talkgroups API](https://tgif.network/api_helper.php) |
 | [FreeDMR](https://www.freedmr.uk/) | DMR network, talkgroup names, hotspot server name |
 | MonsDVM update server (address set at build time) | Signed new versions. Receives nothing about the hotspot |
+| [GitHub](https://github.com/kp4rx/MonsDVM-system) | System updates, unmodified files of Alpine Linux. Sees the IP address of a hotspot that downloads |
 | [IANA time zone database](https://www.iana.org/time-zones) | Time zones for automatic updates, built in through Go's `time/tzdata` (public domain) |
 | [QRZ.com](https://www.qrz.com/) | Callsign links only |
 | MonsDVM console (the same address) | The lists below, all from their operators. Receives nothing about the hotspot but the version |
