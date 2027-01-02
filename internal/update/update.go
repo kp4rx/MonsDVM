@@ -50,7 +50,8 @@ var (
 
 // Manager looks for updates and installs them. The functions must be set.
 type Manager struct {
-	Root     Root // nil if this program cannot update itself
+	Root     Root       // nil if this program cannot update itself
+	System   SystemRoot // nil if the system is not updated
 	Version  string
 	Settings func() config.UpdateConfig
 	Notices  func() bool // whether announcements can arrive
@@ -60,6 +61,8 @@ type Manager struct {
 	Idle func() bool
 	// Held reports whether something else has the modem, such as the flasher.
 	Held func() bool
+	// Online reports whether the hotspot is in a network.
+	Online func() bool
 	// Connected reports whether the modem works.
 	Connected func() bool
 	// Healthy tells what does not work, nil if everything does.
@@ -91,6 +94,7 @@ type Manager struct {
 	noticed   bool          // a notice came since watch looked
 	news      chan struct{} // wakes watch
 	saveMu    sync.Mutex
+	sys       systemState
 }
 
 func (m *Manager) now() time.Time {
@@ -147,8 +151,9 @@ func (m *Manager) Status() model.UpdateStatus {
 	if a := m.available; a != nil {
 		st.Available = &model.UpdateAvailable{Version: a.Version, Date: a.Date, Notes: a.Notes, Size: a.Size}
 	}
+	m.systemStatusLocked(&st)
 	failed := st.Available != nil && st.Last != nil && !st.Last.OK && st.Last.To == st.Available.Version
-	if now := m.now(); c.Auto && st.Available != nil && !failed && clockSet(now) && !m.started.IsZero() {
+	if now := m.now(); c.Auto && (st.Available != nil && !failed || m.systemWaitsLocked()) && clockSet(now) && !m.started.IsZero() {
 		st.NextInstall = due(c, now, m.done, time.Since(m.started)).Unix()
 	}
 	return st
@@ -226,6 +231,11 @@ func (m *Manager) Check(ctx context.Context) error {
 
 	server := m.Settings().Address()
 	s, found, err := m.ask(ctx, server)
+	var sysSigned release.Signed
+	var sysFound *release.System
+	if err == nil {
+		sysSigned, sysFound, err = m.askSystem(ctx, server)
+	}
 
 	m.mu.Lock()
 	m.state, m.checkErr, m.err = "", err, ""
@@ -239,6 +249,7 @@ func (m *Manager) Check(ctx context.Context) error {
 			news = found.Version
 		}
 		m.signed, m.available, m.checkedAt = s, found, m.now()
+		m.sys.signed, m.sys.available = sysSigned, sysFound
 	}
 	m.mu.Unlock()
 	m.changed()
@@ -343,6 +354,7 @@ func (m *Manager) install(version string, auto bool, run func(func())) error {
 		return err
 	}
 	trial, _ := m.Root.OnTrial()
+	trial = trial || m.systemOnTrial()
 	m.mu.Lock()
 	switch {
 	case m.state != "" || trial:
@@ -352,7 +364,7 @@ func (m *Manager) install(version string, auto bool, run func(func())) error {
 		m.mu.Unlock()
 		return ErrOther
 	}
-	m.state, m.progress, m.err = "waiting", 0, ""
+	m.state, m.progress, m.err, m.sys.working = "waiting", 0, "", false
 	s, man, ctx := m.signed, *m.available, m.ctx
 	m.mu.Unlock()
 	if ctx == nil {
@@ -381,7 +393,8 @@ func (m *Manager) work(ctx context.Context, s release.Signed, man release.Manife
 		limit = autoWait
 	}
 	until := time.Now().Add(limit)
-	if err := m.waitIdle(ctx, man.Version, until, auto); err != nil {
+	offered := func() bool { return m.Available() == man.Version }
+	if err := m.waitIdle(ctx, offered, until, auto); err != nil {
 		return err
 	}
 	m.set("downloading", 0)
@@ -394,7 +407,7 @@ func (m *Manager) work(ctx context.Context, s release.Signed, man release.Manife
 	if soon := time.Now().Add(time.Minute); until.Before(soon) {
 		until = soon // the download took long
 	}
-	if err := m.waitIdle(ctx, man.Version, until, auto); err != nil {
+	if err := m.waitIdle(ctx, offered, until, auto); err != nil {
 		m.Root.Discard()
 		return err
 	}
@@ -416,7 +429,7 @@ func (m *Manager) work(ctx context.Context, s release.Signed, man release.Manife
 
 // waitIdle returns when both timeslots have been idle for a moment. If the owner
 // does not want to wait, only something else that has the modem is waited for.
-func (m *Manager) waitIdle(ctx context.Context, version string, until time.Time, auto bool) error {
+func (m *Manager) waitIdle(ctx context.Context, offered func() bool, until time.Time, auto bool) error {
 	var since time.Time
 	for {
 		c, now := m.Settings(), time.Now()
@@ -424,7 +437,7 @@ func (m *Manager) waitIdle(ctx context.Context, version string, until time.Time,
 		switch {
 		case auto && !c.Auto:
 			return errors.New("automatic updates were turned off")
-		case m.Available() != version:
+		case !offered():
 			return errors.New("this version was withdrawn")
 		case held:
 			since = time.Time{}
@@ -519,7 +532,9 @@ func (m *Manager) Run(ctx context.Context) {
 	} else if err := m.Root.Settle(); err != nil {
 		m.Logf("WARN", "Update: could not save that the last update failed: %v", err)
 	}
+	m.proveSystem(ctx)
 	go m.watch(ctx)
+	go m.watchSystem(ctx)
 	for sleep(ctx, 20*time.Second) == nil {
 		c, now := m.Settings(), m.now()
 		if !c.Auto || !clockSet(now) || m.supported() != nil {
@@ -530,7 +545,7 @@ func (m *Manager) Run(ctx context.Context) {
 		if c == m.cur {
 			if d := due(c, now, m.done, time.Since(start)); !d.After(now) {
 				// Also without an offer: one that comes later has to wait for the next time.
-				install, m.done = m.available != nil, d
+				install, m.done = m.available != nil || m.sys.available != nil, d
 			}
 		}
 		m.mu.Unlock()
@@ -545,7 +560,9 @@ func (m *Manager) Run(ctx context.Context) {
 func (m *Manager) auto(ctx context.Context) {
 	if v := m.Available(); m.failedBefore(v) {
 		m.Logf("INFO", "Update: version %s failed before and is not installed again by itself", v)
-		return
+		if !m.systemWaits() {
+			return
+		}
 	}
 	for try := 1; ; try++ {
 		err := m.Check(ctx)
@@ -559,6 +576,7 @@ func (m *Manager) auto(ctx context.Context) {
 	}
 	v := m.Available()
 	if v == "" || m.failedBefore(v) {
+		m.autoSystem(ctx)
 		return
 	}
 	if err := m.install(v, true, func(f func()) { f() }); err != nil {

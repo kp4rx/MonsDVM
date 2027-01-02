@@ -8,6 +8,7 @@ import (
 
 	"monsdvm/internal/config"
 	"monsdvm/internal/model"
+	"monsdvm/internal/sysinfo"
 	"monsdvm/internal/update"
 	"monsdvm/internal/web"
 )
@@ -17,6 +18,7 @@ var _ web.UpdateBackend = (*Engine)(nil)
 func (e *Engine) initUpdates() {
 	e.updates = &update.Manager{
 		Root:    e.opts.Updater,
+		System:  e.opts.Alpine,
 		Version: e.opts.Version,
 		Settings: func() config.UpdateConfig {
 			e.mu.RLock()
@@ -32,6 +34,7 @@ func (e *Engine) initUpdates() {
 			return !e.needsSetup(e.cfg) && (t.Enable && t.Address() != "" || r.Enable && r.Address() != "")
 		},
 		NoticeDelay: 20 * time.Second,
+		Online:      e.online,
 		Connected:   e.modemConnected,
 		Hold: func() error {
 			if e.holdPort() != nil {
@@ -78,6 +81,12 @@ func (e *Engine) updateChanged() {
 	}
 }
 
+// online reports whether the hotspot is in a network. Its own setup Wi-Fi does not count.
+func (e *Engine) online() bool {
+	ip := sysinfo.Collect().IPAddress
+	return !e.wifiAPController().Status().Active && ip != "" && ip != "127.0.0.1"
+}
+
 func (e *Engine) portBusy() bool {
 	e.lifeMu.Lock()
 	defer e.lifeMu.Unlock()
@@ -120,6 +129,13 @@ func (e *Engine) CheckUpdate(ctx context.Context) error {
 
 func (e *Engine) InstallUpdate(version string) error {
 	if err := e.updates.Install(version); err != nil {
+		return refuse(http.StatusConflict, "%v", err)
+	}
+	return nil
+}
+
+func (e *Engine) InstallSystem(version string) error {
+	if err := e.updates.InstallSystem(version); err != nil {
 		return refuse(http.StatusConflict, "%v", err)
 	}
 	return nil

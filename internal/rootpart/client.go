@@ -21,6 +21,7 @@ import (
 	"monsdvm/internal/persist"
 	"monsdvm/internal/release"
 	"monsdvm/internal/sysinfo"
+	"monsdvm/internal/system"
 	"monsdvm/internal/update"
 	"monsdvm/internal/wifi"
 )
@@ -363,18 +364,25 @@ func (c *Client) SaveOffer(s *release.Signed) error {
 
 // Unpack passes the download on to the root part, which checks it.
 func (c *Client) Unpack(s release.Signed, gz io.Reader) error {
+	return passOn(gz, func(fd int) error {
+		return c.call(context.Background(), opUpdate, updateArgs{Do: "unpack", Release: &s}, nil, fd)
+	})
+}
+
+// passOn gives the root part a pipe to read a download from.
+func passOn(from io.Reader, call func(fd int) error) error {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return err
 	}
 	read := make(chan error, 1)
 	go func() {
-		src := &source{r: gz}
+		src := &source{r: from}
 		_, _ = io.Copy(w, src)
 		w.Close()
 		read <- src.err
 	}()
-	err = c.call(context.Background(), opUpdate, updateArgs{Do: "unpack", Release: &s}, nil, int(r.Fd()))
+	err = call(int(r.Fd()))
 	r.Close()
 	if err == nil {
 		return nil
@@ -415,3 +423,41 @@ func (c *Client) Restart() {
 	}
 	_ = c.call(context.Background(), opRestart, nil, nil)
 }
+
+// SystemClient is the update.SystemRoot of the worker.
+type SystemClient struct{ c *Client }
+
+var _ update.SystemRoot = SystemClient{}
+
+func (c *Client) System() SystemClient { return SystemClient{c} }
+
+func (s SystemClient) call(a systemArgs, res any, fds ...int) error {
+	return s.c.call(context.Background(), opSystem, a, res, fds...)
+}
+
+func (s SystemClient) Info() (i system.Info) {
+	if err := s.call(systemArgs{Do: "info"}, &i); err != nil {
+		i.Error = err.Error()
+	}
+	return i
+}
+
+func (s SystemClient) Begin(r release.Signed) (download []release.Part, err error) {
+	err = s.call(systemArgs{Do: "begin", Release: &r}, &download)
+	return download, err
+}
+
+func (s SystemClient) AddPart(name string, r io.Reader) error {
+	return passOn(r, func(fd int) error { return s.call(systemArgs{Do: "add", Part: name}, nil, fd) })
+}
+
+func (s SystemClient) CopyPart(name string) error {
+	return s.call(systemArgs{Do: "copy", Part: name}, nil)
+}
+
+func (s SystemClient) Discard() { _ = s.call(systemArgs{Do: "discard"}, nil) }
+func (s SystemClient) Start(had system.Had) error {
+	return s.call(systemArgs{Do: "start", Had: had}, nil)
+}
+func (s SystemClient) Confirm() error { return s.call(systemArgs{Do: "confirm"}, nil) }
+func (s SystemClient) GiveUp() error  { return s.call(systemArgs{Do: "give-up"}, nil) }

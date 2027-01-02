@@ -55,7 +55,7 @@ func Migrate(configPath string) {
 }
 
 // Run starts the worker and serves it. It does not return.
-func Run(updates *update.System, configPath string, limitLog func()) {
+func Run(updates *update.System, sys update.SystemRoot, configPath string, limitLog func()) {
 	// Linux ends the worker when the thread that started it ends, so stay on this one.
 	runtime.LockOSThread()
 	debug.SetGCPercent(25) // this part has little to do; keep it small
@@ -105,7 +105,7 @@ func Run(updates *update.System, configPath string, limitLog func()) {
 		_ = cmd.Process.Kill() // it has stopped the radio before it asked for this
 		<-ended
 	}
-	go newServer(conn, updates).serve()
+	go newServer(conn, updates, sys).serve()
 	go limitLog()
 	go func() { time.Sleep(5 * time.Second); debug.FreeOSMemory() }()
 

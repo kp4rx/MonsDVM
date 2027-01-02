@@ -28,7 +28,7 @@ func Open(app string) (*Card, error) {
 	}
 	flag, _ := os.ReadFile("/proc/device-tree/chosen/bootloader/tryboot")
 	return &Card{Dir: st.MountPoint, App: app, Cmdline: string(line), Trial: bytes.Equal(flag, []byte{0, 0, 0, 1}),
-		OnCard: persist.OnCard, Free: free, Reboot: tryboot}, nil
+		OnCard: persist.OnCard, Free: free, Reboot: tryboot, Breathe: func() { time.Sleep(4 * time.Millisecond) }}, nil
 }
 
 func free(dir string) (int64, error) {

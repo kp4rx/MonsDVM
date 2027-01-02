@@ -147,7 +147,7 @@ func update(c *Card, r made) (downloads int, err error) {
 			return len(need), err
 		}
 	}
-	return len(need), c.Start()
+	return len(need), c.Start(Had{Modem: true})
 }
 
 func TestUpdateTwice(t *testing.T) {
@@ -286,7 +286,7 @@ func TestRefused(t *testing.T) {
 			if _, err := c.Begin(good.signed); err != nil {
 				return nil
 			}
-			return c.Start()
+			return c.Start(Had{})
 		},
 		"card full": func(c *Card) error {
 			p.free = 1 << 20
@@ -321,7 +321,7 @@ func TestRefused(t *testing.T) {
 		}
 	}
 	p.write("systems/a/boot/vmlinuz-rpi", "K")
-	if err := c.Start(); err == nil || p.tryboot {
+	if err := c.Start(Had{}); err == nil || p.tryboot {
 		t.Errorf("a damaged card was accepted: %v", err)
 	}
 	// An older one.

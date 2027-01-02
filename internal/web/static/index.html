@@ -1202,6 +1202,21 @@
               </div>
               <button type="button" class="btn btn-primary" id="upd-install">Update now</button>
             </div>
+            <div class="admin-action-item" id="sys-card" hidden>
+              <div>
+                <strong>System: <span id="sys-version">—</span></strong>
+                <p class="card-sub" id="sys-about">Alpine Linux, the software below MonsDVM.</p>
+                <p class="card-sub" id="sys-last" hidden></p>
+              </div>
+            </div>
+            <div class="admin-action-item update-new" id="sys-available" hidden>
+              <div>
+                <strong id="sys-new"></strong>
+                <p class="card-sub" id="sys-new-about"></p>
+                <p class="update-notes" id="sys-notes"></p>
+              </div>
+              <button type="button" class="btn btn-primary" id="sys-install">Update system</button>
+            </div>
             <div id="upd-progress" hidden>
               <div class="flash-progress-wrap" id="upd-bar" aria-hidden="true">
                 <div class="flash-progress-bar"><div class="flash-progress-fill" id="upd-bar-fill"></div></div>

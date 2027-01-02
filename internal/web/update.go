@@ -13,6 +13,7 @@ type UpdateBackend interface {
 	UpdateStatus() model.UpdateStatus
 	CheckUpdate(ctx context.Context) error
 	InstallUpdate(version string) error // goes on in the background
+	InstallSystem(version string) error // the same for Alpine
 	SetUpdateSettings(s model.UpdateSettings) error
 }
 
@@ -31,6 +32,15 @@ func (s *Server) registerUpdateRoutes(mux *http.ServeMux) {
 			return &StatusError{http.StatusBadRequest, err.Error()}
 		}
 		return b.InstallUpdate(body.Version)
+	}))
+	mux.HandleFunc("POST /api/update/system", s.updateHandler(http.StatusAccepted, func(b UpdateBackend, w http.ResponseWriter, r *http.Request) error {
+		var body struct {
+			Version string `json:"version"`
+		}
+		if err := decodeJSONBody(w, r, &body); err != nil {
+			return &StatusError{http.StatusBadRequest, err.Error()}
+		}
+		return b.InstallSystem(body.Version)
 	}))
 	mux.HandleFunc("PUT /api/update/settings", s.updateHandler(http.StatusOK, func(b UpdateBackend, w http.ResponseWriter, r *http.Request) error {
 		body := b.UpdateStatus().Settings // what is missing stays

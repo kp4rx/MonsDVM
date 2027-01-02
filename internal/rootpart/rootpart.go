@@ -2,7 +2,7 @@
 //
 //   - The root part starts first and stays small. It does only what needs root rights:
 //     open device files, save to the SD card, change the Wi-Fi, flash the modem,
-//     install signed updates, change the host name, turn the Pi off.
+//     install signed updates of the program and the system, change the host name, turn the Pi off.
 //   - The worker is everything else: radio, networks, web interface, displays. It runs
 //     as the user UID, may additionally use ports below 1024 and nothing more.
 //
@@ -25,6 +25,7 @@ import (
 	"monsdvm/internal/flasher"
 	"monsdvm/internal/model"
 	"monsdvm/internal/release"
+	"monsdvm/internal/system"
 	"monsdvm/internal/wifi"
 )
 
@@ -51,6 +52,7 @@ const (
 	opWiFi     = "wifi"     // methods of wifi.Control
 	opUpdate   = "update"   // methods of update.Root
 	opHostname = "hostname" // change the name of the hotspot, see internal/hostname
+	opSystem   = "system"   // methods of update.SystemRoot
 	opRestart  = "restart"  // end the worker and start the program that is in place now
 )
 
@@ -102,6 +104,13 @@ type updateArgs struct {
 	Do      string          `json:"do"`
 	Modem   bool            `json:"modem,omitempty"`
 	Reason  string          `json:"reason,omitempty"`
+	Release *release.Signed `json:"release,omitempty"`
+}
+
+type systemArgs struct {
+	Do      string          `json:"do"`
+	Part    string          `json:"part,omitempty"`
+	Had     system.Had      `json:"had"`
 	Release *release.Signed `json:"release,omitempty"`
 }
 

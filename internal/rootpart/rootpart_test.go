@@ -18,6 +18,7 @@ import (
 	"monsdvm/internal/hostname"
 	"monsdvm/internal/model"
 	"monsdvm/internal/release"
+	"monsdvm/internal/system"
 	"monsdvm/internal/wifi"
 )
 
@@ -55,7 +56,7 @@ func connect(t *testing.T, change ...func(*server)) (*Client, *server, *fakeRoot
 		t.Fatal(err)
 	}
 	f := &fakeRoot{}
-	s := newServer(conn, f)
+	s := newServer(conn, f, &fakeSystem{})
 	s.wifi = func(string) wifi.Control { return wifi.NewManager(wifi.Options{Mock: true}) }
 	s.commit = func() error { return errors.New("commit refused") }
 	s.power = func(a string) error { return errors.New("power " + a) }
@@ -332,5 +333,60 @@ func TestDataFile(t *testing.T) {
 	}
 	if err := c.call(context.Background(), opData, "/a/b", nil); err == nil {
 		t.Error("a request without a file was accepted")
+	}
+}
+
+type fakeSystem struct {
+	mu  sync.Mutex
+	did []string
+}
+
+func (f *fakeSystem) note(s string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.did = append(f.did, s)
+	return nil
+}
+func (f *fakeSystem) Info() system.Info {
+	return system.Info{Version: "2027.1.0", Trial: true, Had: system.Had{Modem: true}}
+}
+func (f *fakeSystem) Begin(s release.Signed) ([]release.Part, error) {
+	return []release.Part{{Name: "boot", URL: "https://x"}}, f.note("begin " + string(s.Manifest))
+}
+func (f *fakeSystem) AddPart(n string, r io.Reader) error {
+	b, err := io.ReadAll(r)
+	return errors.Join(err, f.note("add "+n+" "+string(b)))
+}
+func (f *fakeSystem) CopyPart(n string) error { return f.note("copy " + n) }
+func (f *fakeSystem) Discard()                { _ = f.note("discard") }
+func (f *fakeSystem) Start(h system.Had) error {
+	return errors.Join(f.note("start"), errors.New("no restart here"))
+}
+func (f *fakeSystem) Confirm() error { return f.note("confirm") }
+func (f *fakeSystem) GiveUp() error  { return f.note("give up") }
+
+func TestSystem(t *testing.T) {
+	c, s, _ := connect(t)
+	sys := c.System()
+	if i := sys.Info(); i.Version != "2027.1.0" || !i.Trial || !i.Had.Modem {
+		t.Errorf("%+v", i)
+	}
+	parts, err := sys.Begin(release.Signed{Manifest: []byte("m")})
+	if err != nil || len(parts) != 1 || parts[0].URL != "https://x" {
+		t.Errorf("%v %v", parts, err)
+	}
+	err = errors.Join(sys.AddPart("boot", strings.NewReader("data")), sys.CopyPart("packages"), sys.Confirm(), sys.GiveUp())
+	sys.Discard()
+	if err != nil {
+		t.Error(err)
+	}
+	if err := sys.Start(system.Had{}); err == nil || !strings.Contains(err.Error(), "no restart") {
+		t.Error(err)
+	}
+	fake := s.system.(*fakeSystem)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if got := strings.Join(fake.did, ","); got != "begin m,add boot data,copy packages,confirm,give up,discard,start" {
+		t.Error(got)
 	}
 }

@@ -26,6 +26,7 @@ func (u *updateMock) CheckUpdate(context.Context) error {
 	u.calls = append(u.calls, "check")
 	return u.err
 }
+func (u *updateMock) InstallSystem(v string) error { return u.InstallUpdate("system " + v) }
 func (u *updateMock) InstallUpdate(v string) error {
 	u.calls = append(u.calls, "install "+v)
 	return u.err

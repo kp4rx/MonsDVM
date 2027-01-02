@@ -37,7 +37,8 @@ func versionText() string {
 // parts is what differs between a program that may do everything and the worker.
 type parts struct {
 	updater   update.Root
-	system    engine.System // nil: this process may do everything itself
+	alpine    update.SystemRoot // nil: the system is not updated
+	system    engine.System     // nil: this process may do everything itself
 	onRestart func(shutdown func())
 }
 
@@ -133,6 +134,7 @@ func main() {
 		DisableI2C: *noOLED,
 		Updater:    part.updater,
 		System:     part.system,
+		Alpine:     part.alpine,
 	})
 
 	if err := eng.Start(ctx); err != nil {

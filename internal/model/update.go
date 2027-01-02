@@ -14,6 +14,26 @@ type UpdateStatus struct {
 	Settings    UpdateSettings   `json:"settings"`
 	Notices     bool             `json:"notices"` // whether new releases are announced to this hotspot
 	NextInstall int64            `json:"next_install,omitempty"`
+	What        string           `json:"what,omitempty"` // "system" while State is about Alpine
+	System      *SystemUpdate    `json:"system,omitempty"`
+}
+
+// SystemUpdate is about Alpine Linux on the SD card.
+type SystemUpdate struct {
+	Supported bool             `json:"supported"`
+	Error     string           `json:"error,omitempty"` // why not
+	Version   string           `json:"version"`         // "original" for the one of the image
+	Alpine    string           `json:"alpine,omitempty"`
+	Trial     bool             `json:"trial,omitempty"`
+	Available *SystemAvailable `json:"available,omitempty"`
+	Last      *UpdateResult    `json:"last,omitempty"`
+}
+
+type SystemAvailable struct {
+	UpdateAvailable
+	Alpine   string `json:"alpine"`
+	Kernel   string `json:"kernel"`
+	Security bool   `json:"security,omitempty"`
 }
 
 type UpdateAvailable struct {

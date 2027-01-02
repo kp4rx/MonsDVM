@@ -25,6 +25,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"monsdvm/internal/release"
@@ -50,9 +51,13 @@ type Card struct {
 	Cmdline string // of the running kernel
 	Trial   bool   // whether the firmware started this system on trial
 	Reboot  func() error
+	Breathe func() // called between pieces of work, because the radio needs the only processor
 
-	mu   sync.Mutex
-	next *install
+	mu      sync.Mutex // one job at a time; Info does not wait for it
+	next    *install
+	settled atomic.Bool // the trial has ended
+	once    sync.Once
+	current func() (release.System, bool)
 }
 
 type install struct {
@@ -75,6 +80,35 @@ type trial struct {
 	Slot string `json:"slot"`
 	From string `json:"from"`
 	To   string `json:"to"`
+	At   int64  `json:"at"`
+	Had  Had    `json:"had"`
+}
+
+// Had is what worked before the restart, and must work in the new system too.
+type Had struct {
+	Modem   bool `json:"modem"`
+	Network bool `json:"network"`
+}
+
+// Info is what the other part of MonsDVM may know about the system.
+type Info struct {
+	Error   string  `json:"error,omitempty"` // why it cannot be updated
+	Version string  `json:"version"`         // "original" for the one of the image
+	Alpine  string  `json:"alpine,omitempty"`
+	Trial   bool    `json:"trial,omitempty"`
+	Had     Had     `json:"had"`
+	Last    *Result `json:"last,omitempty"`
+}
+
+func (c *Card) Info() Info {
+	i := Info{Version: c.version(), Trial: c.OnTrial(), Last: c.Last()}
+	if d, ok := c.Current(); ok {
+		i.Alpine = d.Alpine
+	}
+	if t, ok := c.readTrial(); ok && i.Trial {
+		i.Had = t.Had
+	}
+	return i
 }
 
 var slotOption = regexp.MustCompile(`(?:^|\s)mdvm_system=([ab])(?:\s|$)`)
@@ -100,7 +134,10 @@ func (c *Card) Current() (d release.System, ok bool) {
 	if c.Running() == "" {
 		return d, false
 	}
-	return c.describe(c.Running())
+	c.once.Do(func() {
+		c.current = sync.OnceValues(func() (release.System, bool) { return c.describe(c.Running()) })
+	})
+	return c.current()
 }
 
 func (c *Card) describe(slot string) (d release.System, ok bool) {
@@ -137,7 +174,7 @@ func (c *Card) Begin(s release.Signed) (download []release.Part, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.Trial {
+	if c.Trial && !c.settled.Load() {
 		return nil, errors.New("the running system is still on trial")
 	}
 	n := &install{signed: s, desc: d, slot: "a", done: map[string]bool{}}
@@ -311,7 +348,7 @@ func (c *Card) verify(n *install) error {
 }
 
 // Start restarts the Pi with the new system, on trial. It returns only if that fails.
-func (c *Card) Start() error {
+func (c *Card) Start(had Had) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n := c.next
@@ -331,7 +368,7 @@ func (c *Card) Start() error {
 	if err != nil {
 		return err
 	}
-	t := trial{Slot: n.slot, From: c.version(), To: n.desc.Version}
+	t := trial{Slot: n.slot, From: c.version(), To: n.desc.Version, At: time.Now().Unix(), Had: had}
 	tb, err := json.Marshal(t)
 	if err != nil {
 		return err
@@ -374,7 +411,7 @@ func (c *Card) version() string {
 // OnTrial reports whether the running system still has to prove that it works.
 func (c *Card) OnTrial() bool {
 	t, ok := c.readTrial()
-	return ok && c.Trial && t.Slot == c.Running()
+	return ok && c.Trial && !c.settled.Load() && t.Slot == c.Running()
 }
 
 func (c *Card) readTrial() (t trial, ok bool) {
@@ -394,7 +431,7 @@ func (c *Card) Confirm() error {
 		if err := c.setStart(t.Slot); err != nil {
 			return err
 		}
-		c.Trial = false
+		c.settled.Store(true)
 		return c.end(Result{From: t.From, To: t.To, At: time.Now().Unix(), OK: true})
 	})
 }
@@ -408,11 +445,13 @@ func (c *Card) Settle() error {
 	if !ok || c.OnTrial() {
 		return nil
 	}
+	// The clock is not set yet, so soon after the start.
+	at := max(time.Now().Unix(), t.At)
 	return c.OnCard(func() error {
 		if c.Running() == t.Slot { // a power cut between the two steps of Confirm
-			return c.end(Result{From: t.From, To: t.To, At: time.Now().Unix(), OK: true})
+			return c.end(Result{From: t.From, To: t.To, At: at, OK: true})
 		}
-		return c.end(Result{From: t.From, To: t.To, At: time.Now().Unix(), Error: "the new system did not work, so the Pi went back to the previous one"})
+		return c.end(Result{From: t.From, To: t.To, At: at, Error: "the new system did not work, so the Pi went back to the previous one"})
 	})
 }
 
@@ -530,6 +569,9 @@ func (w *writer) put(name string, b []byte) error {
 		w.wait[n-1].data = append(w.wait[n-1].data, b...)
 	} else {
 		w.wait = append(w.wait, chunk{name, bytes.Clone(b)})
+	}
+	if w.c.Breathe != nil {
+		w.c.Breathe()
 	}
 	if w.size += len(b); w.size >= piece {
 		return w.flush()

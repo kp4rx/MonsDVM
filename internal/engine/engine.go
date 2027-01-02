@@ -48,10 +48,11 @@ type Options struct {
 	Version    string
 	MockModem  bool
 	DisableI2C bool
-	ModemTx    modem.Transport // Optional custom modem transport (for tests)
-	OLEDBus    display.Bus     // Optional custom OLED I2C bus (for tests)
-	Updater    update.Root     // Replaces this program; nil if it cannot be updated
-	System     System          // Changes the system; nil if this process may do that itself
+	ModemTx    modem.Transport   // Optional custom modem transport (for tests)
+	OLEDBus    display.Bus       // Optional custom OLED I2C bus (for tests)
+	Updater    update.Root       // Replaces this program; nil if it cannot be updated
+	Alpine     update.SystemRoot // Updates Alpine; nil if it cannot be updated
+	System     System            // Changes the system; nil if this process may do that itself
 }
 
 // System does what this process has no right to: the client of the root part.

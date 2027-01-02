@@ -31,6 +31,7 @@ const flashLimit = 11 * time.Minute // the worker gives up after 10
 type server struct {
 	conn    *net.UnixConn
 	updates update.Root
+	system  update.SystemRoot
 	wifi    func(iface string) wifi.Control
 	commit  func() error
 	data    func(path string, src *os.File) error
@@ -43,9 +44,9 @@ type server struct {
 	flashing sync.Mutex
 }
 
-func newServer(conn *net.UnixConn, updates update.Root) *server {
+func newServer(conn *net.UnixConn, updates update.Root, system update.SystemRoot) *server {
 	return &server{
-		conn: conn, updates: updates, commit: persist.Commit, data: persist.SaveDataFile, power: power, flash: flasher.Flash,
+		conn: conn, updates: updates, system: system, commit: persist.Commit, data: persist.SaveDataFile, power: power, flash: flasher.Flash,
 		rename: hostname.Set, // checks the name
 		wifi:   func(iface string) wifi.Control { return wifi.NewManager(wifi.Options{Interface: iface}) },
 		radio:  map[string]wifi.Control{},
@@ -181,6 +182,12 @@ func (s *server) do(r request, files []*os.File) (res any, fd int, err error) {
 		var a updateArgs
 		if err = args(&a); err == nil {
 			res, err = s.doUpdate(a, files)
+		}
+		return res, -1, err
+	case opSystem:
+		var a systemArgs
+		if err = args(&a); err == nil {
+			res, err = s.doSystem(a, files)
 		}
 		return res, -1, err
 	case opRestart:
@@ -322,4 +329,34 @@ func (s *server) doUpdate(a updateArgs, files []*os.File) (any, error) {
 		return nil, u.Settle()
 	}
 	return nil, fmt.Errorf("unknown update request %q", a.Do)
+}
+
+func (s *server) doSystem(a systemArgs, files []*os.File) (any, error) {
+	c := s.system
+	switch a.Do {
+	case "info":
+		return c.Info(), nil
+	case "begin":
+		if a.Release == nil {
+			return nil, errors.New("bad request")
+		}
+		return result(c.Begin(*a.Release))
+	case "add":
+		if len(files) != 1 {
+			return nil, errors.New("bad request")
+		}
+		return nil, c.AddPart(a.Part, files[0])
+	case "copy":
+		return nil, c.CopyPart(a.Part)
+	case "discard":
+		c.Discard()
+		return nil, nil
+	case "start":
+		return nil, c.Start(a.Had)
+	case "confirm":
+		return nil, c.Confirm()
+	case "give-up":
+		return nil, c.GiveUp()
+	}
+	return nil, fmt.Errorf("unknown system request %q", a.Do)
 }

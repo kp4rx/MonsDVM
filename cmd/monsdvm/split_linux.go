@@ -22,7 +22,7 @@ func split(configPath string) parts {
 			log.Fatalf("No connection to the root part: %v", err)
 		}
 		log.Printf("Running as user %d without root rights", os.Getuid())
-		return parts{updater: c, system: c, onRestart: func(f func()) { c.Shutdown = f }}
+		return parts{updater: c, system: c, alpine: c.System(), onRestart: func(f func()) { c.Shutdown = f }}
 	}
 	if !rootpart.Possible(configPath) {
 		return whole(filepath.Dir(configPath))
@@ -32,7 +32,8 @@ func split(configPath string) parts {
 	u := update.NewSystem(version, rootpart.StateDir)
 	u.Boot()
 	log.Print(versionText())
+	sys := update.OpenSystem(version)
 	rootpart.ImportWiFi()
-	rootpart.Run(u, configPath, func() { limitLog(context.Background(), os.Stderr, maxLogBytes) })
+	rootpart.Run(u, sys, configPath, func() { limitLog(context.Background(), os.Stderr, maxLogBytes) })
 	return parts{}
 }

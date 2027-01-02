@@ -29,8 +29,9 @@ window.MonsUpdates = (() => {
   let asked = 0;        // number of the newest request
 
   // The new version runs already, but goes back to the old one if it has problems.
-  const trial = () => Boolean(up && job && up.state === "installing" && up.version === job.to);
+  const trial = () => Boolean(up && job && up.state === "installing" && (job.system ? (up.system || {}).trial : up.version === job.to));
   const working = () => Boolean(up && WORK[up.state]);
+  const system = () => Boolean(job && job.system); // it is about Alpine, not about MonsDVM
   const visible = () => !document.hidden && $("panel-updates").getClientRects().length > 0;
   const when = (t) => new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
@@ -77,17 +78,25 @@ window.MonsUpdates = (() => {
 
   function workText() {
     if (lost) return "restarting";
-    if (trial()) return "testing the new version";
+    if (trial()) return system() ? "testing the new system" : "testing the new version";
     return up.state === "downloading" ? `downloading ${up.progress} %` : WORK[up.state];
   }
 
   function renderPill() {
     const busy = job && (lost || working());
-    const text = busy ? `Update ${job.to}: ${workText()}` : available ? `Update available: ${available}` : "";
+    const text = busy ? `${system() ? "System update" : "Update"} ${job.to}: ${workText()}` : available ? `Update available: ${available}` : newSystem();
     const pill = $("hdr-update");
     if (pill.textContent !== text) pill.textContent = text;
     pill.hidden = !text;
   }
+
+  // The notice about a system, if there is one.
+  function newSystem() {
+    const a = ((up || {}).system || {}).available;
+    return a ? (a.security ? "Security update available" : "System update available") : "";
+  }
+
+  const results = () => JSON.stringify([up.last || null, (up.system || {}).last || null]);
 
   function schedule() {
     clearTimeout(timer); // otherwise the hotspot tells when something changes
@@ -136,8 +145,10 @@ window.MonsUpdates = (() => {
     available = (up.available || {}).version || "";
     checkVersion(up.version);
     if (working()) {
-      const to = job && !job.back ? job.to : available || up.version;
-      if (!job || job.back || job.to !== to) follow({ to, last: job ? job.last : JSON.stringify(up.last || null), back: 0 });
+      const sys = up.what === "system" ? up.system || {} : null;
+      const to = job && !job.back && Boolean(job.system) === Boolean(sys) ? job.to
+        : sys ? (sys.trial ? sys.version : (sys.available || {}).version || sys.version) : available || up.version;
+      if (!job || job.back || job.to !== to) follow({ to, system: Boolean(sys), last: job ? job.last : results(), back: 0 });
     } else if (job) {
       finish();
     }
@@ -146,8 +157,8 @@ window.MonsUpdates = (() => {
 
   // The hotspot is not updating any more. Its result can take a moment.
   function finish() {
-    const last = up.last;
-    if (last && JSON.stringify(last) !== job.last) {
+    const last = system() ? (up.system || {}).last : up.last;
+    if (last && results() !== job.last) {
       if (last.ok) app.toast(`The update from ${last.from} to ${last.to} was successful.`, "ok");
       else app.toast(`The update from ${last.from} to ${last.to} failed.`, "err");
       return follow(null);
@@ -200,6 +211,7 @@ window.MonsUpdates = (() => {
       $("upd-install").disabled = busy || checking;
     }
 
+    renderSystem(busy);
     $("upd-progress").hidden = !busy;
     if (busy) {
       const loading = !lost && up.state === "downloading";
@@ -223,9 +235,33 @@ window.MonsUpdates = (() => {
     renderNext();
   }
 
+  function renderSystem(busy) {
+    const s = up.system;
+    $("sys-card").hidden = !s;
+    const a = s && s.available;
+    $("sys-available").hidden = !a;
+    if (!s) return;
+    $("sys-version").textContent = s.version === "original" ? "as on the SD card image" : s.version;
+    $("sys-about").textContent = s.supported ? `Alpine Linux${s.alpine ? ` ${s.alpine}` : ""}, the software below MonsDVM.` : `It cannot be updated here: ${s.error}.`;
+    const l = s.last;
+    $("sys-last").hidden = !l || busy;
+    if (l) $("sys-last").textContent = l.ok ? `Updated to ${l.to} (${when(l.at)})` : `The update to ${l.to} failed (${when(l.at)}): ${l.error}.`;
+    if (!a) return;
+    $("sys-new").textContent = `${a.security ? "Security update" : "Update"} for the system: ${a.version}`;
+    $("sys-new-about").textContent = `Alpine Linux ${a.alpine}, Linux ${a.kernel.replace(/-.*/, "")} · at most ${Math.round(a.size / 1e6)} MB`;
+    $("sys-notes").textContent = a.notes;
+    $("sys-notes").hidden = !a.notes;
+    $("sys-install").disabled = busy || checking;
+  }
+
   function stepText() {
     if (lost && Date.now() - lost > 180000) {
       return "The hotspot has not answered for 3 minutes. Check its power and its network. This page keeps trying.";
+    }
+    if (system()) {
+      if (lost) return `The Pi restarts with system ${job.to}. That takes one to three minutes. This page connects again by itself.`;
+      if (trial()) return `System ${job.to} is running. The hotspot tests it for a minute or more. If something does not work, the Pi restarts with the old one.`;
+      if (up.state === "installing") return "Checking the SD card, then the Pi restarts.";
     }
     if (lost) return `The hotspot restarts to install ${job.to}. This page connects again by itself.`;
     if (trial()) return `Version ${job.to} is running. The hotspot tests it for a minute or more and goes back to the old version if it does not work.`;
@@ -325,7 +361,7 @@ window.MonsUpdates = (() => {
       const answer = await send("/api/update/check", { method: "POST" });
       checking = false;
       show(answer);
-      feedback(answer.available ? "" : "Checked just now: there is no newer version.", "ok");
+      feedback(answer.available || (answer.system || {}).available ? "" : "Checked just now: there is no newer version.", "ok");
     } catch (err) {
       checking = false;
       feedback(`The check failed: ${err.message}`, "err");
@@ -350,10 +386,32 @@ window.MonsUpdates = (() => {
     });
     if (!ok) return;
     feedback("");
-    follow({ to: version, last: JSON.stringify(up.last || null), back: 0 });
+    follow({ to: version, last: results(), back: 0 });
     $("upd-install").disabled = true;
     try {
       show(await send("/api/update/install", { method: "POST", body: JSON.stringify({ version }) }));
+    } catch (err) {
+      follow(null);
+      feedback(`The update did not start: ${err.message}`, "err");
+      render();
+    }
+    schedule();
+  }
+
+  async function installSystem() {
+    const { version } = up.system.available;
+    const ok = await app.confirm({
+      title: `Update the system to ${version}?`,
+      message: "The hotspot keeps working during the download, which can take several minutes. Then the Pi restarts and is off the air for one to three minutes. If the new system does not work, the old one comes back by itself. All settings are kept.",
+      confirmLabel: "Update system",
+      danger: false,
+    });
+    if (!ok) return;
+    feedback("");
+    follow({ to: version, system: true, last: results(), back: 0 });
+    $("sys-install").disabled = true;
+    try {
+      show(await send("/api/update/system", { method: "POST", body: JSON.stringify({ version }) }));
     } catch (err) {
       follow(null);
       feedback(`The update did not start: ${err.message}`, "err");
@@ -371,6 +429,7 @@ window.MonsUpdates = (() => {
     $("upd-day").replaceChildren(...DAYS.map((d) => new Option(d === "daily" ? "Every day" : dayName(d), d)));
     $("upd-check").addEventListener("click", check);
     $("upd-install").addEventListener("click", install);
+    $("sys-install").addEventListener("click", installSystem);
     $("upd-form").addEventListener("submit", save);
     $("upd-form").addEventListener("input", (e) => {
       edited = true;

@@ -30,10 +30,14 @@ func (m *Manager) Notice(payload []byte) {
 	var n struct {
 		V       int     `json:"v"`
 		Version *string `json:"version"`
+		System  *string `json:"system"` // of Alpine; missing from older consoles
 	}
 	if len(payload) > maxNotice || json.Unmarshal(payload, &n) != nil || n.V != 1 || n.Version == nil ||
 		*n.Version != "" && !release.ValidVersion(*n.Version) {
 		return
+	}
+	if n.System != nil && (*n.System == "" || release.ValidVersion(*n.System)) {
+		m.systemNotice(*n.System)
 	}
 	m.mu.Lock()
 	if *n.Version != m.announced {
