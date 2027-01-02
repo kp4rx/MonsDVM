@@ -21,7 +21,7 @@ import (
 
 // Set by the Makefile; here for a plain go build (TestVersionFile). The version decides about updates; the commit is only shown.
 var (
-	version = "1.1.1"
+	version = "1.2"
 	commit  = ""
 )
 
