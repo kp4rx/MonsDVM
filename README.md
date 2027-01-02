@@ -73,6 +73,7 @@ The system runs from memory, so what you change by hand over SSH can be gone aft
 
 - **Pulling the plug is fine.** The card is read-only in normal use.
 - **Signed updates.** If a new version does not work, the previous one comes back by itself. [More](docs/updates.md)
+- **Alpine Linux stays up to date too.** The system below MonsDVM is updated the same way. [More](docs/system-updates.md)
 - **No default password, and few rights.** The parts that talk to the radio and the internet run without administrator rights. [More](docs/security.md)
 - **Usage statistics are on by default.** They contain your callsign, version, hardware and simple counters, but never your DMR ID, location, frequencies or who talked. One switch turns them off. [More](docs/telemetry.md)
 
