@@ -115,6 +115,15 @@ func TestNothingPersonalIsSent(t *testing.T) {
 	}
 }
 
+func TestSystemVersion(t *testing.T) {
+	in := Input{Config: config.DefaultConfig(), Counters: &Counters{}}
+	before := Collect(in).Host.OS
+	in.System = "2027.2.0"
+	if got := Collect(in).Host.OS; got != before+", system 2027.2.0" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestReportValues(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Modem.Hardware = "lshsdualhatgpio"

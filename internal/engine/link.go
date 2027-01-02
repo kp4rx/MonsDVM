@@ -122,6 +122,9 @@ func (e *Engine) telemetryReport(id string) telemetry.Report {
 	if gw != nil {
 		in.Networks = gw.Statuses()
 	}
+	if s := e.updates.Status().System; s != nil && s.Version != "original" {
+		in.System = s.Version
+	}
 	return telemetry.Collect(in)
 }
 

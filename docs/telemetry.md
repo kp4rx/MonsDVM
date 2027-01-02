@@ -19,7 +19,7 @@ one, set `telemetry.server` in `monsdvm.json`.
 | Part | Content |
 |---|---|
 | `v`, `id`, `version`, `app_uptime_sec` | format version, device ID (see below), MonsDVM version, how long it has been running |
-| `host` | Pi model, operating system, processor type, uptime, temperature, load, memory |
+| `host` | Pi model, operating system with its version and that of the last [system update](system-updates.md), processor type, uptime, temperature, load, memory |
 | `callsign` | the station's callsign from the settings (see below) |
 | `modem` | board from the list in the settings (`other` for anything else), firmware name and version, connected or not, duplex or simplex |
 | `modes` | digital modes that are on |

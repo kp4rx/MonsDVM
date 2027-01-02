@@ -94,6 +94,7 @@ type Input struct {
 	Networks []model.NetworkStatus
 	Monitor  bool // a monitor shows the home page
 	Profiles int
+	System   string // version of a system update that is in use (docs/system-updates.md), or ""
 	Counters *Counters
 }
 
@@ -120,6 +121,9 @@ func Collect(in Input) Report {
 		Profiles: in.Profiles,
 		Displays: Displays{OLED: cfg.OLED.Enable, Monitor: in.Monitor},
 		Counts:   in.Counters.read(),
+	}
+	if in.System != "" {
+		r.Host.OS = clip(r.Host.OS + ", system " + in.System)
 	}
 	m := &cfg.Modes
 	for _, e := range []struct {
