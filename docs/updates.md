@@ -1,5 +1,7 @@
 # Software updates
 
+This page is about MonsDVM itself. For Alpine Linux below it, see [system-updates.md](system-updates.md).
+
 The console announces new versions of MonsDVM, and the hotspot shows on its pages and displays when there is one. You install it from the
 dashboard, or let the hotspot do that at a time you choose.
 

@@ -228,13 +228,20 @@ Public, without login, GET and HEAD. The console stores nothing about who asks.
   So it can count the downloads, and a cache in front of it still sends the program. Hotspots follow up to 3 redirects, https only.
   A version number is never used again for another program, because caches keep this file.
 
+- `/updates/system.json` → the same for a system release, Alpine Linux for the SD card ([system-updates.md](system-updates.md)); 404 if there is
+  none. Its signature is over `monsdvm system v1\0` + manifest:
+  `{"product":"monsdvm-system","version":"2027.1.0","arch":"linux-armv6","alpine":"3.25.1","kernel":"6.18.68-0-rpi","date":"…","notes":"…",
+  "security":true,"min_app":"1.2","parts":[{"name":"boot","url":"https://…","size":…,"sha256":"<hex>","index":"<hex>"},{"name":"packages",…}]}`.
+  The parts are not on the console but at `url`, https only.
+
 Hotspots know the address from their build (`config.DefaultUpdateServer`, e.g. `https://console.kp4rx.com`) or `update.server`
 in their settings; https only, plain http only for the computer itself (tests).
 
 ### Notice
 
 Hotspots do not ask regularly. The console announces a release once, on the topic `monsdvm/v1/update` (QoS 1, retained, at most
-256 bytes): `{"v":1,"version":"0.9.1"}`, the current version, or `""` if there is none. It publishes that after each upload or deletion,
+256 bytes): `{"v":1,"version":"0.9.1","system":"2027.1.0"}`, the current versions, or `""` if there is none. `system` is missing from
+older consoles, and older hotspots ignore it. It publishes that after each upload or deletion,
 and after each connect, because the MQTT server forgets it when it restarts.
 
 A hotspot subscribes to the topic on both of its connections, telemetry and remote management. So one that is connected learns it at once and
@@ -274,6 +281,10 @@ server cannot be reached.
 `POST /api/update/install` `{"version": "0.9.1"}` → 202 and the same answer; the work goes on in the background. 409 if that
 version is not the available one or an update is already running. The hotspot is off the air for about half a minute, and
 its session changes. Afterwards `last` tells whether it was successful.
+
+`system` tells about Alpine, if this hotspot can update it: `{"supported": true, "version": "original", "alpine": "3.25.1", "trial": false,
+"available": {"version": "2027.1.0", "date": "…", "notes": "…", "size": 63158784, "alpine": "3.25.1", "kernel": "…", "security": true}, "last": {…}}`.
+`what` is `"system"` while `state` is about it. `POST /api/update/system` `{"version": "2027.1.0"}` installs it, as above. Consoles may not do that yet.
 
 `PUT /api/update/settings` with the five settings → 200 and the same answer; 400 for bad values.
 

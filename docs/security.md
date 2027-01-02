@@ -26,6 +26,7 @@ The number 8610 has no entry in `/etc/passwd`. That way a software update was en
 | Setup mode | the same for the access point. DHCP and DNS run in the worker |
 | Flash the modem | only `stm32flash` of the system, only on a serial port |
 | Updates | signature, checksum and version, see [updates.md](updates.md) |
+| System updates | the same for every file of the system, see [system-updates.md](system-updates.md). Written only to `systems/a` or `systems/b` on the card |
 | Power | restart or shut down |
 | Hotspot name | at most 32 letters, digits and hyphens, not only digits. It goes only into `/etc/hostname` and `/etc/hosts`, never into a command or file name |
 
