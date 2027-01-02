@@ -60,7 +60,7 @@ func Connect(ctx context.Context, c mqtt.Client) error {
 	}
 	switch {
 	case errors.Is(err, packets.ErrorRefusedNotAuthorised), errors.Is(err, packets.ErrorRefusedBadUsernameOrPassword):
-		return errors.New("the server refused this hotspot's login")
+		return errors.New("the server refused this hotspot's login. This can happen after writing a new SD card. It works again by itself within 24 hours")
 	case errors.Is(err, packets.ErrorRefusedIDRejected):
 		return errors.New("the server refused this hotspot's ID")
 	}
